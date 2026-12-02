@@ -463,9 +463,10 @@ describe('VTIMEZONE for every zone written', () => {
 
 // Zones the offset test leaves out, and why.
 // tzdata 2026c moved Morocco to permanent +00 on 2026-09-20. The library writes
-// +00 back to 1970, so 2025 and most of 2026 are an hour off, and Bun on Linux
-// (CI) does not know the change yet.
-const MOROCCO_PERMANENT_UTC = 'permanent +00 since September 2026, which Bun on Linux does not know yet'
+// +00 back to 1970, so 2025 and most of 2026 are an hour off on any runtime.
+// Bun on Linux (CI and the hosted image) does not know the change yet either.
+const MOROCCO_PERMANENT_UTC =
+  'permanent +00 since September 2026, written back to 1970, and Bun on Linux does not know it yet'
 const PALESTINE_RAMADAN = 'Palestine starts daylight saving after Ramadan, a lunar date no yearly RRULE states'
 // tzdata 2026e made these zones permanent daylight time from November 2026.
 // The library writes that rule back to 1970, so winter 2025 is an hour off,
