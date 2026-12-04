@@ -17,12 +17,12 @@ import { attachmentsRoute, imageProxyRoute } from '../handler.ts'
 import { logger } from '../logger/index.ts'
 
 export interface SelfHostedRoutesConfig {
-  attachmentDownload: AttachmentDownload
-  attachmentUpload: AttachmentUpload
-  imageProxy: ImageProxy
   // The MCP endpoint and the bearer it requires; absent over stdio, where
   // /mcp answers 404.
   mcp?: { authToken: string; handle: (req: Request) => Promise<Response> }
+  // The ticket routes; absent when no account is configured
+  // (unconfigured.ts), where no tool mints a link and they answer 404.
+  tickets?: { attachmentDownload: AttachmentDownload; attachmentUpload: AttachmentUpload; imageProxy: ImageProxy }
 }
 
 const BEARER_RE = /^Bearer\s+(.+)$/iu
@@ -59,11 +59,12 @@ export const createSelfHostedRoutes = (cfg: SelfHostedRoutesConfig): ((req: Requ
     if (pathname === '/healthz') {
       return new Response('ok\n', { headers: { 'content-type': 'text/plain' } })
     }
-    if (pathname.startsWith('/attachments/')) {
-      return attachmentsRoute(req, pathname, cfg.attachmentDownload, cfg.attachmentUpload)
+    const { tickets } = cfg
+    if (tickets && pathname.startsWith('/attachments/')) {
+      return attachmentsRoute(req, pathname, tickets.attachmentDownload, tickets.attachmentUpload)
     }
-    if (pathname.startsWith('/image-proxy/')) {
-      return imageProxyRoute(req, pathname, cfg.imageProxy)
+    if (tickets && pathname.startsWith('/image-proxy/')) {
+      return imageProxyRoute(req, pathname, tickets.imageProxy)
     }
     if (pathname === '/mcp' || pathname.startsWith('/mcp/')) {
       const startedAt = performance.now()

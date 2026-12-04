@@ -8,7 +8,6 @@
 // the same Better Stack settings as hosted (logger/), which are unset unless
 // the operator sets them.
 
-import { type Readable, type Writable } from 'node:stream'
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 
 import { ACCESS_LEVEL_NAMES } from '../access/levels.ts'
@@ -21,47 +20,20 @@ import { makeJmapLive } from '../jmap/index.ts'
 import { initErrorTracking } from '../logger/error-tracking.ts'
 import { logger } from '../logger/index.ts'
 import { createMcpHandler, createMcpServerFactory, type McpHandlerConfig, type ServerContext } from '../mcp/handler.ts'
-import { describeError } from '../observability/errors.ts'
 import { checkStalwartCredentials } from './check-credentials.ts'
-import { basicAuthorization, defaultPublicUrl, parseSelfHostedConfig, type SelfHostedConfig } from './config.ts'
+import { basicAuthorization, defaultPublicUrl, parseSelfHostedConfig } from './config.ts'
 import { type Listener, listen } from './listen.ts'
 import { createSelfHostedRoutes } from './routes.ts'
-
-export interface StartOptions {
-  argv: string[]
-  env: Record<string, string | undefined>
-  // Called once the stdio client has closed the connection and the server
-  // has stopped; run() exits the process there. Without it the ticket
-  // listener would keep an orphaned process alive after the client quits.
-  onStdioClosed?: () => void
-  // The stdio transport's streams; process stdin/stdout when left out.
-  stdin?: Readable
-  stdout?: Writable
-}
-
-export interface Started {
-  // The HTTP listener's address: /mcp over http, the ticket routes either way.
-  listenUrl: string
-  publicUrl: string
-  stop: () => Promise<void>
-  transport: SelfHostedConfig['transport']
-}
-
-export type StartResult = { ok: true; started: Started } | { help?: true; message: string; ok: false }
-
-// As in index.ts: an exception escaping a handler is logged, not lost.
-const internalError = (error: unknown): Response => {
-  logger.error(describeError(error), 'mcp unhandled request error')
-  return new Response(JSON.stringify({ error: 'internal_error' }), {
-    headers: { 'content-type': 'application/json' },
-    status: 500,
-  })
-}
+import { cannotListen, internalError, type StartOptions, type StartResult } from './start.ts'
+import { startUnconfigured } from './unconfigured.ts'
 
 export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> => {
   const parsed = parseSelfHostedConfig(opts.argv, opts.env)
   if (!parsed.ok) {
     return parsed
+  }
+  if ('unconfigured' in parsed) {
+    return startUnconfigured(parsed.unconfigured, opts)
   }
   const { config } = parsed
   const authorization = basicAuthorization(config.username, config.password)
@@ -96,7 +68,7 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
   // stdio with no port set it takes whatever port is free.
   let handleMcp: ((req: Request) => Promise<Response>) | undefined
   const routes = createSelfHostedRoutes({
-    ...ticketRoutes,
+    tickets: ticketRoutes,
     ...(config.transport === 'http' && config.authToken
       ? {
           mcp: {
@@ -111,10 +83,7 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
   try {
     server = await listen({ fetch: routes, host: config.host, onError: internalError, port: config.port ?? 0 })
   } catch (error) {
-    return {
-      message: `Could not listen on ${config.host}:${config.port ?? 0} (${error instanceof Error ? error.message : String(error)}). Check MCP_HOST (--host) and MCP_PORT (--port).`,
-      ok: false,
-    }
+    return cannotListen(config.host, config.port ?? 0, error)
   }
   const { port } = server
   const publicUrl = config.publicUrl ?? defaultPublicUrl(config.host, port)

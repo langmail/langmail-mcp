@@ -30,8 +30,23 @@ export interface SelfHostedConfig {
   username: string
 }
 
+// A start with none of the three account settings: the server answers
+// initialize and tools/list at this access level, and every tool call with
+// notConfiguredText (unconfigured.ts). Directories start servers this way to
+// list their tools.
+export interface UnconfiguredConfig {
+  access: AccessLevel
+  authToken?: string
+  host: string
+  port?: number
+  transport: Transport
+}
+
 // help: --help (-h) was given; message is the help text, for stdout.
-export type ParseResult = { config: SelfHostedConfig; ok: true } | { help?: true; message: string; ok: false }
+export type ParseResult =
+  | { config: SelfHostedConfig; ok: true }
+  | { ok: true; unconfigured: UnconfiguredConfig }
+  | { help?: true; message: string; ok: false }
 
 const DEFAULT_ACCESS: AccessLevel = 'everything'
 const DEFAULT_HOST = '127.0.0.1'
@@ -240,6 +255,25 @@ const invalidSettings = (raw: Raw): string[] => {
   return problems
 }
 
+// The account settings, for the stderr notice and the tool error of a server
+// started without them.
+export const ACCOUNT_SETTINGS = [STALWART_URL, STALWART_USERNAME, STALWART_PASSWORD].map(describe).join('\n')
+
+const hasNoAccount = (raw: Raw): boolean => !(raw.stalwartUrl || raw.username || raw.password)
+
+// Over http without a bearer the start still fails: an unauthenticated
+// listener is never served.
+const canStartUnconfigured = (raw: Raw): boolean =>
+  hasNoAccount(raw) && (raw.transport === 'stdio' || (raw.transport === 'http' && raw.authToken !== undefined))
+
+const unconfigured = (raw: Raw, access: AccessLevel): UnconfiguredConfig => {
+  if (raw.transport !== 'http') {
+    return { access, host: raw.host, transport: 'stdio' }
+  }
+  const port = raw.portRaw === undefined ? DEFAULT_HTTP_PORT : parsePort(raw.portRaw)
+  return { access, authToken: raw.authToken, host: raw.host, port, transport: 'http' }
+}
+
 export const parseSelfHostedConfig = (argv: string[], env: Record<string, string | undefined>): ParseResult => {
   const read = readFlags(argv)
   if ('message' in read) {
@@ -252,6 +286,11 @@ export const parseSelfHostedConfig = (argv: string[], env: Record<string, string
 
   const missing = missingSettings(raw)
   const problems = invalidSettings(raw)
+  // Only nothing configured starts this way: one or two of the three set
+  // means someone is configuring an account, and a typo should stop the start.
+  if (problems.length === 0 && canStartUnconfigured(raw) && isAccessLevel(raw.access)) {
+    return { ok: true, unconfigured: unconfigured(raw, raw.access) }
+  }
   const sections = [
     ...(missing.length > 0 ? [`Missing settings:\n${missing.map(describe).join('\n')}`] : []),
     ...(problems.length > 0 ? [`Invalid settings:\n${problems.join('\n')}`] : []),

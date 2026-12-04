@@ -14,7 +14,7 @@ const STALWART = {
 
 // The config carries at least these fields with these values.
 const assertIncludes = (r: ReturnType<typeof parseSelfHostedConfig>, expected: Record<string, unknown>): void => {
-  assert.ok(r.ok, r.ok ? '' : r.message)
+  assert.ok(r.ok && 'config' in r, r.ok ? 'started without an account' : r.message)
   const config = r.config as unknown as Record<string, unknown>
   assert.deepEqual(Object.fromEntries(Object.keys(expected).map((key) => [key, config[key]])), expected)
 }
@@ -42,9 +42,9 @@ describe('parseSelfHostedConfig', () => {
 
   test('STALWART_EMAIL (--email) is optional and carried through', () => {
     const r = parseSelfHostedConfig(['--email', 'alice@example.com'], STALWART)
-    assert.equal(r.ok && r.config.email, 'alice@example.com')
+    assert.equal(r.ok && 'config' in r && r.config.email, 'alice@example.com')
     const env = parseSelfHostedConfig([], { ...STALWART, STALWART_EMAIL: 'a@example.com' })
-    assert.equal(env.ok && env.config.email, 'a@example.com')
+    assert.equal(env.ok && 'config' in env && env.config.email, 'a@example.com')
   })
 
   test('flags win over the environment', () => {
@@ -112,6 +112,58 @@ describe('parseSelfHostedConfig', () => {
     assert.ok(message.includes('"sse" is not a transport'))
     assert.ok(message.includes('"eighty" is not a port number'))
     assert.ok(message.includes('"mail.example.com" is not an http(s) URL'))
+  })
+})
+
+describe('no account configured', () => {
+  test('none of the three account settings starts without an account, at the access level given', () => {
+    assert.deepEqual(parseSelfHostedConfig([], {}), {
+      ok: true,
+      unconfigured: { access: 'everything', host: '127.0.0.1', transport: 'stdio' },
+    })
+    assert.deepEqual(parseSelfHostedConfig(['--access', 'read-only'], { STALWART_EMAIL: 'a@example.com' }), {
+      ok: true,
+      unconfigured: { access: 'read-only', host: '127.0.0.1', transport: 'stdio' },
+    })
+    // Blank counts as unset.
+    assert.equal('unconfigured' in parseSelfHostedConfig([], { STALWART_PASSWORD: '', STALWART_URL: ' ' }), true)
+  })
+
+  test('over http it needs MCP_AUTH_TOKEN as a configured server does', () => {
+    assert.deepEqual(parseSelfHostedConfig(['--transport', 'http'], { MCP_AUTH_TOKEN: 'secret' }), {
+      ok: true,
+      unconfigured: { access: 'everything', authToken: 'secret', host: '127.0.0.1', port: 8080, transport: 'http' },
+    })
+    const r = parseSelfHostedConfig(['--transport', 'http'], {})
+    assert.equal(r.ok, false)
+    assert.ok((r.ok ? '' : r.message).startsWith('The self-hosted Langmail MCP server cannot start.'))
+  })
+
+  test('one or two of the three set still stops the start, naming the rest', () => {
+    for (const env of [
+      { STALWART_URL: 'https://mail.example.com' },
+      { STALWART_USERNAME: 'alice' },
+      { STALWART_PASSWORD: 'app-pass' },
+      { STALWART_PASSWORD: 'app-pass', STALWART_USERNAME: 'alice' },
+    ]) {
+      const r = parseSelfHostedConfig([], env)
+      assert.equal(r.ok, false, JSON.stringify(env))
+      assert.ok((r.ok ? '' : r.message).includes('Missing settings:'))
+    }
+    assert.equal(parseSelfHostedConfig(['--username', 'alice'], {}).ok, false)
+  })
+
+  test('an invalid setting still stops the start', () => {
+    for (const argv of [
+      ['--access', 'read'],
+      ['--transport', 'sse'],
+      ['--port', 'eighty'],
+      ['--public-url', 'mcp.example.com'],
+    ]) {
+      const r = parseSelfHostedConfig(argv, {})
+      assert.equal(r.ok, false, argv.join(' '))
+      assert.ok((r.ok ? '' : r.message).includes('Invalid settings:'), argv.join(' '))
+    }
   })
 })
 
