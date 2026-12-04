@@ -18,7 +18,6 @@ export const TOOLS_END = '<!-- tools:end -->'
 interface ListedTool {
   annotations?: { readOnlyHint?: boolean }
   name: string
-  title?: string
 }
 
 // tools/list on the self-hosted server, as a client at `everything` sees it.
@@ -57,9 +56,9 @@ export const renderToolsTable = async (): Promise<string> => {
       throw new Error(`${tool.name} has no access level in src/access/levels.ts`)
     }
     const reads = tool.annotations?.readOnlyHint === true ? 'Yes' : 'No'
-    return `| \`${tool.name}\` | ${tool.title ?? ''} | ${reads} | ${ACCESS_LABEL[TOOL_ACCESS[tool.name]]} |`
+    return `| \`${tool.name}\` | ${reads} | ${ACCESS_LABEL[TOOL_ACCESS[tool.name]]} |`
   })
-  return ['| Tool | What it does | Only reads | Lowest access level |', '|---|---|---|---|', ...rows].join('\n')
+  return ['| Tool | Only reads | Lowest access level |', '|---|---|---|', ...rows].join('\n')
 }
 
 // The README with its tools block replaced by `table`.

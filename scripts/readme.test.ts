@@ -10,7 +10,9 @@ import { README_PATH, renderToolsTable, TOOLS_END, TOOLS_START, withToolsTable }
 const readme = await Bun.file(README_PATH).text()
 
 const MCP_SERVERS_BLOCK_RE = /```json\n(\{\n {2}"mcpServers"[\s\S]*?)\n```/u
-const HELP_VARIABLE_RE = /^ {2}([A-Z][A-Z_]+)/gmu
+// `  NAME (--flag): …` or `  NAME: …`, one per setting in --help.
+const HELP_SETTING_RE = /^ {2}([A-Z][A-Z_]+)(?: \((--[a-z-]+)\))?:/gmu
+const REGEX_SPECIAL_RE = /[.?]/gu
 
 const section = (heading: string): string => {
   const start = readme.indexOf(`\n## ${heading}\n`)
@@ -36,7 +38,7 @@ test('the install buttons encode the langmail entry of the config block at the t
   expect(entry).toBeDefined()
 
   const href = (prefix: string): URL => {
-    const match = readme.match(new RegExp(`href="(${prefix.replaceAll('.', '\\.')}[^"]+)"`, 'u'))?.[1]
+    const match = readme.match(new RegExp(`href="(${prefix.replace(REGEX_SPECIAL_RE, '\\$&')}[^"]+)"`, 'u'))?.[1]
     if (!match) {
       throw new Error(`README.md has no ${prefix} button`)
     }
@@ -53,11 +55,11 @@ test('the install buttons encode the langmail entry of the config block at the t
   expect(JSON.parse(Buffer.from(base64, 'base64').toString('utf8'))).toEqual(entry)
 })
 
-test('the configuration table lists every setting --help lists', () => {
+test('the configuration table lists every setting --help lists, with its flag', () => {
   const table = section('Configuration')
-  const variables = [...HELP.matchAll(HELP_VARIABLE_RE)].map((m) => m[1])
-  expect(variables.length).toBeGreaterThan(10)
-  for (const variable of variables) {
-    expect(table).toContain(`| \`${variable}\` |`)
+  const settings = [...HELP.matchAll(HELP_SETTING_RE)].map(([, variable, flag]) => ({ flag, variable }))
+  expect(settings.length).toBeGreaterThan(10)
+  for (const { flag, variable } of settings) {
+    expect(table).toContain(`| \`${variable}\` | ${flag ? `\`${flag}\`` : 'none'} |`)
   }
 })
