@@ -8,6 +8,8 @@ Deletes an event. The mail server sends standard iMIP cancellations to any atten
 
 By default this deletes the **entire** event — for a recurring event, every occurrence. To cancel just **one** occurrence of a recurring series, pass `recurrenceId` (see below); the master rule and every other occurrence stay untouched, and attendees are notified so only that instance is removed from their calendars.
 
+It returns what was cancelled and whether attendees are notified. To change an event instead, use [`update_calendar_event`](/reference/mcp/update-calendar-event).
+
 ## Parameters
 
 <ParamField body="uid" type="string" required>
@@ -15,11 +17,11 @@ By default this deletes the **entire** event — for a recurring event, every oc
 </ParamField>
 
 <ParamField body="recurrenceId" type="string">
-  An ISO 8601 instant (with offset, e.g. `2026-06-16T10:00:00Z`) that scopes the deletion to a single occurrence of a recurring series, identified by that occurrence's **original start**. For an all-day series, pass the occurrence's date instead (e.g. `2026-06-16`). When set, only that one occurrence is cancelled; omit it to delete the whole event. The instant must land on an actual occurrence of the series.
+  An ISO 8601 instant (with offset, e.g. `2026-06-16T10:00:00Z`) that scopes the deletion to a single occurrence of a recurring series, identified by that occurrence's **original start**. For an all-day series, pass the occurrence's date instead (e.g. `2026-06-16`). When set, only that one occurrence is cancelled; omit it to delete the whole event. The instant must land on an actual occurrence of the series: pass the `recurrenceId` [`list_calendar_events`](/reference/mcp/list-calendar-events) prints for it.
 </ParamField>
 
 <ParamField body="calendarUrl" type="string">
-  A CalDAV URL from [`list_calendars`](/reference/mcp/list-calendars). Defaults to the user's default calendar — pass this if the event lives in another calendar.
+  The calendar the event is on, by the URL [`list_calendars`](/reference/mcp/list-calendars) prints (`create_calendar_event` prints it too). Omit for the user's default calendar.
 </ParamField>
 
 ## Example

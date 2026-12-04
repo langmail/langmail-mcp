@@ -9,11 +9,11 @@ Creates a new calendar (a CalDAV collection) — useful to keep a workstream's e
 ## Parameters
 
 <ParamField body="name" type="string" required>
-  The calendar's display name. 1–200 characters.
+  The calendar's name, e.g. `Work`, shown in every calendar app. 1–200 characters.
 </ParamField>
 
 <ParamField body="color" type="string">
-  A hex display color, `#RRGGBB` or `#RRGGBBAA` (e.g. `#7FA6C9`). Carried through the `calendar-color` extension so CalDAV clients show the calendar visually distinct.
+  A hex display color, `#RRGGBB` or `#RRGGBBAA` (e.g. `#7FA6C9`). Carried through the `calendar-color` extension so CalDAV clients show the calendar visually distinct. Omit for the server's default.
 </ParamField>
 
 ## Example

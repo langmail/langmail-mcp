@@ -6,7 +6,7 @@ keywords: ["create_draft", "draft", "compose", "reply", "mcp tool"]
 
 Composes a message and files it into the user's Drafts folder. Nothing is sent and nobody outside the mailbox learns anything: the draft waits in the Drafts folder exactly as one written by hand, for the user to review, edit, or send from their mail app.
 
-This is the staging half of the sending surface. To actually send, call [`send_draft`](/reference/mcp/send-draft) — or leave the draft for the user.
+This is the staging half of the sending surface. To actually send, call [`send_draft`](/reference/mcp/send-draft) — or leave the draft for the user. It returns the staged draft with its `draftId`, which [`update_draft`](/reference/mcp/update-draft), [`get_draft`](/reference/mcp/get-draft) and `send_draft` take.
 
 To draft a reply, pass `inReplyTo`. The recipients, the `Re:` subject, and the `In-Reply-To`/`References` headers are all derived server-side from the message being replied to, so the reply lands in the same conversation in every mail client, not just in Langmail's own threading. An agent never assembles a header itself.
 

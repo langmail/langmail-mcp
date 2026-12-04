@@ -6,6 +6,8 @@ keywords: ["delete_mail_rule", "mail rules", "filters", "sieve", "mcp tool"]
 
 Deletes one persistent mail rule by id. The rule stops applying to incoming messages immediately; mail it already processed is not reverted. To pause a rule instead of removing it, use [`update_mail_rule`](/reference/mcp/update-mail-rule) with `enabled: false`.
 
+It returns the deleted rule's id and name.
+
 ## Parameters
 
 <ParamField body="ruleId" type="string" required>

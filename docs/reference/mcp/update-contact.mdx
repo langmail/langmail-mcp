@@ -8,7 +8,7 @@ Edits a stored contact **by delta**, never by replacement. You name the fields t
 
 This is the same shape [`update_calendar_event`](/reference/mcp/update-calendar-event) uses for attendees, and for the same reason: a full-replacement object forces a caller to read the whole record first and silently drops anything it did not know to re-send. Here that would mean an agent correcting a postal code wiping a phone number a CardDAV client added an hour earlier.
 
-Find the `contact_id` and the `[a0]`-style handles with [`search_contacts`](/reference/mcp/search-contacts) — the id appears in both response formats, the handles in `detailed`.
+Find the `contact_id` and the `[a0]`-style handles with [`search_contacts`](/reference/mcp/search-contacts) — the id appears in both response formats, the handles in `detailed`. It returns the contact as stored after the edit.
 
 <Warning>
 The edit syncs to every device connected over CardDAV.
@@ -69,7 +69,7 @@ The edit syncs to every device connected over CardDAV.
 </ParamField>
 
 <ParamField body="updatedPostalAddresses" type="object[]">
-  Corrections to stored postal addresses, up to 5: each entry names a `key` (the `[a0]` handle) plus only the components that change. Everything left out keeps its stored value — including parts of an imported address this API has no field for, such as a separately stored house number, apartment, or floor. Correcting `street` replaces the whole street line, which is what `search_contacts` showed you.
+  Corrections to stored postal addresses, up to 5: each entry names a `key` (the `[a0]` handle) plus only the components that change: `street` (including the house number), `city`, `postalCode`, `region`, `country` (an ISO 3166-1 alpha-2 code such as `DE`) or `label`. Everything left out keeps its stored value — including parts of an imported address this API has no field for, such as a separately stored house number, apartment, or floor. Correcting `street` replaces the whole street line, which is what `search_contacts` showed you.
 </ParamField>
 
 <ParamField body="removedPostalAddresses" type="string[]">

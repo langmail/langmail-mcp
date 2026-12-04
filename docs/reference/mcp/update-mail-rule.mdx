@@ -17,7 +17,13 @@ Updates an existing rule in place, preserving its identity: the `ruleId` and cre
 <ParamField body="match" type="string">New condition combinator: `"all"` or `"any"`.</ParamField>
 <ParamField body="conditions" type="object">Replacement conditions, in the shape `create_mail_rule` takes (at least one when given).</ParamField>
 <ParamField body="actions" type="array">Replacement ordered action list of 1–10 actions, in the shape `create_mail_rule` takes.</ParamField>
-<ParamField body="existingMail" type="object">Optionally apply the updated rule to existing mail (`mode`, `scope`, `confirmLargeApply`) after saving.</ParamField>
+<ParamField body="existingMail" type="object">Optionally apply the updated rule to existing mail (`mode`, `scope`, `confirmLargeApply`) after saving. With a `delete` action, every existing match moves to Trash.</ParamField>
+
+A `delete` action moves every match to Trash, existing mail too with `existingMail`, so confirm it with the user first. At Everything the tool is annotated as outward and destructive (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`), because a rule may forward or trash mail.
+
+## Returns
+
+The updated rule and, with `existingMail`, how many existing messages it changed. To remove a rule use [`delete_mail_rule`](/reference/mcp/delete-mail-rule); to pause one, pass `enabled: false` here.
 
 ## Example
 
@@ -48,7 +54,7 @@ At the access level Change, never send, the server registers a narrowed form of 
 - `actions` offers every action except `forward`. A call with a `forward` action fails input validation and changes nothing.
 - It refuses a rule that already forwards, whatever the call changes: `Mail rule <ruleId> forwards mail to another address, so it cannot be changed at this access level. If the user wants the rule gone, delete_mail_rule removes it. Nothing was changed. Changes to rules that forward mail need Everything access, which the user can set under Access in Langmail.` A self-hosted server says `by restarting the server with the --access option` in place of `under Access in Langmail`.
 - [`delete_mail_rule`](/reference/mcp/delete-mail-rule) can still remove such a rule at this level.
-- It is annotated as an account-only write: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, `openWorldHint: false`.
+- It is annotated as account-only and destructive, since a `delete` action still moves mail to Trash: `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: false`.
 
 ## Errors
 
