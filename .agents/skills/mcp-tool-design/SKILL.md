@@ -26,7 +26,10 @@ the shape of the tools themselves. Sources for every claim:
    request — "archive this email" → `archive_emails` — never after the
    mechanism (`email_set_mailboxes`, a JMAP `mailboxIds` patch). One
    `schedule_event` that finds a slot and books it beats `list_users` +
-   `list_events` + `create_event`. Your API is not your MCP tool.
+   `list_events` + `create_event`. Your API is not your MCP tool. A name
+   carries no server or protocol prefix (`list_events`, not
+   `caldav_list_events`): the client already namespaces tools by server.
+   Existing names are not changed for discoverability.
 2. **Fewer, non-overlapping tools.** Selection accuracy falls faster with
    *semantically similar* candidates than with raw count (Sonnet 4.6: 93% from a
    2-tool shortlist vs 87% from 5; 77% vs 61% on ambiguous tasks). Aim for under

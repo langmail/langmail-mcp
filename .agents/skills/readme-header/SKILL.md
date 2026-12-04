@@ -3,7 +3,7 @@ name: readme-header
 description: >-
   Use when writing or changing the header of a public Langmail repository's
   README (everything above its first `##` section), the repository's GitHub
-  About field, topics or social preview image, or the description in its
+  About field, homepage, topics or social preview image, or the description in its
   package manifests (`package.json`, `Cargo.toml`, `pyproject.toml`,
   `server.json`).
 ---
@@ -99,14 +99,23 @@ Python package's `README.md`, say), it gets the same header. On every registry:
 
 One sentence of at most 100 characters (the MCP Registry's limit for
 `server.json`) that says what the project gives the reader's agent or code.
-It promises only what the project does today. The same sentence goes into the
-GitHub About field and every manifest's description.
+An MCP server's starts with its protocol and "MCP server" ("CalDAV MCP
+server: …"), the words people search for. It promises only what the project
+does today. The same sentence goes into the GitHub About field and every
+manifest's description.
 
 ## Around the header
 
-- **Topics:** 5 to 10 lowercase topics: the protocols (`caldav`, `imap`,
-  `jmap`), `mcp` and `mcp-server` for an MCP server, `ai-agents` and the
-  language.
+- **Topics:** up to 20 lowercase topics, each a word someone searches for:
+  the protocols (`caldav`, `imap`, `jmap`), the providers and clients it
+  works with, `mcp`, `mcp-server` and `model-context-protocol` for an MCP
+  server, `ai-agents` and the language.
+- **Homepage:** the About field's website is the hosted Langmail
+  (`https://langmail.me/?ref=<repo>`), as in the link row, and so is the
+  manifests' `homepage`.
+- **Install buttons** (VS Code, Cursor) are not header badges: they open
+  the install section, which `mcp-distribution` owns, as does everything
+  else below the header.
 - **Social preview:** a 1280×640 PNG under 1 MB on a solid background with
   the wordmark, the repository name and the one-liner. GitHub takes it only
   through the repository's settings page, so the maintainer uploads it.
