@@ -53,6 +53,8 @@
 <a href="https://insiders.vscode.dev/redirect/mcp/install?name=langmail-mcp&config=%7B%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22langmail-mcp%22%5D%2C%22env%22%3A%7B%22STALWART_URL%22%3A%22https%3A%2F%2Fmail.example.com%22%2C%22STALWART_USERNAME%22%3A%22alice%22%2C%22STALWART_PASSWORD%22%3A%22%3Capp%20password%3E%22%7D%7D"><img alt="Install in VS Code" src="https://img.shields.io/badge/VS_Code-Install_server-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white"></a>
 <a href="https://cursor.com/en/install-mcp?name=langmail-mcp&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImxhbmdtYWlsLW1jcCJdLCJlbnYiOnsiU1RBTFdBUlRfVVJMIjoiaHR0cHM6Ly9tYWlsLmV4YW1wbGUuY29tIiwiU1RBTFdBUlRfVVNFUk5BTUUiOiJhbGljZSIsIlNUQUxXQVJUX1BBU1NXT1JEIjoiPGFwcCBwYXNzd29yZD4ifX0%3D"><img alt="Install in Cursor" src="https://img.shields.io/badge/Cursor-Install_server-000000?style=flat-square&logo=cursor&logoColor=white"></a>
 
+<a href="https://glama.ai/mcp/servers/langmail/langmail-mcp"><img width="380" height="200" src="https://glama.ai/mcp/servers/langmail/langmail-mcp/badge" alt="langmail-mcp MCP server on Glama"></a>
+
 You need Node 22.12 or later (not 23) or Bun, a Stalwart account and an app
 password for it. The buttons fill in example values: replace them with your
 server, username and app password after installing.
