@@ -1,3 +1,10 @@
+# [0.8.0](https://github.com/langmail/langmail-mcp/compare/v0.7.4...v0.8.0) (2026-12-04)
+
+
+### Features
+
+* **self-hosted:** list the tools when no account is configured ([#82](https://github.com/langmail/langmail-mcp/issues/82)) ([20cfc20](https://github.com/langmail/langmail-mcp/commit/20cfc2017e18a5c303cee1e68122affe2911c7f5)), closes [#73](https://github.com/langmail/langmail-mcp/issues/73)
+
 ## [0.7.4](https://github.com/langmail/langmail-mcp/compare/v0.7.3...v0.7.4) (2026-12-02)
 
 

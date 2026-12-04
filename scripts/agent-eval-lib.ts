@@ -54,9 +54,14 @@ const requireEnv = (name: string): string => {
 
 const TRAILING_SLASHES_RE = /\/+$/u
 
-// Read at module load, like the pre-split scripts did: an eval without its
-// env should die before it seeds anything.
-const stalwart = requireEnv('STALWART_PUBLIC_URL').replace(TRAILING_SLASHES_RE, '')
+// Read on first use, before anything is seeded, so an eval without its env
+// dies first, and an eval that seeds nothing (smoke-agent-unconfigured) needs
+// none of it.
+let stalwartUrl: string | undefined
+const stalwart = (): string => {
+  stalwartUrl ??= requireEnv('STALWART_PUBLIC_URL').replace(TRAILING_SLASHES_RE, '')
+  return stalwartUrl
+}
 
 // The fixtures are seeded with the same account the agent reads. Hosted, that
 // is the Langmail OAuth token for both Stalwart and the MCP server;
@@ -74,12 +79,21 @@ const credentials = (): { mcp: string; stalwart: string } => {
   const token = requireEnv('MCP_ACCESS_TOKEN')
   return { mcp: `Bearer ${token}`, stalwart: `Bearer ${token}` }
 }
-const auth = credentials()
+let authCache: { mcp: string; stalwart: string } | undefined
+const auth = (): { mcp: string; stalwart: string } => {
+  authCache ??= credentials()
+  return authCache
+}
 
 // CalDAV access as the same account, for evals that seed calendar objects:
 // the config sends the eval's own Stalwart credential, so pass `token: ''`.
 export const calDav = {
-  cfg: { authHeaders: () => ({ authorization: auth.stalwart }), serverUrl: stalwart },
+  cfg: {
+    authHeaders: () => ({ authorization: auth().stalwart }),
+    get serverUrl(): string {
+      return stalwart()
+    },
+  },
   token: '',
 }
 
@@ -102,10 +116,10 @@ if (selfHostedUser && !evalMcpUrl) {
   )
   process.exit(2)
 }
-if (evalMcpUrl && !(isLocal(evalMcpUrl) && isLocal(stalwart))) {
+if (evalMcpUrl && !(isLocal(evalMcpUrl) && isLocal(stalwart()))) {
   process.stderr.write(
     '✗ with AGENT_EVAL_MCP_URL set, it and STALWART_PUBLIC_URL must be loopback or *.langmail.test ' +
-      `(got ${evalMcpUrl}, ${stalwart})\n`
+      `(got ${evalMcpUrl}, ${stalwart()})\n`
   )
   process.exit(2)
 }
@@ -132,7 +146,7 @@ export interface JmapResponse {
 export const jmapCall = async (session: Session, methodCalls: unknown[]): Promise<JmapResponse> => {
   const res = await fetch(session.apiUrl, {
     body: JSON.stringify({ methodCalls, using: JMAP_USING }),
-    headers: { authorization: auth.stalwart, 'content-type': 'application/json' },
+    headers: { authorization: auth().stalwart, 'content-type': 'application/json' },
     method: 'POST',
   })
   if (!res.ok) {
@@ -142,7 +156,7 @@ export const jmapCall = async (session: Session, methodCalls: unknown[]): Promis
 }
 
 export const openSession = async (): Promise<Session> => {
-  const res = await fetch(`${stalwart}/.well-known/jmap`, { headers: { authorization: auth.stalwart } })
+  const res = await fetch(`${stalwart()}/.well-known/jmap`, { headers: { authorization: auth().stalwart } })
   if (!res.ok) {
     throw new Error(`jmap session discovery failed: HTTP ${res.status}`)
   }
@@ -274,7 +288,7 @@ export const seed = async (session: Session, mailboxId: string, to: string, f: F
     session.uploadUrl.replace('{accountId}', session.accountId).replace('{type}', 'message/rfc822'),
     {
       body: rfc822(f, to),
-      headers: { authorization: auth.stalwart, 'content-type': 'message/rfc822' },
+      headers: { authorization: auth().stalwart, 'content-type': 'message/rfc822' },
       method: 'POST',
     }
   )
@@ -332,7 +346,7 @@ export interface Contacts {
 const contactsCall = async (c: Pick<Contacts, 'apiUrl'>, methodCalls: unknown[]): Promise<JmapResponse> => {
   const res = await fetch(c.apiUrl, {
     body: JSON.stringify({ methodCalls, using: CONTACTS_USING }),
-    headers: { authorization: auth.stalwart, 'content-type': 'application/json' },
+    headers: { authorization: auth().stalwart, 'content-type': 'application/json' },
     method: 'POST',
   })
   if (!res.ok) {
@@ -343,7 +357,7 @@ const contactsCall = async (c: Pick<Contacts, 'apiUrl'>, methodCalls: unknown[])
 
 // The account's default address book, where the user's own contacts live.
 export const openContacts = async (session: Session): Promise<Contacts> => {
-  const res = await fetch(`${stalwart}/.well-known/jmap`, { headers: { authorization: auth.stalwart } })
+  const res = await fetch(`${stalwart()}/.well-known/jmap`, { headers: { authorization: auth().stalwart } })
   const body = (await res.json()) as { primaryAccounts?: Record<string, string> }
   const accountId = body.primaryAccounts?.['urn:ietf:params:jmap:contacts']
   if (!accountId) {
@@ -506,22 +520,32 @@ let lastToolCalls: number | null = null
 // operator's session would make it skip the local one (if the eval sees no tools after an expired token, clear
 // `~/.claude/mcp-needs-auth-cache.json`). runAgent maps the tools back to
 // `mcp__langmail__*`.
-const mcpConfig = (): { cleanup: () => void; path: string; toolPrefix: string } => {
+// `stdio`: a server the agent starts itself over stdio, named the same way,
+// in place of either.
+const mcpConfig = (stdio?: StdioServer): { cleanup: () => void; path: string; toolPrefix: string } => {
   const url = evalMcpUrl
-  if (!url) {
+  if (!(url || stdio)) {
     return { cleanup: () => undefined, path: '.mcp.json', toolPrefix: LANGMAIL_TOOL }
   }
   const dir = mkdtempSync(join(tmpdir(), 'agent-eval-mcp-'))
   const path = join(dir, 'mcp.json')
-  const servers = { [LOCAL_SERVER]: { headers: { Authorization: auth.mcp }, type: 'http', url } }
+  const server = stdio
+    ? { args: stdio.args, command: stdio.command, type: 'stdio' }
+    : { headers: { Authorization: auth().mcp }, type: 'http', url }
+  const servers = { [LOCAL_SERVER]: server }
   writeFileSync(path, JSON.stringify({ mcpServers: servers }), { mode: 0o600 })
   return { cleanup: () => rmSync(dir, { force: true, recursive: true }), path, toolPrefix: LOCAL_TOOL }
 }
 
+export interface StdioServer {
+  args: string[]
+  command: string
+}
+
 // `resume`: the sessionId of an earlier run, to send `prompt` as the next
-// message of that conversation.
-export const runAgent = (prompt: string, opts: { resume?: string } = {}): Trajectory => {
-  const config = mcpConfig()
+// message of that conversation. `stdio`: see mcpConfig.
+export const runAgent = (prompt: string, opts: { resume?: string; stdio?: StdioServer } = {}): Trajectory => {
+  const config = mcpConfig(opts.stdio)
   try {
     const proc = Bun.spawnSync(
       [

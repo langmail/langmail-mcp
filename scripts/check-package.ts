@@ -12,6 +12,8 @@
 //    tools/list, a search_emails call and the email viewer resource, built
 //    when the package was built. Over stdio, stdout must carry nothing but the
 //    protocol.
+// 4. Started over stdio with no account at all, as directories start it to
+//    list its tools, it lists them and fails each call with an error result.
 
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -223,6 +225,43 @@ try {
       }
     }
   }
+  // --- 4. stdio without an account ------------------------------------------
+  {
+    const bin = binCommand([])
+    const transport = new StdioClientTransport({
+      args: bin.args,
+      command: bin.command,
+      cwd: project,
+      env: baseEnv(),
+      stderr: 'pipe',
+    })
+    let stderr = ''
+    transport.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8')
+    })
+    const errors: Error[] = []
+    const client = new Client({ name: 'check-package', version: '0' })
+    client.onerror = (error) => errors.push(error)
+    try {
+      await client.connect(transport)
+      const { tools } = await client.listTools()
+      check(tools.length > 0, `${runtime}/no account: lists ${tools.length} tools`)
+      const search = await client.callTool({ arguments: {}, name: 'search_emails' })
+      const text = JSON.stringify(search.content)
+      check(
+        search.isError === true && text.includes('STALWART_URL'),
+        `${runtime}/no account: a tool call is an error naming the settings`
+      )
+      check(errors.length === 0, `${runtime}/no account: stdout carries only the protocol`)
+      check(stderr.includes('No mail account is configured'), `${runtime}/no account: says so on stderr`)
+    } catch (error) {
+      process.stderr.write(stderr)
+      throw error
+    } finally {
+      await client.close()
+    }
+  }
+
   process.stdout.write(`langmail-mcp ${pkg.version} packs, installs and runs under ${runtime}\n`)
 } finally {
   await stalwart.stop()

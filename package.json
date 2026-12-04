@@ -1,6 +1,6 @@
 {
   "name": "langmail-mcp",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "description": "An MCP server that gives your AI agent the mail, calendar and contacts of your own JMAP mailbox.",
   "keywords": [
     "mcp",
@@ -43,6 +43,7 @@
     "docs:validate": "cd docs && bunx mint@4.2.668 validate",
     "measure:tool-size": "bun run scripts/measure-indexed-size.ts",
     "prepack": "bun run build:package",
+    "readme:tools": "bun run scripts/readme-tools.ts",
     "smoke:agent-apple-mail-draft": "bun run scripts/smoke-agent-apple-mail-draft.ts",
     "smoke:agent-cancel-occurrence": "bun run scripts/smoke-agent-cancel-occurrence.ts",
     "smoke:agent-contact-from-mail": "bun run scripts/smoke-agent-contact-from-mail.ts",
@@ -56,6 +57,7 @@
     "smoke:agent-rule-trash": "bun run scripts/smoke-agent-rule-trash.ts",
     "smoke:agent-self-hosted": "bun run scripts/smoke-agent-self-hosted.ts",
     "smoke:agent-triage-junk": "bun run scripts/smoke-agent-triage-junk.ts",
+    "smoke:agent-unconfigured": "bun run scripts/smoke-agent-unconfigured.ts",
     "smoke:agent-windows-zone": "bun run scripts/smoke-agent-windows-zone.ts",
     "spec:check": "./spec/check.sh",
     "stalwart:setup": "bun run infra/dev/stalwart/setup.ts",

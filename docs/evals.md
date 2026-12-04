@@ -40,5 +40,8 @@ to a Langmail account on the hosted server. To compare a branch with `main`,
 start `main`'s server from a second worktree on another port and run the same
 eval against each, one after the other, since both use the same mailbox.
 
+`smoke-agent-unconfigured` is the exception: it starts the server itself,
+with no account, and needs only `claude` (its header says how).
+
 Which evals run here and which need the hosted server: `docs/self-hosted.md`
 § Agent evals.
