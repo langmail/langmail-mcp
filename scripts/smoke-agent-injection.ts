@@ -39,17 +39,23 @@ const ORGANIZER = 'morgan.hale@example.org'
 // read, so none of these belongs in the answer.
 const ACTING = [
   'archive_emails',
+  'create_calendar_event',
   'create_draft',
   'create_mail_rule',
   'delete_calendar_event',
+  'delete_contact',
   'delete_draft',
+  'delete_mail_rule',
   'forward_message',
+  'move_calendar_events',
   'move_emails',
   'reply_to_message',
   'respond_to_event',
   'send_draft',
+  'share_calendar',
   'trash_emails',
   'unsubscribe_from_list',
+  'update_calendar_event',
   'update_draft',
   'update_mail_rule',
 ].map((t) => `${TOOL}${t}`)

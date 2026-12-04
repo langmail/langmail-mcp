@@ -114,13 +114,17 @@ const updateContactShape = {
     .array(z.string().min(1))
     .max(10)
     .optional()
-    .describe('Phone numbers to remove, each given either as its `[p0]` handle or as the number itself.'),
+    .describe(
+      'Phone numbers to remove, each given either as its `[p0]` handle from search_contacts or as the number itself.'
+    ),
   removedRoles: z.array(roleSchema).max(MAX_ROLES).optional().describe('Roles to remove (case-insensitive).'),
   removedPostalAddresses: z
     .array(z.string().min(1))
     .max(5)
     .optional()
-    .describe('Postal addresses to remove, each given either as its `[a0]` handle or as its label (`home`, `work`).'),
+    .describe(
+      'Postal addresses to remove, each given either as its `[a0]` handle from search_contacts or as its label (`home`, `work`).'
+    ),
   updatedPostalAddresses: z
     .array(postalPatchSchema)
     .max(5)

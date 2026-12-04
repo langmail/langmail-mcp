@@ -1284,7 +1284,7 @@ export const registerUpdateCalendarEvent = (
           'create_calendar_event) plus only the fields to change; every field you omit keeps its stored ' +
           'value. All-day events stay all-day; pass `start`/`end` as dates or date-times to switch. Set or ' +
           'clear a reminder with `reminderMinutesBefore`. To change one occurrence of a repeating series, ' +
-          'pass `recurrenceId`. Returns what changed. To put an event on a different calendar, use ' +
+          'pass `recurrenceId`. Returns a confirmation. To put an event on a different calendar, use ' +
           'move_calendar_events; to remove it, delete_calendar_event.',
         inputSchema: updatePersonalEventInput,
         title: 'Update calendar event',
@@ -1317,7 +1317,7 @@ export const registerUpdateCalendarEvent = (
         'Attendees are re-notified by iMIP unless you pass `notify: "none"`. To change one occurrence ' +
         'of a repeating series instead of the whole series, pass `recurrenceId`. To rename or recolor ' +
         'a calendar itself, use update_calendar. To put an event on a different calendar, use ' +
-        'move_calendar_events. Returns what changed and who was notified. To answer an invitation someone ' +
+        'move_calendar_events. Returns a confirmation and who was notified. To answer an invitation someone ' +
         'else sent, use respond_to_event.',
       inputSchema: updateCalendarEventInput,
       title: 'Update calendar event',
