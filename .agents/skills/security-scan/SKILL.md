@@ -88,7 +88,10 @@ planned (the maintainer called it intended) and the code its decision
 relied on is unchanged. One that matches an issue closed as completed
 proved again on today's code, so it is a regression: file it anew, say so
 in its title, and link the old issue. So is one matching a not-planned
-issue whose code has changed since.
+issue whose code has changed since, except an issue labelled `not-now`
+(the recheck parked it as low or medium): its match is not filed again
+unless this scan proposes `high` or `critical` for it, and then the new
+issue links the old one and says what made it worse.
 
 File each new proven finding here, one issue each, as type Bug with the
 labels `needs-decision`, `repo:<name>` (create it if it is missing, colour
