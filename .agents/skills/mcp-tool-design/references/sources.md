@@ -19,6 +19,14 @@ on 2026-10-29.
 | Catalogue of MCP tool design patterns (intent tools vs. resource tools, action enums, batch tools, error shapes). | *MCP tool design patterns* (blog post) — https://ro14nd.de/mcp-tool-design-patterns/ |
 | Selection accuracy degrades with *semantically similar* candidates more than with raw count: Claude Sonnet 4.6 reached 93.1% from ~2-tool shortlists vs 87.1% from 5-tool sets; on medium-ambiguity tasks 76.8% vs 60.9%. | arXiv 2605.24660 — https://arxiv.org/html/2605.24660v1 |
 
+## Where we depart from the sources: no server prefix (§1.1)
+
+Anthropic's post suggests namespacing tool families, and the MCP reach
+research (`research/mcp-server-marketing/` in langmail/factory) recommends a
+server prefix (`caldav_list_events`) against collisions. The maintainer
+decided against both on 2026-12-04: clients already namespace tools by
+server, and renaming breaks prompts and configs that name today's tools.
+
 ## Measured here: calls until the answer (§1.13)
 
 Measured on 2026-11-05, before search results came back as conversations.
