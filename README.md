@@ -11,7 +11,7 @@
 
 <p align="center">
   <b>An MCP server that gives your AI agent the mail, calendar and contacts of your own JMAP mailbox.</b><br>
-  It signs in to one mailbox over JMAP, CalDAV and CardDAV with a username and an app password, needs no other service and is built and tested with <a href="https://stalw.art">Stalwart</a>.
+  It signs in to one mailbox over JMAP and CalDAV with a username and an app password, needs no other service and is built and tested with <a href="https://stalw.art">Stalwart</a>.
   Langmail runs the same code at <code>mcp.langmail.me</code>, with a few <a href="#hosted-and-self-hosted">hosted features</a> that need Langmail's own services.
 </p>
 
@@ -119,7 +119,7 @@ block at the top of this README.
 
 | Variable | Flag | Default | Meaning |
 |---|---|---|---|
-| `STALWART_URL` | `--stalwart-url` | required | Stalwart's base URL; JMAP, CalDAV and CardDAV are reached under it |
+| `STALWART_URL` | `--stalwart-url` | required | Stalwart's base URL; JMAP and CalDAV are reached under it |
 | `STALWART_USERNAME` | `--username` | required | The account name to sign in with |
 | `STALWART_PASSWORD` | none | required | An app password for that account |
 | `STALWART_EMAIL` | `--email` | the login Stalwart reports | The address to send mail as |

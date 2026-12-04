@@ -72,7 +72,7 @@ list.
 
 | Variable | Flag | Default | Meaning |
 |---|---|---|---|
-| `STALWART_URL` | `--stalwart-url` | required | Stalwart's base URL; JMAP, CalDAV and CardDAV are reached under it |
+| `STALWART_URL` | `--stalwart-url` | required | Stalwart's base URL; JMAP and CalDAV are reached under it |
 | `STALWART_USERNAME` | `--username` | required | The account name to sign in with |
 | `STALWART_PASSWORD` | none | required | An app password for that account |
 | `STALWART_EMAIL` | `--email` | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
@@ -150,7 +150,7 @@ Every tool hands a per-request credential to `bearerAuthorization`
 (`src/jmap/session.ts`). The hosted server passes the client's OAuth token,
 which becomes a Bearer header. The self-hosted server passes
 `Basic base64(username:password)`, which goes through unchanged, to JMAP,
-CalDAV, CardDAV and the attachment and upload routes alike. A hosted client
+CalDAV and the attachment and upload routes alike. A hosted client
 cannot reach the pass-through: its bearer is validated at Better Auth's
 userinfo first, which rejects `Basic …`.
 

@@ -74,7 +74,8 @@ harness defaults, including any rule against opening pull requests.
 - **Zod 4**: tool input and output schemas.
 - **langmail** (npm, from `langmail/langmail`): email preprocessing for
   language models.
-- **tsdav** for CalDAV and CardDAV; JMAP is called directly (`src/jmap/`).
+- **tsdav** for CalDAV; JMAP (contacts included) is called directly
+  (`src/jmap/`).
 
 ## Runtime: Bun for the hosted image, Node or Bun for the package
 
@@ -181,8 +182,8 @@ repository's own conventions for tools are in `docs/tool-conventions.md`.
 The hosted server authenticates each request at Better Auth's
 `GET /oauth2/userinfo` with the client's bearer. The principal is the `email`
 claim (the user's mailbox address), cached as `(token, principal)` until the
-token's `exp`. The validated bearer is then forwarded to Stalwart for JMAP,
-CalDAV and CardDAV. Features that need Langmail's database (calendar sharing,
+token's `exp`. The validated bearer is then forwarded to Stalwart for JMAP
+and CalDAV. Features that need Langmail's database (calendar sharing,
 the agent-activity record) reach Auth's internal endpoints with
 `AUTH_INTERNAL_TOKEN` (`src/auth-internal.ts`); without it they are off.
 
@@ -191,7 +192,7 @@ the agent-activity record) reach Auth's internal endpoints with
 | `MCP_HOST` | `127.0.0.1` | Bind address; loopback in production, behind nginx |
 | `MCP_PORT` | `8080` | Port nginx proxies to |
 | `MCP_PUBLIC_URL` | `http://127.0.0.1:8080` | Full base URL, such as `https://mcp.langmail.me` |
-| `STALWART_PUBLIC_URL` | `https://mail.langmail.me` | Where JMAP, CalDAV and CardDAV requests go with the bearer |
+| `STALWART_PUBLIC_URL` | `https://mail.langmail.me` | Where JMAP and CalDAV requests go with the bearer |
 | `AUTH_PUBLIC_URL` | `https://auth.langmail.me` | Better Auth base; the issuer is `${AUTH_PUBLIC_URL}/api/auth` |
 | `AUTH_SERVICE_URL` | `AUTH_PUBLIC_URL` | Auth base for its `/internal/*` endpoints |
 | `AUTH_INTERNAL_TOKEN` | unset | Bearer for Auth's internal endpoints; unset, calendar sharing and agent activity are off |
