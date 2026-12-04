@@ -56,7 +56,8 @@ const TRAILING_SLASHES_RE = /\/+$/u
 interface Setting {
   env: string
   flag?: string
-  // The server does not start without it, whatever the transport.
+  // Needed to reach the mailbox, whatever the transport. With none of the
+  // account settings set, the server still starts, but only lists its tools.
   required?: true
   // A credential: kept out of logs and setup forms.
   secret?: true
