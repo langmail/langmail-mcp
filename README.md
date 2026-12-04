@@ -77,6 +77,8 @@ differences are in [`docs/self-hosted.md`](docs/self-hosted.md).
 
 ## Start it
 
+<a href="https://glama.ai/mcp/servers/langmail/langmail-mcp"><img width="380" height="200" src="https://glama.ai/mcp/servers/langmail/langmail-mcp/badge" alt="langmail-mcp MCP server on Glama"></a>
+
 You need Node 22.12 or later (not 23) or Bun, a Stalwart account and an app
 password for it.
 
