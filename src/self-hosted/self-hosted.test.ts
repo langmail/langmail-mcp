@@ -28,6 +28,7 @@ const BASIC = `Basic ${btoa(`${USERNAME}:${PASSWORD}`)}`
 const MCP_TOKEN = 'operator-secret'
 const TYPE_FILTER_WORDING_RE = /classif|email type|by type|keywords/iu
 const COLLECTED_BOOK_WORDING_RE = /mail headers|collected/iu
+const LANGMAIL_RE = /langmail/iu
 
 let stalwart: FakeStalwart
 let stalwartUrl: string
@@ -81,7 +82,11 @@ const startHttp = async (argv: string[] = []) => {
     throw new Error(result.message)
   }
   stops.push(result.started.stop)
-  return result.started
+  const { listenUrl } = result.started
+  if (!listenUrl) {
+    throw new Error('no listener')
+  }
+  return { ...result.started, listenUrl }
 }
 
 const rpc = async (url: string, method: string, params: Record<string, unknown>) => {
@@ -302,5 +307,131 @@ describe('self-hosted over stdio', () => {
     }
     assert.ok(closed)
     await assert.rejects(originalFetch(`${result.started.listenUrl}/healthz`))
+  })
+})
+
+// A JSON-RPC client over the given stdio streams. Every stdout line must be
+// JSON-RPC: a stray log line fails the parse.
+const stdioClient = (stdin: PassThrough, stdout: PassThrough) => {
+  const lines: Record<string, unknown>[] = []
+  stdout.on('data', (chunk: Buffer) => {
+    for (const line of chunk.toString('utf8').split('\n').filter(Boolean)) {
+      const message = JSON.parse(line) as Record<string, unknown>
+      assert.equal(message.jsonrpc, '2.0')
+      lines.push(message)
+    }
+  })
+  let id = 0
+  const request = async (method: string, params: Record<string, unknown>) => {
+    id += 1
+    const sent = id
+    stdin.write(`${JSON.stringify({ id: sent, jsonrpc: '2.0', method, params })}\n`)
+    for (let i = 0; i < 200; i++) {
+      const found = lines.find((line) => line.id === sent)
+      if (found) {
+        return (found as { result: Record<string, unknown> }).result
+      }
+      await sleep(10)
+    }
+    throw new Error(`no answer to ${method}`)
+  }
+  const initialize = async () => {
+    const init = await request('initialize', {
+      capabilities: {},
+      clientInfo: { name: 't', version: '0' },
+      protocolVersion: '2025-06-18',
+    })
+    stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
+    return init
+  }
+  return { initialize, request }
+}
+
+describe('self-hosted without an account', () => {
+  const startUnconfigured = async (argv: string[] = []) => {
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    const stderr = new PassThrough()
+    let notice = ''
+    stderr.on('data', (chunk: Buffer) => {
+      notice += chunk.toString('utf8')
+    })
+    const result = await startSelfHosted({ argv, env: {}, stderr, stdin, stdout })
+    if (!result.ok) {
+      throw new Error(result.message)
+    }
+    stops.push(result.started.stop)
+    assert.equal(result.started.listenUrl, undefined)
+    return { client: stdioClient(stdin, stdout), notice: () => notice }
+  }
+
+  test('answers initialize and tools/list over stdio as a configured server at each level does', async () => {
+    for (const level of ['everything', 'no-send', 'read-only']) {
+      const configured = await startHttp(['--access', level])
+      const configuredInit = await rpc(configured.listenUrl, 'initialize', {
+        capabilities: {},
+        clientInfo: { name: 't', version: '0' },
+        protocolVersion: '2025-06-18',
+      })
+      const configuredTools = (await rpc(configured.listenUrl, 'tools/list', {})) as { tools: ListedTool[] }
+
+      const { client } = await startUnconfigured(['--access', level])
+      const init = await client.initialize()
+      assert.equal(init.instructions, configuredInit.instructions, level)
+      const { tools } = (await client.request('tools/list', {})) as { tools: ListedTool[] }
+      assert.ok(tools.length > 0)
+      assert.deepEqual(tools, configuredTools.tools, level)
+    }
+  })
+
+  test('every tool call is an error naming the settings, and nothing leaves the process', async () => {
+    outbound.length = 0
+    const { client, notice } = await startUnconfigured()
+    await client.initialize()
+    const { tools } = (await client.request('tools/list', {})) as { tools: ListedTool[] }
+    // A tool outside the level, as a client that cached a list may call, too.
+    for (const name of [...tools.map((tool) => tool.name), 'share_calendar']) {
+      const result = (await client.request('tools/call', { arguments: {}, name })) as {
+        content: { text: string }[]
+        isError?: boolean
+      }
+      assert.equal(result.isError, true, name)
+      const text = result.content[0]?.text ?? ''
+      for (const setting of ['STALWART_URL', 'STALWART_USERNAME', 'STALWART_PASSWORD']) {
+        assert.ok(text.includes(setting), `${name}: ${text}`)
+      }
+      assert.ok(text.includes('the base URL of your Stalwart server'), text)
+      assert.ok(text.includes('nothing was read, changed or sent'), text)
+      assert.doesNotMatch(text, LANGMAIL_RE)
+    }
+    assert.deepEqual(outbound, [])
+
+    const lines = notice().trimEnd().split('\n')
+    assert.equal(lines.length, 2, notice())
+    assert.ok(lines[0]?.includes('STALWART_URL, STALWART_USERNAME and STALWART_PASSWORD'), lines[0])
+    assert.ok(lines[1]?.includes('https://langmail.me/?ref=langmail-mcp'), lines[1])
+  })
+
+  test('over http it serves /mcp behind MCP_AUTH_TOKEN, and no ticket route', async () => {
+    const result = await startSelfHosted({
+      argv: ['--transport', 'http', '--port', '0'],
+      env: { MCP_AUTH_TOKEN: MCP_TOKEN },
+      stderr: new PassThrough(),
+    })
+    if (!(result.ok && result.started.listenUrl)) {
+      throw new Error(result.ok ? 'no listener' : result.message)
+    }
+    stops.push(result.started.stop)
+    const { listenUrl } = result.started
+    assert.equal((await originalFetch(`${listenUrl}/mcp`, { body: '{}', method: 'POST' })).status, 401)
+    assert.equal((await originalFetch(`${listenUrl}/attachments/abc`)).status, 404)
+    const { tools } = (await rpc(listenUrl, 'tools/list', {})) as { tools: ListedTool[] }
+    assert.ok(tools.some((tool) => tool.name === 'search_emails'))
+    const called = (await rpc(listenUrl, 'tools/call', { arguments: {}, name: 'search_emails' })) as {
+      content: { text: string }[]
+      isError?: boolean
+    }
+    assert.equal(called.isError, true)
+    assert.ok(called.content[0]?.text.includes('STALWART_PASSWORD'))
   })
 })

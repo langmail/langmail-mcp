@@ -130,7 +130,9 @@ block at the top of this README.
 | `MCP_PUBLIC_URL` | `--public-url` | `http://<host>:<port>` | Base URL for the attachment and image links the server creates |
 | `MCP_AUTH_TOKEN` | none | required for http | The bearer every `/mcp` request must carry |
 
-The secrets have no flag, because a flag shows in the process list. What each
+Started with none of the three `STALWART_*` settings, the server still lists
+its tools, and every tool call answers with the settings to set. The secrets
+have no flag, because a flag shows in the process list. What each
 setting does, the checks at startup and what the server sends where:
 [`docs/self-hosted.md`](docs/self-hosted.md).
 
