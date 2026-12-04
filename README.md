@@ -158,9 +158,9 @@ variable. `langmail-mcp --help` lists all but the last two.
 
 | Variable | Flag | Required | Default | Meaning |
 |---|---|---|---|---|
-| `STALWART_URL` | `--stalwart-url` | Yes | | Stalwart's base URL; JMAP and CalDAV are reached under it |
-| `STALWART_USERNAME` | `--username` | Yes | | The account name to sign in with |
-| `STALWART_PASSWORD` | none | Yes | | An app password for that account |
+| `STALWART_URL` | `--stalwart-url` | For tool calls | | Stalwart's base URL; JMAP and CalDAV are reached under it |
+| `STALWART_USERNAME` | `--username` | For tool calls | | The account name to sign in with |
+| `STALWART_PASSWORD` | none | For tool calls | | An app password for that account |
 | `STALWART_EMAIL` | `--email` | No | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
 | `MCP_ACCESS` | `--access` | No | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([Security and permissions](#security-and-permissions)) |
 | `MCP_TRANSPORT` | `--transport` | No | `stdio` | `stdio` or `http` (Streamable HTTP) |
@@ -176,7 +176,8 @@ variable. `langmail-mcp --help` lists all but the last two.
 | `BETTERSTACK_ERRORS_DSN` | none | No | | With `NODE_ENV=production`, sends errors to Better Stack error tracking |
 | `LOG_DIR` | none | No | `logs/` in the checkout | Only from a source checkout, not the package: where a development run writes its log file |
 
-The secrets have no flag, because a flag shows in the process list. The checks
+Without any `STALWART_*` setting it still lists its tools. The secrets have no
+flag, because a flag shows in the process list. The checks
 at startup and what each setting does in detail:
 [`docs/self-hosted.md`](https://github.com/langmail/langmail-mcp/blob/main/docs/self-hosted.md).
 

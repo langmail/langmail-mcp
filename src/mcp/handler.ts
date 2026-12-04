@@ -328,8 +328,14 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   }
 }
 
-export const createMcpHandler = (cfg: McpHandlerConfig): ((req: Request, ctx: AuthContext) => Promise<Response>) => {
-  const buildServer = createMcpServerFactory(cfg)
+export const createMcpHandler = (cfg: McpHandlerConfig): ((req: Request, ctx: AuthContext) => Promise<Response>) =>
+  serveOverHttp(createMcpServerFactory(cfg))
+
+// The Streamable HTTP side of createMcpHandler, for a caller that builds its
+// servers itself (self-hosted/unconfigured.ts).
+export const serveOverHttp = (
+  buildServer: (ctx: AuthContext) => McpServer
+): ((req: Request, ctx: AuthContext) => Promise<Response>) => {
   return async (req, ctx) => {
     const server = buildServer(ctx)
 

@@ -1,0 +1,117 @@
+// The self-hosted server started with no account: none of STALWART_URL,
+// STALWART_USERNAME and STALWART_PASSWORD set (config.ts). Directories such as
+// Glama and the Docker MCP Catalog start a server this way to list its tools.
+//
+// It answers initialize and tools/list exactly as a configured server at the
+// same access level does, because it is built by the same factory. Every tool
+// call gets an in-band error naming the settings to set. The guard replaces
+// the tools/call handler, so no tool callback runs, and the Stalwart URL is a
+// placeholder that cannot resolve: nothing leaves the process. There is no
+// credential check and no ticket listener; over http the listener serves
+// /mcp only, behind MCP_AUTH_TOKEN.
+
+import { type Writable } from 'node:stream'
+import { type McpServer } from '@modelcontextprotocol/server'
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
+
+import { ACCESS_LEVEL_NAMES } from '../access/levels.ts'
+import { createTicketStore } from '../attachments/tickets.ts'
+import { createUploadTicketStore } from '../attachments/upload-tickets.ts'
+import { createImageProxyStore } from '../email-render/image-proxy.ts'
+import { makeJmapLive } from '../jmap/index.ts'
+import { logger } from '../logger/index.ts'
+import { createMcpServerFactory, type ServerContext, serveOverHttp } from '../mcp/handler.ts'
+import { errorResult } from '../tools/result.ts'
+import { ACCOUNT_SETTINGS, defaultPublicUrl, type UnconfiguredConfig } from './config.ts'
+import { listen } from './listen.ts'
+import { createSelfHostedRoutes } from './routes.ts'
+import { cannotListen, internalError, type StartOptions, type StartResult } from './start.ts'
+
+// RFC 6761: .invalid never resolves.
+const PLACEHOLDER_URL = 'http://stalwart-not-configured.invalid'
+
+// What the model reads. No hosted service is named here (mcp-distribution
+// skill, Starting without credentials).
+export const notConfiguredText = (tool: string): string =>
+  [
+    `${tool} did not run: this MCP server has no mail account configured, so nothing was read, changed or sent.`,
+    'The user sets these where the MCP client starts the server (its environment or flags), then restarts it:',
+    ACCOUNT_SETTINGS,
+  ].join('\n')
+
+// For the person who started the server, on stderr. The link is the one
+// place the hosted service is mentioned.
+export const NOT_CONFIGURED_NOTICE = [
+  'No mail account is configured: every tool call fails until STALWART_URL, STALWART_USERNAME and STALWART_PASSWORD are set (langmail-mcp --help).',
+  'No server of your own? Langmail hosts one: https://langmail.me/?ref=langmail-mcp',
+  '',
+].join('\n')
+
+type OpaqueSetRequestHandler = (method: string, handler: (request: unknown) => unknown) => void
+
+const calledToolName = (request: unknown): string => {
+  const name = (request as { params?: { name?: unknown } } | undefined)?.params?.name
+  return typeof name === 'string' ? name : 'The tool'
+}
+
+// Answers every tools/call, including one for a tool outside the access level
+// from a cached list, with the not-configured error. Through the prototype's
+// setRequestHandler: restrictToAccess patched the instance's, which would wrap
+// this handler in its own refusal.
+const answerEveryCall = (server: McpServer): McpServer => {
+  const lowLevel = server.server
+  const setRequestHandler = (Object.getPrototypeOf(lowLevel) as { setRequestHandler: OpaqueSetRequestHandler })
+    .setRequestHandler
+  setRequestHandler.call(lowLevel, 'tools/call', (request) => {
+    const tool = calledToolName(request)
+    logger.warn({ outcome: 'not_configured', tool }, 'mcp tool call without an account')
+    return Promise.resolve(errorResult(notConfiguredText(tool)))
+  })
+  return server
+}
+
+export const startUnconfigured = async (config: UnconfiguredConfig, opts: StartOptions): Promise<StartResult> => {
+  const ctx: ServerContext = { access: config.access, principal: '', token: '', userId: '' }
+  const publicUrl = config.port === undefined ? 'http://127.0.0.1' : defaultPublicUrl(config.host, config.port)
+  const buildServer = createMcpServerFactory({
+    imageTokens: createImageProxyStore(),
+    live: makeJmapLive(PLACEHOLDER_URL),
+    mode: 'self-hosted',
+    publicUrl,
+    recordAgentActivity: () => Promise.resolve(),
+    stalwartUrl: PLACEHOLDER_URL,
+    tickets: createTicketStore(),
+    uploadTickets: createUploadTicketStore(),
+  })
+  const stderr: Writable = opts.stderr ?? process.stderr
+
+  if (config.transport === 'http' && config.authToken) {
+    const handler = serveOverHttp((requestCtx) => answerEveryCall(buildServer(requestCtx)))
+    const authCtx = { ...ctx, exp: 0 }
+    const routes = createSelfHostedRoutes({
+      mcp: { authToken: config.authToken, handle: (req) => handler(req, authCtx) },
+    })
+    try {
+      const server = await listen({ fetch: routes, host: config.host, onError: internalError, port: config.port ?? 0 })
+      const listenUrl = defaultPublicUrl(config.host, server.port)
+      stderr.write(NOT_CONFIGURED_NOTICE)
+      logger.info(
+        { access: config.access, listenUrl, transport: 'http' },
+        `self-hosted mcp ready without an account at ${ACCESS_LEVEL_NAMES[config.access]} access`
+      )
+      return { ok: true, started: { listenUrl, stop: () => server.stop(), transport: 'http' } }
+    } catch (error) {
+      return cannotListen(config.host, config.port ?? 0, error)
+    }
+  }
+
+  const mcpServer = answerEveryCall(buildServer(ctx))
+  await mcpServer.connect(new StdioServerTransport(opts.stdin, opts.stdout))
+  mcpServer.server.onclose = () => opts.onStdioClosed?.()
+  stderr.write(NOT_CONFIGURED_NOTICE)
+  logger.info(
+    { access: config.access, transport: 'stdio' },
+    `self-hosted mcp ready without an account at ${ACCESS_LEVEL_NAMES[config.access]} access`
+  )
+  return { ok: true, started: { stop: () => mcpServer.close(), transport: 'stdio' } }
+}

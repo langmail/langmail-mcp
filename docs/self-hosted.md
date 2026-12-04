@@ -72,9 +72,9 @@ list.
 
 | Variable | Flag | Default | Meaning |
 |---|---|---|---|
-| `STALWART_URL` | `--stalwart-url` | required | Stalwart's base URL; JMAP and CalDAV are reached under it |
-| `STALWART_USERNAME` | `--username` | required | The account name to sign in with |
-| `STALWART_PASSWORD` | none | required | An app password for that account |
+| `STALWART_URL` | `--stalwart-url` | required for tool calls | Stalwart's base URL; JMAP and CalDAV are reached under it |
+| `STALWART_USERNAME` | `--username` | required for tool calls | The account name to sign in with |
+| `STALWART_PASSWORD` | none | required for tool calls | An app password for that account |
 | `STALWART_EMAIL` | `--email` | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
 | `MCP_ACCESS` | `--access` | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([Access levels](#access-levels)) |
 | `MCP_TRANSPORT` | `--transport` | `stdio` | `stdio` or `http` (Streamable HTTP) |
@@ -88,7 +88,7 @@ in the user's browser can reach a local port. A request without
 `Authorization: Bearer <MCP_AUTH_TOKEN>` gets 401, and no OAuth discovery
 (`/.well-known/oauth-*`) is served.
 
-Over stdio a small HTTP listener still runs, for the links
+Over stdio a small HTTP listener still runs (not without an account), for the links
 `download_attachment`, `download_email`, `upload_attachments` and
 `preview_email` mint (`/attachments/…`, `/image-proxy/…`). The unguessable token
 in each link is its credential, as on the hosted server.
@@ -132,7 +132,9 @@ The decisions and the options rejected are on
 ## Startup checks
 
 - A missing or invalid setting, an unknown `--access` value included: one message on stderr names each, with its
-  flag and what to put there, and the process exits with code 2.
+  flag and what to put there, and the process exits with code 2. The
+  exception is a start with none of the three account settings
+  ([Starting without an account](#starting-without-an-account)).
 - The server asks Stalwart for the JMAP session once. Rejected credentials
   stop the start with the URL and username Stalwart rejected. So does a
   session whose API, download or upload URL is on another origin than
@@ -143,6 +145,30 @@ The decisions and the options rejected are on
   identity (`src/tools/draft-common.ts`). `reply_to_message` and
   `forward_message` take no `from`, so an account whose login is not an email
   address and that has several identities needs `STALWART_EMAIL`.
+
+## Starting without an account
+
+Directories such as Glama and the Docker MCP Catalog start a server with no
+settings to list its tools. So with none of `STALWART_URL`,
+`STALWART_USERNAME` and `STALWART_PASSWORD` set, the server starts anyway
+(`src/self-hosted/unconfigured.ts`):
+
+- `initialize` and `tools/list` answer as a configured server at the same
+  `--access` level does: the same instructions and tools.
+- Every tool call returns an error result naming the three settings and what
+  each is, and saying nothing was read, changed or sent. No tool runs, and
+  the process makes no request: there is no credential check and no ticket
+  listener.
+- stderr gets a two-line notice, besides the logs: no account is configured and which
+  settings to set, and a link to the hosted Langmail. No tool text the model reads names
+  Langmail.
+- Over http it still needs `MCP_AUTH_TOKEN`, and serves `/mcp` only.
+
+One or two of the three set, or any invalid setting, still stops the start
+([Startup checks](#startup-checks)): someone setting some of them is
+configuring an account, and a typo should not hide behind a server that
+looks healthy. `smoke-agent-unconfigured` ([Agent evals](#agent-evals))
+checks that an agent asked about the inbox tells the user what to set.
 
 ## How it reaches Stalwart
 
@@ -196,7 +222,8 @@ way: `smoke-agent-forward`, `smoke-agent-preview`,
 `smoke-agent-contact-role-record`, `smoke-agent-triage-junk`, `smoke-agent-read-only` (at `--access
 read-only`), `smoke-agent-no-send` (at `--access no-send`) and
 `smoke-agent-windows-zone`,
-which seeds its series over CalDAV with the eval library's credentials. The evals that
+which seeds its series over CalDAV with the eval library's credentials.
+`smoke-agent-unconfigured` needs no Stalwart (`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types
 and collected contact history.
