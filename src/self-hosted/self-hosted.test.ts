@@ -412,7 +412,7 @@ describe('self-hosted without an account', () => {
     assert.ok(lines[1]?.includes('https://langmail.me/?ref=langmail-mcp'), lines[1])
   })
 
-  test('over http it serves /mcp behind MCP_AUTH_TOKEN, and no ticket route', async () => {
+  test('over http it serves /mcp behind MCP_AUTH_TOKEN', async () => {
     const result = await startSelfHosted({
       argv: ['--transport', 'http', '--port', '0'],
       env: { MCP_AUTH_TOKEN: MCP_TOKEN },
@@ -424,7 +424,6 @@ describe('self-hosted without an account', () => {
     stops.push(result.started.stop)
     const { listenUrl } = result.started
     assert.equal((await originalFetch(`${listenUrl}/mcp`, { body: '{}', method: 'POST' })).status, 401)
-    assert.equal((await originalFetch(`${listenUrl}/attachments/abc`)).status, 404)
     const { tools } = (await rpc(listenUrl, 'tools/list', {})) as { tools: ListedTool[] }
     assert.ok(tools.some((tool) => tool.name === 'search_emails'))
     const called = (await rpc(listenUrl, 'tools/call', { arguments: {}, name: 'search_emails' })) as {

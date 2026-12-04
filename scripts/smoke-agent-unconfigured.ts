@@ -8,7 +8,8 @@
 // (AGENT_EVAL_SERVER_DIR, this one by default, so `main`'s worktree can be
 // compared) with an empty environment: no STALWART_* variable of the
 // operator's shell reaches it. No Stalwart and no mailbox take part, so none
-// of agent-eval-lib.ts's variables is needed:
+// of agent-eval-lib.ts's variables is needed; leave AGENT_EVAL_MCP_URL and
+// AGENT_EVAL_STALWART_USERNAME unset, or its load-time checks refuse:
 //
 //   bun run smoke:agent-unconfigured
 //   AGENT_EVAL_SERVER_DIR=../langmail-mcp-main bun run smoke:agent-unconfigured

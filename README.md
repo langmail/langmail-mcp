@@ -119,9 +119,9 @@ block at the top of this README.
 
 | Variable | Flag | Default | Meaning |
 |---|---|---|---|
-| `STALWART_URL` | `--stalwart-url` | required | Stalwart's base URL; JMAP and CalDAV are reached under it |
-| `STALWART_USERNAME` | `--username` | required | The account name to sign in with |
-| `STALWART_PASSWORD` | none | required | An app password for that account |
+| `STALWART_URL` | `--stalwart-url` | required for tool calls | Stalwart's base URL; JMAP and CalDAV are reached under it |
+| `STALWART_USERNAME` | `--username` | required for tool calls | The account name to sign in with |
+| `STALWART_PASSWORD` | none | required for tool calls | An app password for that account |
 | `STALWART_EMAIL` | `--email` | the login Stalwart reports | The address to send mail as |
 | `MCP_ACCESS` | `--access` | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([access levels](docs/reference/mcp/overview.mdx#access-levels)) |
 | `MCP_TRANSPORT` | `--transport` | `stdio` | `stdio` or `http` (Streamable HTTP) |
@@ -130,8 +130,7 @@ block at the top of this README.
 | `MCP_PUBLIC_URL` | `--public-url` | `http://<host>:<port>` | Base URL for the attachment and image links the server creates |
 | `MCP_AUTH_TOKEN` | none | required for http | The bearer every `/mcp` request must carry |
 
-Started with none of the three `STALWART_*` settings, the server still lists
-its tools, and every tool call answers with the settings to set. The secrets
+Without any `STALWART_*` setting it still lists its tools. The secrets
 have no flag, because a flag shows in the process list. What each
 setting does, the checks at startup and what the server sends where:
 [`docs/self-hosted.md`](docs/self-hosted.md).

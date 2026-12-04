@@ -72,9 +72,9 @@ list.
 
 | Variable | Flag | Default | Meaning |
 |---|---|---|---|
-| `STALWART_URL` | `--stalwart-url` | required | Stalwart's base URL; JMAP and CalDAV are reached under it |
-| `STALWART_USERNAME` | `--username` | required | The account name to sign in with |
-| `STALWART_PASSWORD` | none | required | An app password for that account |
+| `STALWART_URL` | `--stalwart-url` | required for tool calls | Stalwart's base URL; JMAP and CalDAV are reached under it |
+| `STALWART_USERNAME` | `--username` | required for tool calls | The account name to sign in with |
+| `STALWART_PASSWORD` | none | required for tool calls | An app password for that account |
 | `STALWART_EMAIL` | `--email` | the login Stalwart reports | The address to send mail as; needed when the login is not an email address and the account has several sending identities |
 | `MCP_ACCESS` | `--access` | `everything` | What the agent may do: `read-only`, `no-send` or `everything` ([Access levels](#access-levels)) |
 | `MCP_TRANSPORT` | `--transport` | `stdio` | `stdio` or `http` (Streamable HTTP) |
@@ -88,7 +88,7 @@ in the user's browser can reach a local port. A request without
 `Authorization: Bearer <MCP_AUTH_TOKEN>` gets 401, and no OAuth discovery
 (`/.well-known/oauth-*`) is served.
 
-Over stdio a small HTTP listener still runs, for the links
+Over stdio a small HTTP listener still runs (not without an account), for the links
 `download_attachment`, `download_email`, `upload_attachments` and
 `preview_email` mint (`/attachments/…`, `/image-proxy/…`). The unguessable token
 in each link is its credential, as on the hosted server.
@@ -159,8 +159,8 @@ settings to list its tools. So with none of `STALWART_URL`,
   each is, and saying nothing was read, changed or sent. No tool runs, and
   the process makes no request: there is no credential check and no ticket
   listener.
-- stderr gets two lines: no account is configured and which settings to set,
-  and a link to the hosted Langmail. No tool text the model reads names
+- stderr gets a two-line notice, besides the logs: no account is configured and which
+  settings to set, and a link to the hosted Langmail. No tool text the model reads names
   Langmail.
 - Over http it still needs `MCP_AUTH_TOKEN`, and serves `/mcp` only.
 
@@ -223,8 +223,7 @@ way: `smoke-agent-forward`, `smoke-agent-preview`,
 read-only`), `smoke-agent-no-send` (at `--access no-send`) and
 `smoke-agent-windows-zone`,
 which seeds its series over CalDAV with the eval library's credentials.
-`smoke-agent-unconfigured` needs no Stalwart: the agent starts the server over
-stdio with an empty environment (`AGENT_EVAL_SERVER_DIR` picks the checkout). The evals that
+`smoke-agent-unconfigured` needs no Stalwart (`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types
 and collected contact history.
