@@ -56,25 +56,35 @@ const TRAILING_SLASHES_RE = /\/+$/u
 interface Setting {
   env: string
   flag?: string
+  // Needed to reach the mailbox, whatever the transport. With none of the
+  // account settings set, the server still starts, but only lists its tools.
+  required?: true
+  // A credential: kept out of logs and setup forms.
+  secret?: true
   what: string
 }
 
 const STALWART_URL: Setting = {
   env: 'STALWART_URL',
   flag: '--stalwart-url',
+  required: true,
   what: 'the base URL of your Stalwart server, e.g. https://mail.example.com',
 }
 const STALWART_USERNAME: Setting = {
   env: 'STALWART_USERNAME',
   flag: '--username',
+  required: true,
   what: 'the account name you sign in to Stalwart with',
 }
 const STALWART_PASSWORD: Setting = {
   env: 'STALWART_PASSWORD',
+  required: true,
+  secret: true,
   what: 'an app password for that account (environment only, so it stays out of the process list)',
 }
 const MCP_AUTH_TOKEN: Setting = {
   env: 'MCP_AUTH_TOKEN',
+  secret: true,
   what: 'a long random secret every MCP client must send as "Authorization: Bearer <token>"; required with --transport http, on loopback too (environment only)',
 }
 
@@ -88,7 +98,8 @@ const USAGE = [
 ].join('\n')
 
 // Every setting, for --help: the ones above and those the logger and error
-// tracking read (logger/, observability/).
+// tracking read (logger/, observability/). server.json lists the same variables
+// (server-json.test.ts).
 const HELP_SETTINGS: Setting[] = [
   STALWART_URL,
   STALWART_USERNAME,
@@ -118,10 +129,14 @@ const HELP_SETTINGS: Setting[] = [
   MCP_AUTH_TOKEN,
   { env: 'LOG_LEVEL', what: 'fatal, error, warn, info (default), debug or trace; logs go to stderr' },
   { env: 'NODE_ENV', what: 'production turns on the Better Stack settings below; otherwise nothing is sent' },
-  { env: 'BETTERSTACK_SOURCE_TOKEN', what: 'ships logs to Better Stack' },
+  { env: 'BETTERSTACK_SOURCE_TOKEN', secret: true, what: 'ships logs to Better Stack' },
   { env: 'BETTERSTACK_ENDPOINT', what: 'the Better Stack logs ingest URL for BETTERSTACK_SOURCE_TOKEN' },
-  { env: 'BETTERSTACK_ERRORS_DSN', what: 'sends errors to Better Stack error tracking' },
+  { env: 'BETTERSTACK_ERRORS_DSN', secret: true, what: 'sends errors to Better Stack error tracking' },
 ]
+
+export const SETTING_VARIABLES: readonly { name: string; isRequired: boolean; isSecret: boolean }[] = HELP_SETTINGS.map(
+  (s) => ({ isRequired: s.required === true, isSecret: s.secret === true, name: s.env })
+)
 
 export const HELP = [
   "langmail-mcp: Langmail's MCP server for your own Stalwart mailbox, over stdio or Streamable HTTP.",

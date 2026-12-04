@@ -4,8 +4,13 @@
   "description": "An MCP server that gives your AI agent the mail, calendar and contacts of your own JMAP mailbox.",
   "keywords": [
     "mcp",
+    "mcp-server",
     "model-context-protocol",
+    "claude",
+    "cursor",
+    "vscode",
     "stalwart",
+    "radicale",
     "jmap",
     "caldav",
     "carddav",
@@ -89,6 +94,7 @@
     "@happy-dom/global-registrator": "^21.0.4",
     "@modelcontextprotocol/client": "^2.4.0",
     "@semantic-release/changelog": "^7.0.0",
+    "@semantic-release/exec": "^7.1.0",
     "@semantic-release/git": "^11.0.1",
     "@types/bun": "^1.3.3",
     "@types/sanitize-html": "^2.16.2",
@@ -99,5 +105,6 @@
   },
   "engines": {
     "node": "^22.12.0 || >=24"
-  }
+  },
+  "mcpName": "io.github.langmail/langmail-mcp"
 }

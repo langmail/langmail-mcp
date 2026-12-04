@@ -1,0 +1,145 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.langmail/langmail-mcp",
+  "title": "Langmail MCP: mail, calendar and contacts",
+  "description": "An MCP server that gives your AI agent the mail, calendar and contacts of your own JMAP mailbox.",
+  "version": "0.8.0",
+  "websiteUrl": "https://langmail.me/?ref=langmail-mcp",
+  "repository": {
+    "url": "https://github.com/langmail/langmail-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "langmail-mcp",
+      "version": "0.8.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "STALWART_URL",
+          "description": "The base URL of your Stalwart server; JMAP and CalDAV are reached under it",
+          "format": "string",
+          "placeholder": "https://mail.example.com",
+          "isRequired": true,
+          "isSecret": false
+        },
+        {
+          "name": "STALWART_USERNAME",
+          "description": "The account name you sign in to Stalwart with",
+          "format": "string",
+          "placeholder": "alice",
+          "isRequired": true,
+          "isSecret": false
+        },
+        {
+          "name": "STALWART_PASSWORD",
+          "description": "An app password for that account",
+          "format": "string",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "STALWART_EMAIL",
+          "description": "The address to send mail as; default: the login Stalwart reports. Needed when the login is not an email address and the account has several sending identities",
+          "format": "string",
+          "placeholder": "alice@example.com",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "MCP_ACCESS",
+          "description": "What the agent may do: read-only (read mail, calendars, contacts and rules), no-send (also change the account, but send nothing and reach no one else) or everything",
+          "format": "string",
+          "default": "everything",
+          "choices": ["read-only", "no-send", "everything"],
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "MCP_TRANSPORT",
+          "description": "Leave unset (stdio) when a client starts the server; http serves Streamable HTTP at /mcp when you run it yourself as a service",
+          "format": "string",
+          "default": "stdio",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "MCP_HOST",
+          "description": "Where the HTTP listener binds; only with MCP_TRANSPORT=http, when you run the server yourself as a service",
+          "format": "string",
+          "default": "127.0.0.1",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "MCP_PORT",
+          "description": "The HTTP listener's port; default 8080 for http, a free port for stdio (attachment and image links)",
+          "format": "number",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "MCP_PUBLIC_URL",
+          "description": "The base URL attachment and image links are minted under; default http://<host>:<port>",
+          "format": "string",
+          "placeholder": "https://mcp.example.com",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "MCP_AUTH_TOKEN",
+          "description": "Required with MCP_TRANSPORT=http, when you run the server yourself as a service: a long random secret every MCP client must send as Authorization: Bearer <token>",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "LOG_LEVEL",
+          "description": "How much is logged to stderr",
+          "format": "string",
+          "default": "info",
+          "choices": ["fatal", "error", "warn", "info", "debug", "trace"],
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "NODE_ENV",
+          "description": "production turns on the Better Stack settings below; otherwise nothing is sent",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "BETTERSTACK_SOURCE_TOKEN",
+          "description": "Ships logs to Better Stack (with NODE_ENV=production)",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "BETTERSTACK_ENDPOINT",
+          "description": "The Better Stack logs ingest URL for BETTERSTACK_SOURCE_TOKEN",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "BETTERSTACK_ERRORS_DSN",
+          "description": "Sends errors to Better Stack error tracking (with NODE_ENV=production)",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.langmail.me/mcp"
+    }
+  ]
+}
