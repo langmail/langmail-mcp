@@ -1,3 +1,10 @@
+# [0.9.0](https://github.com/langmail/langmail-mcp/compare/v0.8.0...v0.9.0) (2026-12-04)
+
+
+### Features
+
+* **registry:** carry the MCP Registry entry in server.json ([#80](https://github.com/langmail/langmail-mcp/issues/80)) ([4ef6e7a](https://github.com/langmail/langmail-mcp/commit/4ef6e7ae4e8ba151cf3b4a86c26550b973b058b8)), closes [#72](https://github.com/langmail/langmail-mcp/issues/72) [#82](https://github.com/langmail/langmail-mcp/issues/82)
+
 # [0.8.0](https://github.com/langmail/langmail-mcp/compare/v0.7.4...v0.8.0) (2026-12-04)
 
 

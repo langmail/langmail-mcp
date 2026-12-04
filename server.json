@@ -3,7 +3,7 @@
   "name": "io.github.langmail/langmail-mcp",
   "title": "Langmail MCP: mail, calendar and contacts",
   "description": "An MCP server that gives your AI agent the mail, calendar and contacts of your own JMAP mailbox.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "websiteUrl": "https://langmail.me/?ref=langmail-mcp",
   "repository": {
     "url": "https://github.com/langmail/langmail-mcp",
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "langmail-mcp",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "transport": {
         "type": "stdio"
       },
