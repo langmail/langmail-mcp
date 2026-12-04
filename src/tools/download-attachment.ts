@@ -29,7 +29,12 @@ const downloadAttachmentShape = {
     .string()
     .min(1)
     .describe('The attachment blobId, as listed by search_emails, get_thread, or get_email for that message.'),
-  emailId: z.string().min(1).describe('The id of the message the attachment belongs to.'),
+  emailId: z
+    .string()
+    .min(1)
+    .describe(
+      'The id of the message the attachment belongs to, as returned by search_emails, get_thread or get_email.'
+    ),
 }
 
 export const downloadAttachmentInput = z.object(downloadAttachmentShape)

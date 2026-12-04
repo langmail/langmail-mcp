@@ -59,16 +59,17 @@ import { errorResult, type ToolResult, textResult } from './result.ts'
 // Same components as a new address, all optional: this one merges onto what
 // is stored, so a caller fixing a postal code sends the postal code alone.
 const postalPatchSchema = z.object({
-  city: z.string().min(1).max(100).optional(),
+  city: z.string().min(1).max(100).optional().describe('New city or locality. Omit to keep it.'),
   country: z
     .string()
     .regex(/^[A-Za-z]{2}$/u)
-    .optional(),
+    .optional()
+    .describe('New ISO 3166-1 alpha-2 country code, e.g. DE. Omit to keep it.'),
   key: z.string().min(1).describe('The handle printed in square brackets by search_contacts, e.g. `a0`.'),
   label: postalLabelSchema.optional(),
-  postalCode: z.string().min(1).max(20).optional(),
-  region: z.string().min(1).max(100).optional(),
-  street: z.string().min(1).max(200).optional(),
+  postalCode: z.string().min(1).max(20).optional().describe('New postal or ZIP code. Omit to keep it.'),
+  region: z.string().min(1).max(100).optional().describe('New state, province or region. Omit to keep it.'),
+  street: z.string().min(1).max(200).optional().describe('New street including the house number. Omit to keep it.'),
 })
 
 const updateContactShape = {
@@ -432,6 +433,7 @@ export const registerUpdateContact = (server: McpServer, deps: ContactWriteDeps,
         'correct one component of a stored postal address with `updatedPostalAddresses`; ' +
         'mark the address mail should go to with `preferredEmail`. ' +
         'Find the contact_id and the `[a0]`-style handles with search_contacts. ' +
+        'Returns the contact as stored after the edit. ' +
         'To fold two contacts that are the same person into one, use merge_contacts instead.',
       inputSchema: z.object(updateContactShape),
       title: 'Update contact',

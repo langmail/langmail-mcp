@@ -50,7 +50,9 @@ export const ACCOUNT_WRITE: ToolRiskAnnotations = {
 // Removes something from the user's own account. Still nobody outside sees it,
 // but this surface cannot undo it — a deleted rule is gone, an edited draft
 // is replaced, trashed mail is recoverable only from the mail client until
-// Trash is emptied.
+// Trash is emptied. The narrowed mail-rule writers below Everything
+// (src/access/levels.ts) live here: they cannot forward, but a `delete` action
+// moves matching mail to Trash (see OUTWARD_DESTRUCTIVE).
 export const ACCOUNT_DESTRUCTIVE: ToolRiskAnnotations = {
   destructiveHint: true,
   idempotentHint: false,
@@ -59,15 +61,6 @@ export const ACCOUNT_DESTRUCTIVE: ToolRiskAnnotations = {
 }
 
 // Third parties are notified, but nothing is destroyed — an invitation, an RSVP.
-//
-// The mail-rule writers live here rather than under ACCOUNT_WRITE because a rule
-// may carry a `forward` action, which redirects a copy of every matching future
-// message to an arbitrary address. A static annotation has to describe what the
-// tool *can* do, and "quietly installs a persistent data-forwarding rule" is the
-// most consequential outward reach on this surface — a client gating on
-// `openWorldHint` has to see it. That holds for their full form, at Everything;
-// the narrowed form below it (src/access/levels.ts) offers no forward action
-// and is ACCOUNT_WRITE.
 export const OUTWARD_WRITE: ToolRiskAnnotations = {
   destructiveHint: false,
   idempotentHint: false,
@@ -77,6 +70,18 @@ export const OUTWARD_WRITE: ToolRiskAnnotations = {
 
 // Irreversible and visible outside the account: mail is delivered, a meeting is
 // cancelled, attendees are notified. These are the calls worth confirming.
+//
+// The mail-rule writers (create_mail_rule, update_mail_rule) live here for two
+// actions a rule may carry, since a static annotation has to describe what the
+// tool *can* do and cannot depend on which action a call passes. `forward`
+// redirects a copy of every matching future message to an arbitrary address,
+// the most consequential outward reach on this surface, so a client gating on
+// `openWorldHint` has to see it. `delete` moves every matching message to
+// Trash, and with `existingMail` the mail already in the mailbox too, so a
+// client gating on `destructiveHint` has to see that. The cost is a
+// confirmation on every rule write, harmless ones included; rule writes are
+// rare and long-lasting. The narrowed form below Everything
+// (src/access/levels.ts) offers no forward action and is ACCOUNT_DESTRUCTIVE.
 export const OUTWARD_DESTRUCTIVE: ToolRiskAnnotations = {
   destructiveHint: true,
   idempotentHint: false,

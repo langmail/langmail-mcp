@@ -47,6 +47,21 @@ export const eventUidSchema = z
   .max(255)
   .regex(/^[^/\\]+$/u, 'uid must not contain path separators')
 
+// The `uid` argument of the tools that act on one stored event.
+export const eventUidField = eventUidSchema.describe(
+  'The event’s uid, as list_calendar_events or create_calendar_event prints it.'
+)
+
+// The `calendarUrl` argument of the tools that act on one stored event; the
+// principal's discovered default calendar when omitted.
+export const eventCalendarUrlField = z
+  .url()
+  .optional()
+  .describe(
+    'The calendar the event is on, by the URL list_calendars prints (create_calendar_event prints it too). ' +
+      'Omit for the user’s default calendar.'
+  )
+
 export const createCalendarEventInput = z.object({
   attendees: z
     .array(z.email())
@@ -56,10 +71,14 @@ export const createCalendarEventInput = z.object({
       'Email addresses to invite; each receives an iMIP invitation. Omit for a personal event — a block ' +
         'of the user’s own time — with no invitations sent.'
     ),
-  // Optional CalDAV URL from list_calendars; defaults to the principal's
-  // discovered default calendar.
-  calendarUrl: z.url().optional(),
-  description: z.string().max(5000).optional(),
+  calendarUrl: z
+    .url()
+    .optional()
+    .describe(
+      'The calendar to add the event to, by the URL list_calendars or create_calendar prints. Omit for the ' +
+        'user’s default calendar.'
+    ),
+  description: z.string().max(5000).optional().describe('Notes shown with the event, such as an agenda.'),
   // The timezone rule is stated once, on `timeZone`, rather than repeated on
   // start/end: all three strings are indexed by tool search.
   //
@@ -70,7 +89,7 @@ export const createCalendarEventInput = z.object({
     'Event end as ISO 8601 (see `timeZone`). For an all-day event a date, exclusive: the day after the ' +
       'last day (a day off on 2026-10-03 ends 2026-10-04).'
   ),
-  location: z.string().max(500).optional(),
+  location: z.string().max(500).optional().describe('Where it takes place: an address, a room or a meeting link.'),
   notify: z
     .enum(['all', 'none'])
     .optional()
@@ -105,7 +124,7 @@ export const createCalendarEventInput = z.object({
       'IANA zone for start/end, e.g. Europe/Berlin: their clock digits are read as wall-clock time here, ' +
         'overriding any offset. Defaults to the account timezone, then UTC.'
     ),
-  title: z.string().min(1).max(200),
+  title: z.string().min(1).max(200).describe('The event’s title, e.g. "Dentist" or "Team sync".'),
 })
 
 export type CreateCalendarEventArgs = z.infer<typeof createCalendarEventInput>
@@ -307,7 +326,9 @@ export const registerCreateCalendarEvent = (
           'else is on, such as an appointment, a reminder or a trip. Inviting people to a meeting needs ' +
           'Everything access. For an all-day event (a day off, a vacation) pass `start`/`end` as dates. ' +
           'Pass `recurrence` for a repeating series in one call, and `reminderMinutesBefore` to be ' +
-          'reminded. Defaults to the user’s default calendar.',
+          'reminded. Defaults to the user’s default calendar. Returns the event’s uid and calendarUrl, which ' +
+          'update_calendar_event and delete_calendar_event take; to change an event that exists, use ' +
+          'update_calendar_event instead.',
         inputSchema: createPersonalEventInput,
         title: 'Create calendar event',
       },
@@ -329,7 +350,10 @@ export const registerCreateCalendarEvent = (
         '(pass `notify: "none"` to suppress them); omit `attendees` for a personal event — a block of the ' +
         'user’s own time. For an all-day event (a day off, a vacation) pass `start`/`end` as ' +
         'dates. Pass `recurrence` for a repeating series (e.g. a weekly team meeting) in one call, and ' +
-        '`reminderMinutesBefore` to be reminded. Defaults to the user’s default calendar.',
+        '`reminderMinutesBefore` to be reminded. Defaults to the user’s default calendar. Returns the ' +
+        'event’s uid and calendarUrl, which update_calendar_event and delete_calendar_event take. To change ' +
+        'an event that exists, use update_calendar_event; to answer an invitation someone else sent, ' +
+        'respond_to_event.',
       inputSchema: createCalendarEventInput,
       title: 'Create calendar event',
     },

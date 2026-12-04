@@ -35,7 +35,8 @@ export const registerListMailRules = (server: McpServer, deps: MailRuleToolDeps,
         'List the persistent mail rules with their ids, names, enabled state, conditions, ' +
         'actions, and creation/modification times. Use this to answer "what rules do I ' +
         'have?", before updating or deleting a rule, or to check whether a similar rule ' +
-        'already exists before creating a new one.',
+        'already exists before creating a new one. The ids are what update_mail_rule and delete_mail_rule ' +
+        'take; to add a rule use create_mail_rule, and preview_mail_rule to see what a rule would match.',
       inputSchema: z.object({}),
       title: 'List mail rules',
     },

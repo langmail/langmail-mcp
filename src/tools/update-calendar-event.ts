@@ -72,7 +72,7 @@ import { type ParsedAttendee, type ParsedEvent, parseEvents } from '../ical/inde
 import { type ServerMode } from '../mode.ts'
 import { ACCOUNT_WRITE, OUTWARD_DESTRUCTIVE } from './annotations.ts'
 import { type AttendeeWriteThrough } from './contact-write-through.ts'
-import { createCalendarEventInput, eventUidSchema } from './create-calendar-event.ts'
+import { createCalendarEventInput, eventCalendarUrlField, eventUidField } from './create-calendar-event.ts'
 import { hasOtherPeople, meetingRefusal } from './personal-event.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -101,7 +101,7 @@ export const updateCalendarEventInput = z.object({
     'The complete attendee list after the edit; `[]` uninvites everyone. Omit to keep the stored attendees, ' +
       'or use `addedAttendees`/`removedAttendees` instead.'
   ),
-  calendarUrl: shared.calendarUrl,
+  calendarUrl: eventCalendarUrlField,
   description: shared.description.describe('New description; `""` clears it. Omit to keep the stored one.'),
   end: shared.end
     .optional()
@@ -125,7 +125,8 @@ export const updateCalendarEventInput = z.object({
     .optional()
     .describe(
       'To change one occurrence of a repeating series alone, its original start as an ISO 8601 instant ' +
-        '(e.g. 2026-06-16T10:00:00Z), or its date for an all-day series (2026-06-16). Not combinable with ' +
+        '(e.g. 2026-06-16T10:00:00Z), or its date for an all-day series (2026-06-16), as list_calendar_events ' +
+        'prints it for that occurrence. Not combinable with ' +
         '`recurrence`, `addedAttendees` or `removedAttendees`.'
     ),
   reminderMinutesBefore: z
@@ -152,7 +153,7 @@ export const updateCalendarEventInput = z.object({
       'time here, overriding any offset. Defaults to the event’s own stored zone. Times you omit keep theirs.'
   ),
   title: shared.title.optional().describe('New title. Omit to keep the stored one.'),
-  uid: eventUidSchema,
+  uid: eventUidField,
 })
 
 export type UpdateCalendarEventArgs = z.infer<typeof updateCalendarEventInput>
@@ -166,8 +167,8 @@ export const updatePersonalEventInput = z.strictObject({
     .shape,
   recurrenceId: updateCalendarEventInput.shape.recurrenceId.describe(
     'To change one occurrence of a repeating series alone, its original start as an ISO 8601 instant ' +
-      '(e.g. 2026-06-16T10:00:00Z), or its date for an all-day series (2026-06-16). Not combinable with ' +
-      '`recurrence`.'
+      '(e.g. 2026-06-16T10:00:00Z), or its date for an all-day series (2026-06-16), as list_calendar_events ' +
+      'prints it for that occurrence. Not combinable with `recurrence`.'
   ),
 })
 
@@ -1283,7 +1284,8 @@ export const registerUpdateCalendarEvent = (
           'create_calendar_event) plus only the fields to change; every field you omit keeps its stored ' +
           'value. All-day events stay all-day; pass `start`/`end` as dates or date-times to switch. Set or ' +
           'clear a reminder with `reminderMinutesBefore`. To change one occurrence of a repeating series, ' +
-          'pass `recurrenceId`. To put an event on a different calendar, use move_calendar_events.',
+          'pass `recurrenceId`. Returns what changed. To put an event on a different calendar, use ' +
+          'move_calendar_events; to remove it, delete_calendar_event.',
         inputSchema: updatePersonalEventInput,
         title: 'Update calendar event',
       },
@@ -1315,7 +1317,8 @@ export const registerUpdateCalendarEvent = (
         'Attendees are re-notified by iMIP unless you pass `notify: "none"`. To change one occurrence ' +
         'of a repeating series instead of the whole series, pass `recurrenceId`. To rename or recolor ' +
         'a calendar itself, use update_calendar. To put an event on a different calendar, use ' +
-        'move_calendar_events.',
+        'move_calendar_events. Returns what changed and who was notified. To answer an invitation someone ' +
+        'else sent, use respond_to_event.',
       inputSchema: updateCalendarEventInput,
       title: 'Update calendar event',
     },
