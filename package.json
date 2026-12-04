@@ -43,6 +43,7 @@
     "docs:validate": "cd docs && bunx mint@4.2.668 validate",
     "measure:tool-size": "bun run scripts/measure-indexed-size.ts",
     "prepack": "bun run build:package",
+    "readme:tools": "bun run scripts/readme-tools.ts",
     "smoke:agent-apple-mail-draft": "bun run scripts/smoke-agent-apple-mail-draft.ts",
     "smoke:agent-contact-from-mail": "bun run scripts/smoke-agent-contact-from-mail.ts",
     "smoke:agent-contact-role": "bun run scripts/smoke-agent-contact-role.ts",
