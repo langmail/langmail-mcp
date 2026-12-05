@@ -201,7 +201,8 @@ export const registerCreateContact = (
         'addresses, an organization, a birthday, a note, and roles: what the person is to the user ' +
         '("lawyer"), stored only when the user said or confirmed it. Search with search_contacts first: if the ' +
         'person is already known, use update_contact instead so their history stays on one ' +
-        'record. The contact syncs to the user’s devices over CardDAV.',
+        'record. The contact syncs to the user’s devices over CardDAV. Returns the stored contact with its ' +
+        'contact_id, which update_contact and delete_contact take.',
       inputSchema: z.object(createContactShape),
       title: 'Create contact',
     },

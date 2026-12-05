@@ -10,6 +10,8 @@ The record it writes is a full vCard-shaped one, not just a routing target: alon
 
 Search with [`search_contacts`](/reference/mcp/search-contacts) first. If the person is already known, use [`update_contact`](/reference/mcp/update-contact) instead, so their interaction history stays on one record.
 
+It returns the stored contact with its `contact_id`.
+
 <Warning>
 Contacts are stored in the account's address book, which syncs to every device connected over CardDAV. A contact an agent creates appears on the user's phone.
 </Warning>

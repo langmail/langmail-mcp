@@ -20,7 +20,7 @@ import {
   type MailRuleConditions,
   normalizeConditions,
 } from '../rules/rule.ts'
-import { ACCOUNT_WRITE, OUTWARD_WRITE } from './annotations.ts'
+import { ACCOUNT_DESTRUCTIVE, OUTWARD_DESTRUCTIVE } from './annotations.ts'
 import {
   existingMailSchema,
   existingMailShape,
@@ -44,7 +44,9 @@ const updateMailRuleShape = {
   existingMail: z
     .object(existingMailShape)
     .optional()
-    .describe('Optionally apply the UPDATED rule to existing mail after saving, same policy as create_mail_rule.'),
+    .describe(
+      'Optionally apply the UPDATED rule to existing mail after saving, same policy as create_mail_rule: with a delete action, every existing match moves to Trash.'
+    ),
   match: ruleMatchField.optional(),
   name: ruleNameField.optional(),
   ruleId: z
@@ -162,14 +164,17 @@ export const registerUpdateMailRule = (
   server.registerTool(
     'update_mail_rule',
     {
-      annotations: full ? OUTWARD_WRITE : ACCOUNT_WRITE,
+      annotations: full ? OUTWARD_DESTRUCTIVE : ACCOUNT_DESTRUCTIVE,
       description:
         'Update an existing mail rule while keeping its id and history: rename it, enable or ' +
         'disable it, change how conditions combine (match), or replace its conditions or ' +
         'actions. Only the provided fields change; conditions/actions replace the current ' +
         'ones wholesale when given. Optionally applies the updated rule to existing mail via ' +
-        'existingMail (same confirmation policy as create_mail_rule). Find the id with ' +
-        `list_mail_rules.${full ? '' : ' A rule that forwards mail needs Everything access.'}`,
+        'existingMail (same confirmation policy as create_mail_rule). A delete action moves every match to ' +
+        'Trash, existing mail too with existingMail, so confirm it with the user first. Find the id with ' +
+        'list_mail_rules. Returns the updated rule and, with existingMail, how many messages it changed. To ' +
+        'remove a rule use delete_mail_rule; to pause one, pass enabled: false here.' +
+        `${full ? '' : ' A rule that forwards mail needs Everything access.'}`,
       inputSchema: z.object(full ? updateMailRuleShape : updateLocalMailRuleShape),
       title: 'Update mail rule',
     },

@@ -18,7 +18,7 @@ import { z } from 'zod'
 import { type AccessLevel, reachesOthers } from '../access/levels.ts'
 import { LARGE_APPLY_THRESHOLD } from '../rules/apply.ts'
 import { hasAnyCondition, type MailRule, normalizeConditions } from '../rules/rule.ts'
-import { ACCOUNT_WRITE, OUTWARD_WRITE } from './annotations.ts'
+import { ACCOUNT_DESTRUCTIVE, OUTWARD_DESTRUCTIVE } from './annotations.ts'
 import {
   existingMailSchema,
   existingMailShape,
@@ -40,7 +40,7 @@ const createMailRuleShape = {
     .object(existingMailShape)
     .optional()
     .describe(
-      'Optionally also apply the actions to mail already in the mailbox. Omit (or mode "none") to affect future mail only — the safe default unless the user asked for a cleanup too.'
+      'Optionally also apply the actions to mail already in the mailbox: with a delete action, every existing match moves to Trash. Omit (or mode "none") to affect future mail only — the safe default unless the user asked for a cleanup too.'
     ),
   match: ruleMatchFieldWithDefault,
   name: ruleNameField.optional(),
@@ -130,7 +130,9 @@ const WHEN_TO_USE =
   'between a one-time cleanup and a standing rule (e.g. "archive all GitHub notifications"), ask which ' +
   'they mean first. Rules run server-side on arrival; every rule whose conditions match runs. Existing ' +
   'mail is untouched unless you pass existingMail (preview_mail_rule first — large backfills need ' +
-  'explicit confirmation). Returns the created rule with its id.'
+  'explicit confirmation). A delete action moves every match to Trash, existing mail too with existingMail, so ' +
+  'confirm the conditions with the user first. Returns the created rule with its id and, with existingMail, how ' +
+  'many messages it changed. To change an existing rule use update_mail_rule; list_mail_rules shows what exists.'
 
 export const registerCreateMailRule = (
   server: McpServer,
@@ -143,11 +145,11 @@ export const registerCreateMailRule = (
   server.registerTool(
     'create_mail_rule',
     {
-      annotations: full ? OUTWARD_WRITE : ACCOUNT_WRITE,
+      annotations: full ? OUTWARD_DESTRUCTIVE : ACCOUNT_DESTRUCTIVE,
       description: full
-        ? 'Create a persistent mail rule (filter) that automatically sorts, labels, archives or forwards ' +
+        ? 'Create a persistent mail rule (filter) that automatically sorts, labels, archives, trashes or forwards ' +
           `FUTURE incoming messages until it is disabled or deleted. ${WHEN_TO_USE}`
-        : 'Create a persistent mail rule (filter) that automatically sorts, labels or archives FUTURE ' +
+        : 'Create a persistent mail rule (filter) that automatically sorts, labels, archives or trashes FUTURE ' +
           'incoming messages until it is disabled or deleted; a rule that forwards mail needs Everything ' +
           `access. ${WHEN_TO_USE}`,
       inputSchema: z.object(full ? createMailRuleShape : createLocalMailRuleShape),

@@ -36,10 +36,10 @@ This tool is for **ongoing behavior** ("automatically…", "from now on…", "wh
   1–10 actions, applied in order. Each is `{ "type": … }` plus its fields:
 
   - `archive` — move out of the Inbox into the Archive folder
-  - `move` / `copy` — `mailbox`: target folder, 1–100 characters (created if missing)
+  - `move` / `copy` — `mailbox`: target folder, 1–100 characters (created if missing); for Trash, use `delete`
   - `addTag` / `removeTag` — `tag`: tag name, 1–50 characters, slugified (`"Acme Corp"` → `acme-corp`)
   - `markRead` / `markUnread` / `flag`
-  - `delete` — move to Trash (not a permanent erase)
+  - `delete` — move to Trash (not a permanent erase). Every match goes, and with `existingMail` every existing match too, so confirm the conditions with the user first
   - `forward` — `to`: address that receives a copy; the original still lands in the mailbox
   - `stopProcessing` — stop evaluating later rules for this message
 </ParamField>
@@ -51,8 +51,12 @@ This tool is for **ongoing behavior** ("automatically…", "from now on…", "wh
   - `scope` — `"inbox"` (default) or `"all"` mail
   - `confirmLargeApply` — required `true` when more than 200 existing messages match; call [`preview_mail_rule`](/reference/mcp/preview-mail-rule) first and confirm the count with the user
 
-  `forward` and `stopProcessing` are future-mail-only and are skipped (and reported) in a backfill.
+  `forward` and `stopProcessing` are future-mail-only and are skipped (and reported) in a backfill. With a `delete` action, every existing match moves to Trash.
 </ParamField>
+
+## Returns
+
+The created rule with its id and, with `existingMail`, how many existing messages matched and how many it changed. To change the rule later use [`update_mail_rule`](/reference/mcp/update-mail-rule); [`list_mail_rules`](/reference/mcp/list-mail-rules) shows what exists.
 
 ## Example
 
@@ -83,10 +87,11 @@ Change it later with update_mail_rule("rule-3f8a1c2e") or remove it with delete_
 At the access level Change, never send, the server registers a narrowed form of this tool:
 
 - `actions` offers every action except `forward`. A call with a `forward` action fails input validation and creates nothing.
-- It is annotated as an account-only write: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, `openWorldHint: false`.
+- It is annotated as account-only and destructive, since a `delete` action still moves mail to Trash: `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: false`.
 
 ## Notes
 
+- At Everything the tool is annotated as outward and destructive (`readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: true`): a `forward` action reaches another address, and a `delete` action moves mail to Trash. A client that confirms destructive calls confirms every rule write ([Risk annotations](/reference/mcp/overview#risk-annotations)).
 - Rules are independent: every enabled rule whose conditions match a message runs, unless an earlier rule used `stopProcessing`.
 - A denied large backfill creates **nothing** — the rule is only saved once the call goes through.
 - A forwarding rule always keeps the local copy (`redirect :copy` in Sieve) — a rule can never make mail silently vanish.

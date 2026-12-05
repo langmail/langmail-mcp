@@ -4,7 +4,7 @@ description: "Delete a contact by id, removing it from the account and from ever
 keywords: ["delete_contact", "contacts", "address book", "remove contact", "mcp tool"]
 ---
 
-Removes a contact card from the account. Find the id with [`search_contacts`](/reference/mcp/search-contacts).
+Removes a contact card from the account. Find the id with [`search_contacts`](/reference/mcp/search-contacts). It returns the deleted contact's name and id.
 
 To drop one field rather than the whole record — a stale phone number, an old address — use [`update_contact`](/reference/mcp/update-contact) with the matching `removed…` list instead. To get rid of a duplicate of someone who has another contact, use [`merge_contacts`](/reference/mcp/merge-contacts): deleting a derived duplicate only lasts until their next message.
 

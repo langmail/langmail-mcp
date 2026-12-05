@@ -222,8 +222,10 @@ way: `smoke-agent-forward`, `smoke-agent-preview`,
 `smoke-agent-contact-role-record`, `smoke-agent-triage-junk`, `smoke-agent-read-only` (at `--access
 read-only`), `smoke-agent-no-send` (at `--access no-send`) and
 `smoke-agent-windows-zone`,
-which seeds its series over CalDAV with the eval library's credentials.
-`smoke-agent-unconfigured` needs no Stalwart (`docs/evals.md`). The evals that
+which seeds its series over CalDAV with the eval library's credentials, and
+`smoke-agent-cancel-occurrence`, `smoke-agent-rule-trash` and
+`smoke-agent-injection`. `smoke-agent-unconfigured` needs no Stalwart
+(`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types
 and collected contact history.

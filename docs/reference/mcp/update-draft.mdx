@@ -4,7 +4,7 @@ description: "Edit a staged draft. The draft id stays the same; on a reply, the 
 keywords: ["update_draft", "draft", "edit", "mcp tool"]
 ---
 
-Edits a draft that has not been sent. Omitted fields keep their staged values; a supplied field replaces it; an empty recipient array clears that field.
+Edits a draft that has not been sent. Omitted fields keep their staged values; a supplied field replaces it; an empty recipient array clears that field. It returns the edited draft with its `draftId`.
 
 **The draft id stays the same, and the previous version is not recoverable.** JMAP makes a message's content immutable — only its keywords and folder membership can be patched — so editing a draft means writing a new message and retiring the old one. The new message is written first and the old one retired only once it exists, so a rejected write (a quota error, say) leaves the original intact rather than losing the content. Each new message carries the draft's id as a keyword, so the `draftId` [`create_draft`](/reference/mcp/create-draft) returned keeps naming the current version in [`get_draft`](/reference/mcp/get-draft), `update_draft`, and [`send_draft`](/reference/mcp/send-draft). A draft staged by another mail client gets a draft id on its first edit; the result says so, and that id is the one to use from then on.
 

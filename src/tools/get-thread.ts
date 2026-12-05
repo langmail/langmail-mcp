@@ -22,7 +22,10 @@ import { mailboxesOrNone } from './mailbox-lookup.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
 const getThreadShape = {
-  id: z.string().min(1).describe('A message id; every message in its thread is returned.'),
+  id: z
+    .string()
+    .min(1)
+    .describe('A message id, as returned by search_emails; every message in its thread is returned.'),
 }
 
 export const getThreadInput = z.object(getThreadShape)
