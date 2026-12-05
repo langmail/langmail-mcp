@@ -10,7 +10,7 @@
 <h1 align="center">langmail-mcp</h1>
 
 <p align="center">
-  <b>An MCP server that gives your AI agent the mail, calendar and contacts of your own JMAP mailbox.</b><br>
+  <b>JMAP MCP server: gives your AI agent the mail, calendar and contacts of your own mailbox.</b><br>
   It signs in to one mailbox over JMAP and CalDAV with a username and an app password, needs no other service and is built and tested with <a href="https://stalw.art">Stalwart</a>.
   Langmail runs the same code at <code>mcp.langmail.me</code>, with a few <a href="#hosted-and-self-hosted">hosted features</a> that need Langmail's own services.
 </p>

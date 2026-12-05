@@ -1,7 +1,7 @@
 {
   "name": "langmail-mcp",
   "version": "0.9.0",
-  "description": "An MCP server that gives your AI agent the mail, calendar and contacts of your own JMAP mailbox.",
+  "description": "JMAP MCP server: gives your AI agent the mail, calendar and contacts of your own mailbox.",
   "keywords": [
     "mcp",
     "mcp-server",
@@ -19,7 +19,7 @@
     "contacts",
     "agent"
   ],
-  "homepage": "https://github.com/langmail/langmail-mcp#readme",
+  "homepage": "https://langmail.me/?ref=langmail-mcp",
   "bugs": {
     "url": "https://github.com/langmail/langmail-mcp/issues"
   },
