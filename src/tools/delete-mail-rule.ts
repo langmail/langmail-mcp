@@ -1,4 +1,4 @@
-// delete_mail_rule tool — remove a persistent rule by id. The managed Sieve
+// delete_mail_rule tool — remove a persistent rule by id. The rules Sieve
 // script is regenerated from the remaining rules, so the deleted rule stops
 // applying immediately. Mail the rule already processed is not touched.
 

@@ -66,7 +66,9 @@ describe('generateSieveScript', () => {
         name: 'Tag Stripe invoices',
       }),
     ])
-    expect(script).toContain('require ["fileinto", "imap4flags", "mailbox", "copy", "special-use", "body"];')
+    expect(script).toContain(
+      'require ["include", "fileinto", "imap4flags", "mailbox", "copy", "special-use", "body"];\ninclude :personal :optional "managed";\n'
+    )
     expect(script).toContain('if allof (header :contains "from" "notifications@github.com") {')
     expect(script).toContain('  fileinto :specialuse "\\\\Archive" :create "Archive";')
     expect(script).toContain('if allof (header :contains "from" "stripe.com", header :contains "subject" "invoice") {')

@@ -3,7 +3,7 @@
 // persistent server-side rule, optionally applying the same actions to
 // existing mail in the same call. The MCP client does the language →
 // structure distillation; this tool owns validation, id assignment,
-// persistence into the managed Sieve script, and the explicit backfill.
+// persistence into the generated Sieve script, and the explicit backfill.
 //
 // At Change, never send a narrowed form offers every action but forward
 // (src/access/levels.ts).
