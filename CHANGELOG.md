@@ -1,3 +1,10 @@
+# [0.10.0](https://github.com/langmail/langmail-mcp/compare/v0.9.2...v0.10.0) (2026-12-07)
+
+
+### Features
+
+* **self-hosted:** an image the Docker MCP Catalog builds ([#96](https://github.com/langmail/langmail-mcp/issues/96)) ([83aced9](https://github.com/langmail/langmail-mcp/commit/83aced9c697ff20329fe59622be686b0392a81d1)), closes [#77](https://github.com/langmail/langmail-mcp/issues/77)
+
 ## [0.9.2](https://github.com/langmail/langmail-mcp/compare/v0.9.1...v0.9.2) (2026-12-07)
 
 
