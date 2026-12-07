@@ -1,7 +1,7 @@
 ---
 title: "MCP server overview"
 sidebarTitle: "Overview"
-description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 42 tools."
+description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 43 tools."
 keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 ---
 
@@ -11,7 +11,7 @@ keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 | Transport | Streamable HTTP |
 | Authorization | OAuth 2.1 bearer token — see [How authorization works](/connect/authorization) |
 | Server name | `langmail-mcp` |
-| Surface | 42 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
+| Surface | 43 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
 
 The server is stateless: every request is authenticated independently, and all tools operate on the mailbox of the user who granted the token.
 
@@ -118,6 +118,12 @@ Writes to contacts are durable: the address book syncs to every device connected
 | [`move_calendar_events`](/reference/mcp/move-calendar-events) | Move events to another calendar, unchanged and without notifying anyone |
 | [`respond_to_event`](/reference/mcp/respond-to-event) | RSVP to an invitation — accept, decline, or tentative |
 
+### Tasks — read
+
+| Tool | Purpose |
+|---|---|
+| [`list_tasks`](/reference/mcp/list-tasks) | List open tasks from every task list, by when they fall due with overdue ones marked, or the completed ones |
+
 ## Risk annotations
 
 Every tool carries MCP [tool annotations](https://modelcontextprotocol.io/), so a client can decide which calls need a confirmation step without hard-coding tool names — the only version of that check that survives new tools being added. Two hints carry the decision:
@@ -147,7 +153,7 @@ The server offers an agent the tools of one access level. Each level adds tools 
 
 | Level | `--access` | What the agent can do | Tools added |
 |---|---|---|---|
-| Read only | `read-only` | Read the account: search, read, preview, download, list | `search_emails`, `get_email`, `get_thread`, `preview_email`, `download_attachment`, `download_email`, `list_drafts`, `get_draft`, `list_mail_rules`, `preview_mail_rule`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events` |
+| Read only | `read-only` | Read the account: search, read, preview, download, list | `search_emails`, `get_email`, `get_thread`, `preview_email`, `download_attachment`, `download_email`, `list_drafts`, `get_draft`, `list_mail_rules`, `preview_mail_rule`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events`, `list_tasks` |
 | Change, never send | `no-send` | Also change the account itself, without reaching anyone else: file and flag mail, stage drafts, upload attachments, manage calendars, personal events, contacts and mail rules, end a calendar share | `archive_emails`, `move_emails`, `trash_emails`, `mark_emails`, `upload_attachments`, `create_draft`, `update_draft`, `delete_draft`, `create_mail_rule`, `update_mail_rule`, `delete_mail_rule`, `create_calendar`, `update_calendar`, `stop_sharing_calendar`, `create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, `move_calendar_events`, `create_contact`, `update_contact`, `merge_contacts`, `delete_contact` |
 | Everything | `everything` | Also reach other people: send mail, unsubscribe, share a calendar, invite and answer invitations, forward mail by rule | `send_draft`, `reply_to_message`, `forward_message`, `unsubscribe_from_list`, `share_calendar`, `respond_to_event` |
 

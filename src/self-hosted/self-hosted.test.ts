@@ -12,6 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { allows, TOOL_ACCESS, type ToolName } from '../access/levels.ts'
 import { buildInstructions } from '../mcp/instructions.ts'
 import {
+  FAKE_TASK_TITLE,
   type FakeStalwart,
   fakeSessionBody,
   startFakeStalwart,
@@ -168,6 +169,23 @@ describe('self-hosted over http', () => {
     }
     assert.ok(!contacts.isError)
     assert.ok(stalwart.jmapCalls.some((call) => call.name.startsWith('ContactCard/')))
+
+    // Tasks over CalDAV: the task-only list is read, and the calendar side
+    // leaves it out.
+    const tasks = (await rpc(listenUrl, 'tools/call', { arguments: {}, name: 'list_tasks' })) as {
+      content: { text: string }[]
+      isError?: boolean
+    }
+    const tasksText = tasks.content[0]?.text ?? ''
+    assert.ok(!tasks.isError, tasksText)
+    assert.ok(tasksText.includes(`1. ${FAKE_TASK_TITLE}\n   due: 2026-12-10`), tasksText)
+    assert.ok(tasksText.includes('list: Errands'), tasksText)
+    const calendars = (await rpc(listenUrl, 'tools/call', { arguments: {}, name: 'list_calendars' })) as {
+      content: { text: string }[]
+    }
+    const calendarsText = calendars.content[0]?.text ?? ''
+    assert.ok(calendarsText.includes('Personal'), calendarsText)
+    assert.ok(!calendarsText.includes('Errands'), calendarsText)
 
     assert.ok(outbound.length > 0)
     assert.deepEqual(

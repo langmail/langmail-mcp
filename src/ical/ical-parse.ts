@@ -210,6 +210,8 @@ interface ScanState {
   // belongs to it verbatim.
   alarm: string[] | null
   blocks: ParsedBlock[]
+  // The component whose blocks are collected (VEVENT or VTODO).
+  component: { begin: RegExp; end: RegExp }
   current: ParsedBlock | null
   // Nesting depth of sub-components inside the current VEVENT (VALARM, …).
   nested: number
@@ -220,8 +222,8 @@ interface ScanState {
 const BEGIN_RE = /^BEGIN:/iu
 const END_RE = /^END:/iu
 const BEGIN_VALARM_RE = /^BEGIN:VALARM\s*$/iu
-const BEGIN_VEVENT_RE = /^BEGIN:VEVENT\s*$/iu
-const END_VEVENT_RE = /^END:VEVENT\s*$/iu
+const VEVENT = { begin: /^BEGIN:VEVENT\s*$/iu, end: /^END:VEVENT\s*$/iu }
+const VTODO = { begin: /^BEGIN:VTODO\s*$/iu, end: /^END:VTODO\s*$/iu }
 
 // A sub-component line (BEGIN:/END:/property) inside the current VEVENT. Only
 // VALARMs are kept, as raw lines; any other sub-component is skipped.
@@ -249,13 +251,13 @@ const scanNestedLine = (state: ScanState, block: ParsedBlock, line: string): voi
 }
 
 const scanLine = (state: ScanState, line: string): void => {
-  if (BEGIN_VEVENT_RE.test(line)) {
+  if (state.component.begin.test(line)) {
     state.current = { alarms: [], attendees: [], exdates: [], props: new Map() }
     state.nested = 0
     state.alarm = null
     return
   }
-  if (END_VEVENT_RE.test(line)) {
+  if (state.component.end.test(line)) {
     if (state.current) {
       state.blocks.push(state.current)
     }
@@ -272,8 +274,8 @@ const scanLine = (state: ScanState, line: string): void => {
   scanNestedLine(state, state.current, line)
 }
 
-const eventBlocks = (ical: string): ParsedBlock[] => {
-  const state: ScanState = { alarm: null, blocks: [], current: null, nested: 0 }
+const componentBlocks = (ical: string, component: ScanState['component']): ParsedBlock[] => {
+  const state: ScanState = { alarm: null, blocks: [], component, current: null, nested: 0 }
   for (const line of unfold(ical).split(LINE_RE)) {
     scanLine(state, line)
   }
@@ -480,7 +482,7 @@ const optionalFields = (block: ParsedBlock, attendees: ParsedAttendee[]): Partia
 
 export const parseEvents = (ical: string): ParsedEvent[] => {
   const events: ParsedEvent[] = []
-  for (const block of eventBlocks(ical)) {
+  for (const block of componentBlocks(ical, VEVENT)) {
     const uid = block.props.get('UID')
     if (!uid?.value) {
       continue
@@ -497,3 +499,98 @@ export const parseEvents = (ical: string): ParsedEvent[] => {
   }
   return events
 }
+
+// One VTODO (RFC 5545 §3.6.2), reduced to what list_tasks shows. Date-time
+// values are ISO strings as stored (`2026-12-10`, `2026-12-10T09:00:00`,
+// `2026-12-10T09:00:00Z`); a TZID lives beside the value, as on ParsedEvent.
+export interface ParsedTodo {
+  // COMPLETED, the instant it was ticked off (always UTC in RFC 5545).
+  completed?: string
+  description?: string
+  due?: string
+  // True when DUE is a DATE: the task is due on that day, at no time.
+  dueAllDay?: true
+  dueTzid?: string
+  // Instants the series excludes (EXDATE), resolved like ParsedEvent's.
+  excludedDates?: string[]
+  // LAST-MODIFIED, then DTSTAMP: when the task was last written. A task app
+  // that ticks a task off without a COMPLETED stamp leaves only this.
+  lastModified?: string
+  percentComplete?: number
+  // PRIORITY 1–9 (1 highest); 0 or absent means none.
+  priority?: number
+  recurrence?: string
+  // The occurrence this VTODO overrides, as a UTC ISO instant (date-only
+  // RECURRENCE-IDs at UTC midnight).
+  recurrenceId?: string
+  start?: string
+  startAllDay?: true
+  startTzid?: string
+  // STATUS, uppercased: NEEDS-ACTION, IN-PROCESS, COMPLETED or CANCELLED.
+  status?: string
+  title: string
+  uid: string
+}
+
+const dateProperty = (
+  property: ParsedProperty | undefined
+): { allDay?: true; tzid?: string; value: string } | undefined => {
+  const raw = property?.value.trim()
+  if (!(property && raw)) {
+    return
+  }
+  const allDay = isDateValue(property)
+  const tzid = allDay ? undefined : propertyTimeZone(property)
+  return {
+    value: icalDateToIso(raw),
+    ...(allDay ? { allDay: true as const } : {}),
+    ...(tzid ? { tzid: ianaTimeZone(tzid) } : {}),
+  }
+}
+
+const integerProperty = (property: ParsedProperty | undefined): number | undefined => {
+  const n = Number.parseInt(property?.value.trim() ?? '', 10)
+  return Number.isFinite(n) ? n : undefined
+}
+
+// The fields a VTODO only carries sometimes, split out like optionalFields.
+const optionalTodoFields = (block: ParsedBlock): Partial<ParsedTodo> => {
+  const due = dateProperty(block.props.get('DUE'))
+  const start = dateProperty(block.props.get('DTSTART'))
+  const completed = block.props.get('COMPLETED')?.value.trim()
+  const lastModified = (block.props.get('LAST-MODIFIED') ?? block.props.get('DTSTAMP'))?.value.trim()
+  const description = block.props.get('DESCRIPTION')?.value
+  const recurrence = block.props.get('RRULE')?.value.trim()
+  const recurrenceId = parseRecurrenceInstant(block.props.get('RECURRENCE-ID'))
+  const excludedDates = parseExcludedDates(block.exdates)
+  const priority = integerProperty(block.props.get('PRIORITY'))
+  const percentComplete = integerProperty(block.props.get('PERCENT-COMPLETE'))
+  const status = block.props.get('STATUS')?.value.trim().toUpperCase()
+  return {
+    ...(completed ? { completed: icalDateToIso(completed) } : {}),
+    ...(description ? { description: unescapeText(description) } : {}),
+    ...(due ? { due: due.value } : {}),
+    ...(due?.allDay ? { dueAllDay: true as const } : {}),
+    ...(due?.tzid ? { dueTzid: due.tzid } : {}),
+    ...(excludedDates.length > 0 ? { excludedDates } : {}),
+    ...(lastModified ? { lastModified: icalDateToIso(lastModified) } : {}),
+    ...(percentComplete === undefined ? {} : { percentComplete }),
+    ...(priority ? { priority } : {}),
+    ...(recurrence ? { recurrence } : {}),
+    ...(recurrenceId ? { recurrenceId } : {}),
+    ...(start ? { start: start.value } : {}),
+    ...(start?.allDay ? { startAllDay: true as const } : {}),
+    ...(start?.tzid ? { startTzid: start.tzid } : {}),
+    ...(status ? { status } : {}),
+  }
+}
+
+// Parses every VTODO in a VCALENDAR. Blocks without a UID are skipped, like
+// parseEvents: a task nothing can address isn't listed.
+export const parseTodos = (ical: string): ParsedTodo[] =>
+  componentBlocks(ical, VTODO).flatMap((block) => {
+    const uid = block.props.get('UID')?.value.trim()
+    return uid
+      ? [{ title: unescapeText(block.props.get('SUMMARY')?.value ?? ''), uid, ...optionalTodoFields(block) }]
+      : []
+  })

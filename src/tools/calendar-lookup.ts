@@ -41,8 +41,12 @@ const calendarLines = (calendars: CalendarSummary[]): string =>
 export interface ResolveCalendarWording {
   // The tool argument the reference came from, named in "pass … as <argName>".
   argName: string
+  // The sentence for an account with none, naming the tool that makes one.
+  none?: string
   // The refusal sentence, e.g. "Nothing was changed."
   nothingDone: string
+  // What the collections are called: "calendar" (the default) or "task list".
+  noun?: string
 }
 
 export type ResolvedCalendar = { calendar: CalendarSummary; ok: true } | { error: ToolResult; ok: false }
@@ -56,6 +60,8 @@ export const resolveCalendar = (
   wording: ResolveCalendarWording
 ): ResolvedCalendar => {
   const { argName, nothingDone } = wording
+  const noun = wording.noun ?? 'calendar'
+  const none = wording.none ?? 'This account has no calendars; use create_calendar to make one.'
   const isUrl = URL_OR_PATH_RE.test(ref)
   // An unparseable reference has no key, so it matches nothing and the miss below lists the calendars.
   const refKey = isUrl ? urlKey(ref) : null
@@ -70,16 +76,16 @@ export const resolveCalendar = (
   if (matches.length > 1) {
     return {
       error: errorResult(
-        `${matches.length} calendars are named "${ref}". ${nothingDone} ` +
+        `${matches.length} ${noun}s are named "${ref}". ${nothingDone} ` +
           `Pass the URL of the one you mean as ${argName}:\n${calendarLines(matches)}`
       ),
       ok: false,
     }
   }
-  const miss = isUrl ? `No calendar at ${ref}.` : `No calendar named "${ref}".`
+  const miss = isUrl ? `No ${noun} at ${ref}.` : `No ${noun} named "${ref}".`
   const available =
     calendars.length === 0
-      ? 'This account has no calendars; use create_calendar to make one.'
-      : `Your calendars:\n${calendarLines(calendars)}\nPass one of these names or URLs as ${argName}.`
+      ? none
+      : `Your ${noun}s:\n${calendarLines(calendars)}\nPass one of these names or URLs as ${argName}.`
   return { error: errorResult(`${miss} ${nothingDone} ${available}`), ok: false }
 }

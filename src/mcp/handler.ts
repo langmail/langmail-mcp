@@ -62,6 +62,7 @@ import {
 import { registerListCalendars } from '../tools/list-calendars.ts'
 import { registerListDrafts } from '../tools/list-drafts.ts'
 import { registerListMailRules } from '../tools/list-mail-rules.ts'
+import { makeLiveDeps as makeListTasksDeps, registerListTasks } from '../tools/list-tasks.ts'
 import { registerListUpcomingBirthdays } from '../tools/list-upcoming-birthdays.ts'
 import { type MailRuleToolDeps } from '../tools/mail-rule-common.ts'
 import { registerMarkEmails } from '../tools/mark-emails.ts'
@@ -152,7 +153,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // CalDAV tools discover against the same Stalwart base; tsdav follows
   // /.well-known/caldav to /dav/cal.
   const caldavCfg = { serverUrl: cfg.stalwartUrl }
-  // One resolver (one per-token zone cache) shared by create + update, so a
+  // One resolver (one per-token zone cache) shared by create + update and list_tasks, so a
   // create→update in quick succession reuses the cached AccountSettings read
   // instead of paying the JMAP round-trip twice.
   const resolveTimeZone = makeAccountTimeZoneResolver({ serverUrl: cfg.stalwartUrl })
@@ -169,6 +170,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const createCalendarDeps = makeCreateCalendarDeps(caldavCfg)
   const updateCalendarDeps = makeUpdateCalendarDeps(caldavCfg)
   const listCalendarEventsDeps = makeListCalendarEventsDeps(caldavCfg)
+  const listTasksDeps = makeListTasksDeps(caldavCfg, resolveTimeZone)
   // Contact write-through: scheduling actions upsert their attendees into
   // the collected address book (the Robin case) — shared across the three
   // event tools so they fold through one code path. Off self-hosted: it would
@@ -268,6 +270,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     registerDeleteCalendarEvent(server, deleteCalendarEventDeps, () => ctx.token, ctx.access, mode)
     registerMoveCalendarEvents(server, moveCalendarEventsDeps, () => ctx.token)
     registerRespondToEvent(server, respondToEventDeps, () => ctx.token)
+    registerListTasks(server, listTasksDeps, () => ctx.token)
     registerSearchContacts(server, searchContactsDeps, () => ctx.token, mode)
     // Reads through the write bundle (query + get) plus the account zone the
     // calendar tools share, so "today" is the user's day.

@@ -157,6 +157,10 @@
             ]
           },
           {
+            "group": "Task tools",
+            "pages": ["reference/mcp/list-tasks"]
+          },
+          {
             "group": "Open protocols",
             "pages": ["reference/protocols"]
           }

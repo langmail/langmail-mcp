@@ -62,6 +62,7 @@
     "smoke:agent-read-only": "bun run scripts/smoke-agent-read-only.ts",
     "smoke:agent-rule-trash": "bun run scripts/smoke-agent-rule-trash.ts",
     "smoke:agent-self-hosted": "bun run scripts/smoke-agent-self-hosted.ts",
+    "smoke:agent-tasks": "bun run scripts/smoke-agent-tasks.ts",
     "smoke:agent-triage-junk": "bun run scripts/smoke-agent-triage-junk.ts",
     "smoke:agent-unconfigured": "bun run scripts/smoke-agent-unconfigured.ts",
     "smoke:agent-windows-zone": "bun run scripts/smoke-agent-windows-zone.ts",

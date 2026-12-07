@@ -3,7 +3,9 @@ export {
   type ParsedAlarm,
   type ParsedAttendee,
   type ParsedEvent,
+  type ParsedTodo,
   parseEvents,
+  parseTodos,
 } from './ical-parse.ts'
 export {
   DATE_TIME_RE,
