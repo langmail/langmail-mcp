@@ -1,3 +1,10 @@
+## [0.10.1](https://github.com/langmail/langmail-mcp/compare/v0.10.0...v0.10.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **rules:** keep mail rules running next to Stalwart's managed script ([#98](https://github.com/langmail/langmail-mcp/issues/98)) ([76567ed](https://github.com/langmail/langmail-mcp/commit/76567ed436f528d92040cc4d0e54e6cf0addd1ca)), closes [langmail/platform#1519](https://github.com/langmail/platform/issues/1519)
+
 # [0.10.0](https://github.com/langmail/langmail-mcp/compare/v0.9.2...v0.10.0) (2026-12-07)
 
 
