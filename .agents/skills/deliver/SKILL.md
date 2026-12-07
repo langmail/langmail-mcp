@@ -52,6 +52,26 @@ gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocking --jq '.[]
 In step 2, a missing brief or a human reply after it means triage isn't done
 with the issue: stop instead of running triage.
 
+A run that no event started first releases the claims of runs that died: a
+session that hits its usage limit never unassigns (step 3). A
+`ready-for-agent` issue waits for an agent, so its assignee is a deliver
+run. For each open `ready-for-agent` issue assigned to you (the candidates
+call below with `assignee=$(gh api user --jq .login)`), the latest
+assignment or comment of yours:
+
+```bash
+gh api --paginate repos/<owner>/<repo>/issues/<N>/timeline --jq '.[]
+  | select(.event == "assigned" or (.event == "commented"
+      and ((.body // "") | contains("<!-- agent: deliver -->"))))
+  | .created_at' | sort | tail -n 1
+```
+
+The claim has expired when that is more than 12 hours ago, no open PR
+closes the issue (the timeline call below), and no `Fix PR:` line on it
+(step 5) names a PR that is open or merged. Then remove the assignee (step
+3), comment that the claim expired, naming the branch from the claim
+comment if there is one, and count the issue as unassigned.
+
 Given an issue number, take that issue. Otherwise take the open, unassigned
 `ready-for-agent` issue that no open PR closes and no open issue blocks,
 `urgent` first, then the lowest number. The candidates:
@@ -103,14 +123,20 @@ Go on only if the issue is still `ready-for-agent` and no open issue blocks
 it (the `blocked_by` call in step 1), also when you were given it by
 number; otherwise pick again, or stop if you were given it by number.
 
-If an earlier comment of yours (`<!-- agent: deliver -->`) names a branch,
-continue on that branch: you parked the issue there on a question.
+If an earlier comment of yours (`<!-- agent: deliver -->`) names a branch
+that is on origin, continue on that branch: you parked the issue there on a
+question, or a run whose claim expired (step 1) left its work there.
 
 ## 3. Claim
 
 ```bash
 gh api repos/<owner>/<repo>/issues/<N>/assignees -f "assignees[]=$(gh api user --jq .login)"
 ```
+
+Then choose the branch you will push (`scion-like-git` skill) and comment
+that you claimed the issue on it and that, if no PR closes the issue within
+12 hours, the next deliver run releases it (step 1). That branch is where a
+later run continues (step 2) if this one dies.
 
 From here on, whenever you stop without a PR, remove the assignee again (the
 same call with `-X DELETE`), or nothing picks the issue up.

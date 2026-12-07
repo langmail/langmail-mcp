@@ -116,9 +116,14 @@ manifest's description.
 - **Install buttons** (VS Code, Cursor) are not header badges: they open
   the install section, which `mcp-distribution` owns, as does everything
   else below the header.
-- **Social preview:** a 1280×640 PNG under 1 MB on a solid background with
-  the wordmark, the repository name and the one-liner. GitHub takes it only
-  through the repository's settings page, so the maintainer uploads it.
+- **Social preview:** the card is `docs/social-preview/<repo>.png` in
+  [langmail/factory](https://github.com/langmail/factory/blob/main/docs/github-settings.md#social-preview),
+  rendered from the one-liner on `main`. GitHub takes it only through the
+  repository's settings page, so when the one-liner changes, the Deploy
+  section lists under **You**, after merge: render the card in
+  langmail/factory (`node scripts/social-preview.mjs <repo>`), commit it there
+  through a pull request, and upload it in Settings → General → Social
+  preview.
 - **Community files:** `langmail/.github` provides `CONTRIBUTING.md`,
   `CODE_OF_CONDUCT.md`, `SECURITY.md` and `SUPPORT.md` for every repository
   that has none of its own.

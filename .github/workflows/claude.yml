@@ -17,7 +17,7 @@ permissions: {}
 
 jobs:
   claude:
-    uses: langmail/factory/.github/workflows/claude.yml@9e7cfd3bff4470259907fb365d8a8c47d246b8ec # v0.18.0
+    uses: langmail/factory/.github/workflows/claude.yml@4fe6d82aa333bfeb4a4e700f63773d61a15ee215 # v0.19.0
     permissions:
       contents: read
       pull-requests: read
