@@ -61,7 +61,7 @@ const moveCalendarEventsShape = {
     .optional()
     .describe(
       'Only needed when a uid exists in more than one calendar: the calendar to move it out of, ' +
-        'by name or URL. Omit otherwise; each event is found wherever it is.'
+        'by name or URL as list_calendars shows them. Omit otherwise; each event is found wherever it is.'
     ),
   uids: z
     .array(eventUidSchema)

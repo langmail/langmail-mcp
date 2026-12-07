@@ -49,7 +49,7 @@ import { type CalendarObject, type DiscoveredAccount } from '../caldav/types.ts'
 import { parseEvents } from '../ical/index.ts'
 import { type ServerMode } from '../mode.ts'
 import { ACCOUNT_DESTRUCTIVE, OUTWARD_DESTRUCTIVE } from './annotations.ts'
-import { eventUidSchema } from './create-calendar-event.ts'
+import { eventCalendarUrlField, eventUidField } from './create-calendar-event.ts'
 import { hasOtherPeople, meetingRefusal } from './personal-event.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -59,18 +59,17 @@ const recurrenceIdDescription =
   '2026-06-16T10:00:00Z), or its date for an all-day series (2026-06-16). When set, only that one occurrence is cancelled — the ' +
   'master rule and every other occurrence stay exactly as they are — and ' +
   'attendees get a cancellation scoped to just that instance. The instant must ' +
-  'land on an actual occurrence of the series. Omit to delete the whole event ' +
+  'land on an actual occurrence of the series: pass the recurrenceId list_calendar_events prints for it. ' +
+  'Omit to delete the whole event ' +
   '(for a recurring event, the entire series).'
 
 export const deleteCalendarEventInput = z.object({
-  // Optional CalDAV URL from list_calendars; defaults to the principal's
-  // discovered default calendar (where create_calendar_event also lands).
-  calendarUrl: z.url().optional(),
+  calendarUrl: eventCalendarUrlField,
   recurrenceId: z
     .union([z.iso.date(), z.iso.datetime({ offset: true })])
     .optional()
     .describe(recurrenceIdDescription),
-  uid: eventUidSchema,
+  uid: eventUidField,
 })
 
 export type DeleteCalendarEventArgs = z.infer<typeof deleteCalendarEventInput>
@@ -82,7 +81,8 @@ export const deletePersonalEventInput = z.strictObject({
   recurrenceId: deleteCalendarEventInput.shape.recurrenceId.describe(
     'Optional ISO 8601 instant that scopes this deletion to a single occurrence of a recurring series, ' +
       'identified by that occurrence’s original start (e.g. 2026-06-16T10:00:00Z), or its date for an ' +
-      'all-day series (2026-06-16). Only that occurrence is removed; the rule and every other occurrence ' +
+      'all-day series (2026-06-16), as list_calendar_events prints it. Only that occurrence is removed; the ' +
+      'rule and every other occurrence ' +
       'stay. Omit to delete the whole event (for a recurring event, the entire series).'
   ),
 })
@@ -246,7 +246,8 @@ export const registerDeleteCalendarEvent = (
           'by its uid from create_calendar_event or list_calendar_events. Cancelling a meeting with other ' +
           'people, or declining an invitation, needs Everything access. By default this deletes the ENTIRE ' +
           'event, for a recurring event every occurrence; pass recurrenceId to remove ONE occurrence. ' +
-          'Defaults to the user’s default calendar; pass calendarUrl if the event lives in another calendar.',
+          'Defaults to the user’s default calendar; pass calendarUrl if the event lives in another calendar. ' +
+          'Returns what was removed. To change an event instead, use update_calendar_event.',
         inputSchema: deletePersonalEventInput,
         title: 'Delete calendar event',
       },
@@ -272,7 +273,8 @@ export const registerDeleteCalendarEvent = (
         'cancel ONE occurrence of a recurring series (e.g. skip this week’s standup), ' +
         'pass recurrenceId naming that occurrence by its original start; the master ' +
         'rule and every other occurrence stay unchanged. Defaults to the user’s default ' +
-        'calendar; pass calendarUrl if the event lives in another calendar.',
+        'calendar; pass calendarUrl if the event lives in another calendar. Returns what was cancelled and ' +
+        'whether attendees are notified. To change an event instead, use update_calendar_event.',
       inputSchema: deleteCalendarEventInput,
       title: 'Delete calendar event',
     },

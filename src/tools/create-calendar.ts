@@ -25,8 +25,8 @@ export const colorSchema = z
 
 export const createCalendarInput = z.object({
   // Optional, but recommended so a new calendar is visually distinct.
-  color: colorSchema.optional(),
-  name: z.string().min(1).max(200),
+  color: colorSchema.optional().describe('Color as a hex value, e.g. "#2E6FD8". Omit for the server’s default.'),
+  name: z.string().min(1).max(200).describe('The calendar’s name, e.g. "Work"; shown in every calendar app.'),
 })
 
 export type CreateCalendarArgs = z.infer<typeof createCalendarInput>

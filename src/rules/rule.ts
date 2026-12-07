@@ -107,7 +107,9 @@ const mailboxString = conditionString(100)
 const localActions = [
   z.object({ type: z.literal('archive') }).describe('Move it out of the Inbox into Archive.'),
   z.object({
-    mailbox: mailboxString.describe('Target mailbox/folder name; created if missing.'),
+    mailbox: mailboxString.describe(
+      'Target mailbox/folder name; created if missing. For Trash, use the delete action.'
+    ),
     type: z.literal('move'),
   }),
   z.object({

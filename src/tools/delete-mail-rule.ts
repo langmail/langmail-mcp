@@ -52,7 +52,7 @@ export const registerDeleteMailRule = (server: McpServer, deps: MailRuleToolDeps
         'Delete a persistent mail rule by id so it stops applying to future incoming messages. ' +
         'Messages the rule already acted on are not reverted. To pause a rule instead of ' +
         'removing it, use update_mail_rule with enabled: false. Find the id with ' +
-        'list_mail_rules.',
+        'list_mail_rules. Returns the deleted rule’s id and name.',
       inputSchema: z.object(deleteMailRuleShape),
       title: 'Delete mail rule',
     },

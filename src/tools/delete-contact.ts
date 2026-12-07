@@ -87,7 +87,7 @@ export const registerDeleteContact = (
         (mode === 'hosted'
           ? 'its addresses, notes and history. '
           : 'its email addresses, phone numbers, postal addresses and notes. ') +
-        'Find the id with search_contacts.',
+        'Find the id with search_contacts. Returns the deleted contact’s name and id.',
       inputSchema: z.object(deleteContactShape),
       title: 'Delete contact',
     },
