@@ -289,6 +289,7 @@ mail app.
 | `delete_calendar_event` | No | `no-send` |
 | `move_calendar_events` | No | `no-send` |
 | `respond_to_event` | No | `everything` |
+| `list_tasks` | Yes | `read-only` |
 | `search_contacts` | Yes | `read-only` |
 | `list_upcoming_birthdays` | Yes | `read-only` |
 | `create_contact` | No | `no-send` |

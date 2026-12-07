@@ -19,6 +19,7 @@ import { createCalendarObject } from 'tsdav'
 import { parseEvents } from '../ical/index.ts'
 import { deleteCalendarEvent, makeLiveDeps as makeDeleteDeps } from '../tools/delete-calendar-event.ts'
 import { listCalendarEvents, makeLiveDeps as makeListDeps } from '../tools/list-calendar-events.ts'
+import { listTasks, listTasksInput, makeLiveDeps as makeListTasksDeps } from '../tools/list-tasks.ts'
 import { makeLiveDeps as makeRespondDeps, respondToEvent } from '../tools/respond-to-event.ts'
 import {
   type CalDavConfig,
@@ -27,6 +28,7 @@ import {
   fetchCalendarList,
   fetchEvent,
   fetchEvents,
+  fetchTaskLists,
   putEvent,
   updateEvent,
   withTrailingSlash,
@@ -435,5 +437,65 @@ live('caldav client against a live server', () => {
     expect(updated?.data).not.toContain('PARTSTAT=NEEDS-ACTION')
 
     await deleteEvent(cfg, { token: TOKEN, url: updated?.url ?? '', ...(updated?.etag ? { etag: updated.etag } : {}) })
+  })
+
+  // A task app's list is a collection that holds only VTODOs. It is a task
+  // list (list_tasks reads it), never a calendar: list_calendars and the event
+  // tools must not see it, and the event listing must not show its tasks.
+  test('a task-only collection is a task list: list_tasks reads it, the calendar side never sees it', async () => {
+    const listUrl = withTrailingSlash(`${base}/${user}/mcp-it-tasks-${Date.now()}`)
+    const mk = await fetch(listUrl, {
+      body:
+        '<?xml version="1.0" encoding="utf-8"?><C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">' +
+        '<D:set><D:prop><D:displayname>Groceries</D:displayname><C:supported-calendar-component-set>' +
+        '<C:comp name="VTODO"/></C:supported-calendar-component-set></D:prop></D:set></C:mkcalendar>',
+      headers: { authorization: basic, 'content-type': 'application/xml' },
+      method: 'MKCALENDAR',
+    })
+    expect(mk.status).toBe(201)
+    try {
+      await createCalendarObject({
+        calendar: { url: listUrl },
+        filename: 'oat-milk.ics',
+        headers: { authorization: basic },
+        iCalString: [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//Example Corp//Tasks//EN',
+          'BEGIN:VTODO',
+          'UID:oat-milk@mcp-it',
+          'DTSTAMP:20261201T090000Z',
+          'SUMMARY:Oat milk',
+          'DUE;VALUE=DATE:20261210',
+          'PRIORITY:1',
+          'DESCRIPTION:Two cartons',
+          'END:VTODO',
+          'END:VCALENDAR',
+          '',
+        ].join('\r\n'),
+      })
+
+      const taskLists = await fetchTaskLists(cfg, TOKEN)
+      expect(taskLists.map((l) => withTrailingSlash(l.url))).toContain(listUrl)
+      const calendars = await fetchCalendarList(cfg, TOKEN)
+      expect(calendars.map((c) => withTrailingSlash(c.url))).not.toContain(listUrl)
+
+      const deps = { ...makeListTasksDeps(cfg, () => Promise.resolve('UTC')) }
+      const result = await listTasks(deps, {
+        args: listTasksInput.parse({ list: 'groceries' }),
+        now: new Date('2026-12-07T12:00:00Z'),
+        token: TOKEN,
+      })
+      const text = result.content[0]?.text ?? ''
+      expect(text).toContain('1. Oat milk\n   due: 2026-12-10\n   priority: high\n   list: Groceries')
+      expect(text).toContain('notes: Two cartons')
+      expect(text).toContain('id: oat-milk@mcp-it')
+
+      // The event side reads VEVENTs only, so the task is no event even when
+      // the collection is named directly.
+      expect(await fetchEvents(cfg, { calendarUrl: listUrl, token: TOKEN })).toEqual([])
+    } finally {
+      await fetch(listUrl, { headers: { authorization: basic }, method: 'DELETE' })
+    }
   })
 })

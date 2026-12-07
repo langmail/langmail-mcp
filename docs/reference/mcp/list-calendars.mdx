@@ -4,7 +4,7 @@ description: "List the authenticated user's calendars with their display names, 
 keywords: ["list_calendars", "calendars", "caldav url", "mcp tool"]
 ---
 
-Lists the user's calendars with their color, when one is set, and every person each one is shared with, at which level. The share links themselves are never shown again; see [`share_calendar`](/reference/mcp/share-calendar). The returned CalDAV URL is the `calendarUrl` value that the event tools take to target a specific calendar; omit it there to use the default calendar. To rename or recolor a calendar, pass its name or URL to [`update_calendar`](/reference/mcp/update-calendar); to move events onto one, pass it to [`move_calendar_events`](/reference/mcp/move-calendar-events).
+Lists the user's calendars with their color, when one is set, and every person each one is shared with, at which level. The share links themselves are never shown again; see [`share_calendar`](/reference/mcp/share-calendar). The returned CalDAV URL is the `calendarUrl` value that the event tools take to target a specific calendar; omit it there to use the default calendar. To rename or recolor a calendar, pass its name or URL to [`update_calendar`](/reference/mcp/update-calendar); to move events onto one, pass it to [`move_calendar_events`](/reference/mcp/move-calendar-events). A collection that holds only tasks, such as a list in a task or reminders app, is not a calendar and is left out; [`list_tasks`](/reference/mcp/list-tasks) reads it.
 
 ## Parameters
 

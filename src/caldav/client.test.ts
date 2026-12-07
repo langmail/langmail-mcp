@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 
 import {
   findEventObject,
+  holdsEvents,
+  holdsTasks,
   isEmptyCollectionError,
   moveEvent,
   newEventResourceName,
@@ -37,6 +39,34 @@ describe('pickDefaultCalendar', () => {
 
   test('returns null for an empty list', () => {
     expect(pickDefaultCalendar([])).toBeNull()
+  })
+})
+
+describe('holdsEvents / holdsTasks', () => {
+  const withComponents = (components?: string[]): CalendarSummary => ({
+    displayName: '',
+    url: 'https://m/c/',
+    ...(components ? { components } : {}),
+  })
+
+  test('a task-only collection is a task list, not a calendar', () => {
+    expect(holdsEvents(withComponents(['VTODO']))).toBe(false)
+    expect(holdsTasks(withComponents(['VTODO']))).toBe(true)
+  })
+
+  test('an event-only collection is a calendar, not a task list', () => {
+    expect(holdsEvents(withComponents(['VEVENT']))).toBe(true)
+    expect(holdsTasks(withComponents(['VEVENT']))).toBe(false)
+  })
+
+  test('a collection holding both is both', () => {
+    expect(holdsEvents(withComponents(['VEVENT', 'VTODO']))).toBe(true)
+    expect(holdsTasks(withComponents(['VEVENT', 'VTODO']))).toBe(true)
+  })
+
+  test('a collection that declares no component set holds any', () => {
+    expect(holdsEvents(withComponents())).toBe(true)
+    expect(holdsTasks(withComponents())).toBe(true)
   })
 })
 

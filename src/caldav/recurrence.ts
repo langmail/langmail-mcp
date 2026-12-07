@@ -186,7 +186,7 @@ export const startContradictsRule = (rrule: string, start: Date, timeZone: strin
 // A producer that writes local digits with a `Z` is read as the instant it
 // claims to be (west of UTC it loses its last occurrence); restoring a
 // wall-clock reading would bring back the fall-back mis-ordering.
-const splitUtcUntil = (rrule: string): { rule: string; until?: Date } => {
+export const splitUtcUntil = (rrule: string): { rule: string; until?: Date } => {
   const match = UNTIL_RE.exec(rrule)
   const utc = ICAL_UTC_DATE_TIME_RE.exec(match?.[2]?.trim() ?? '')
   if (!utc) {

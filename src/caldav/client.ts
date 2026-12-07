@@ -80,9 +80,26 @@ export const withTrailingSlash = (url: string): string => (url.endsWith('/') ? u
 const toSummary = (cal: DAVCalendar): CalendarSummary => ({
   // Guarded like displayName: a color sent with attributes parses to an object.
   ...(typeof cal.calendarColor === 'string' && cal.calendarColor ? { color: cal.calendarColor } : {}),
+  ...(Array.isArray(cal.components) && cal.components.length > 0
+    ? { components: cal.components.map((c) => c.toUpperCase()) }
+    : {}),
   displayName: typeof cal.displayName === 'string' ? cal.displayName : '',
   url: cal.url,
 })
+
+// Whether a collection may hold a component. A collection that declares no
+// component set holds any (RFC 4791 §5.2.3).
+const holds = (cal: CalendarSummary, component: 'VEVENT' | 'VTODO'): boolean =>
+  !cal.components || cal.components.length === 0 || cal.components.includes(component)
+
+// Calendars: the collections that hold events. A task-only collection (a list
+// in a task app) is a task list, which list_tasks reads; the event tools, the
+// default-calendar pick, list_calendars and sharing never see it.
+export const holdsEvents = (cal: CalendarSummary): boolean => holds(cal, 'VEVENT')
+
+// Task lists: the collections that hold VTODOs, the default calendar included
+// when it does.
+export const holdsTasks = (cal: CalendarSummary): boolean => holds(cal, 'VTODO')
 
 // The calendar an unqualified event lands in: Stalwart auto-provisions a
 // `.../default/` collection, so prefer that; otherwise the first listed.
@@ -129,7 +146,12 @@ const loadAccount = (cfg: CalDavConfig, token: string, fetchOptions: RequestInit
 
 export const fetchCalendarList = async (cfg: CalDavConfig, token: string): Promise<CalendarSummary[]> => {
   const account = await loadAccount(cfg, token, deadline())
-  return (account.calendars ?? []).map(toSummary)
+  return (account.calendars ?? []).map(toSummary).filter(holdsEvents)
+}
+
+export const fetchTaskLists = async (cfg: CalDavConfig, token: string): Promise<CalendarSummary[]> => {
+  const account = await loadAccount(cfg, token, deadline())
+  return (account.calendars ?? []).map(toSummary).filter(holdsTasks)
 }
 
 export const discoverAccount = async (cfg: CalDavConfig, token: string): Promise<DiscoveredAccount> => {
@@ -140,7 +162,7 @@ export const discoverAccount = async (cfg: CalDavConfig, token: string): Promise
     fetchOptions,
     headers: authHeaders(cfg, token),
   })
-  const calendars = (account.calendars ?? []).map(toSummary)
+  const calendars = (account.calendars ?? []).map(toSummary).filter(holdsEvents)
   return {
     calendars,
     defaultCalendarUrl: pickDefaultCalendar(calendars),
@@ -339,6 +361,34 @@ export const fetchEvents = async (cfg: CalDavConfig, p: FetchEventsParams): Prom
       fetchOptions: deadline(),
       headers: authHeaders(cfg, p.token),
       ...(p.timeRange ? { timeRange: p.timeRange } : {}),
+    })
+  } catch (err) {
+    if (isEmptyCollectionError(err)) {
+      return []
+    }
+    throw err
+  }
+  return objects.map(toCalendarObject).filter((o): o is CalendarObject => o !== null)
+}
+
+export interface FetchTasksParams {
+  calendarUrl: string
+  token: string
+}
+
+// Every VTODO object in a task list. No time-range filter: Stalwart's VTODO
+// time-range filtering (RFC 4791 §9.9) is untested, so list_tasks filters on
+// the client.
+export const fetchTasks = async (cfg: CalDavConfig, p: FetchTasksParams): Promise<CalendarObject[]> => {
+  let objects: DAVCalendarObject[]
+  try {
+    objects = await fetchCalendarObjects({
+      calendar: { url: withTrailingSlash(p.calendarUrl) },
+      fetchOptions: deadline(),
+      filters: [
+        { 'comp-filter': { _attributes: { name: 'VCALENDAR' }, 'comp-filter': { _attributes: { name: 'VTODO' } } } },
+      ],
+      headers: authHeaders(cfg, p.token),
     })
   } catch (err) {
     if (isEmptyCollectionError(err)) {

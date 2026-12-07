@@ -8,6 +8,10 @@
 export interface CalendarSummary {
   // Apple `calendar-color` hex (e.g. "#FF6600"), when the server has one.
   color?: string
+  // The collection's supported-calendar-component-set (`VEVENT`, `VTODO`, …).
+  // Absent or empty when the server declares none, which RFC 4791 §5.2.3
+  // reads as "any component".
+  components?: string[]
   displayName: string
   url: string
 }
