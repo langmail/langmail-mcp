@@ -1,3 +1,10 @@
+## [0.9.2](https://github.com/langmail/langmail-mcp/compare/v0.9.1...v0.9.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** bump the bun-minor-and-patch group with 5 updates ([#93](https://github.com/langmail/langmail-mcp/issues/93)) ([5bd5bda](https://github.com/langmail/langmail-mcp/commit/5bd5bdab48aadaafd07bd89d283fcb3eca050521))
+
 ## [0.9.1](https://github.com/langmail/langmail-mcp/compare/v0.9.0...v0.9.1) (2026-12-07)
 
 
