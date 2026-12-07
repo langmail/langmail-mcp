@@ -47,6 +47,36 @@ with the email viewer already built, the HTTP listener is `node:http`
 (`.github/workflows/release.yml`) runs the self-hosted tests under
 Node and starts the packed tarball with `npx`.
 
+### From the image
+
+`Dockerfile.self-hosted` builds an image of the same package under Node's
+current LTS: it bundles the bin with `bun run build:package`, installs the
+runtime dependencies at the versions `bun.lock` pins, and starts the bin over
+stdio. The Docker MCP Catalog builds its listing from this file; the root
+`Dockerfile` is the hosted server's. The settings are environment variables,
+as for the package:
+
+```sh
+docker build -f Dockerfile.self-hosted -t langmail-mcp-self-hosted .
+
+# What the MCP client runs: stdio over the container's stdin and stdout.
+docker run -i --rm -e STALWART_URL=https://mail.example.com \
+  -e STALWART_USERNAME=alice -e STALWART_PASSWORD=<app password> \
+  langmail-mcp-self-hosted
+```
+
+Started with none of the three, it lists its tools
+([Starting without an account](#starting-without-an-account)).
+`bun run check:image` (`scripts/check-image.ts`) builds the image and checks
+both starts and `MCP_ACCESS` against a fake Stalwart; it needs Docker with
+host networking (Linux Docker Engine), and CI does not run it.
+
+The links `download_attachment`, `download_email`, `upload_attachments` and
+`preview_email` mint point at the listener inside the container, which the
+host reaches only with `-e MCP_HOST=0.0.0.0 -e MCP_PORT=8080 -p
+127.0.0.1:8080:8080`; the catalog's gateway publishes no port
+(<https://github.com/langmail/langmail-mcp/issues/95>).
+
 ### From source
 
 The entrypoint is `src/self-hosted.ts`; `src/index.ts` stays the
