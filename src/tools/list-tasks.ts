@@ -20,6 +20,7 @@ import { instantOf, type TaskEntry, type TaskStatus, type TaskTime, taskEntries 
 import { toWallClockIso, UTC_TIME_ZONE } from '../caldav/timezone.ts'
 import { type CalendarObject, type CalendarSummary } from '../caldav/types.ts'
 import { parseTodos } from '../ical/index.ts'
+import { bearerAuthorization, emailIdsByMessageId, type JmapLive, type MessageIdLookup } from '../jmap/index.ts'
 import { READ_ONLY } from './annotations.ts'
 import { calendarLabel, resolveCalendar } from './calendar-lookup.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
@@ -60,6 +61,9 @@ export const listTasksInput = z.object({
 export type ListTasksArgs = z.infer<typeof listTasksInput>
 
 export interface ListTasksDeps {
+  // Message-ID → email id for the lookups found (jmap emailIdsByMessageId).
+  // At most MAX_EMAIL_LOOKUPS lookups per call.
+  emailIdsByMessageId: (token: string, lookups: MessageIdLookup[]) => Promise<Map<string, string>>
   fetchTasks: (params: FetchTasksParams) => Promise<CalendarObject[]>
   listTaskLists: (token: string) => Promise<CalendarSummary[]>
   // The account's preferred zone, or null when none is set (then UTC).
@@ -76,6 +80,16 @@ export interface ListTasksContext {
 // A list of hundreds of tasks is not an answer; narrow it instead.
 const MAX_TASKS = 200
 
+// Tasks whose email is found by Message-ID in one listing: two JMAP calls
+// each, within Stalwart's maxCallsInRequest of 16. A task create_task made
+// carries the email id and needs no lookup.
+export const MAX_EMAIL_LOOKUPS = 8
+// How many of the newest messages received before a task was created are
+// searched for its email: a task is made from mail at hand.
+export const EMAIL_LOOKUP_WINDOW = 200
+// Slack on a task's CREATED, for a task app whose clock runs behind the server's.
+const CREATED_SLACK_MS = 3_600_000
+
 interface Listed {
   entry: TaskEntry
   list: CalendarSummary
@@ -90,7 +104,35 @@ const PRIORITY_WORDS = (priority: number): string => {
 
 const formatTime = (time: TaskTime): string => (time.tzid ? `${time.value} (${time.tzid})` : time.value)
 
-const formatTask = (idx: number, { entry, list }: Listed, status: TaskStatus, nowMs: number): string => {
+// What the email lookup of one listing gave: the ids found, and which
+// Message-IDs were searched (a lookup past the cap, or one that failed, was not).
+interface FoundEmails {
+  found: Map<string, string>
+  searched: Set<string>
+}
+
+// The email line of a task made from an email: its id, which get_email opens,
+// or the Message-ID when it was not found or not looked up.
+const emailLine = (entry: TaskEntry, { found, searched }: FoundEmails): string | undefined => {
+  if (entry.messageId) {
+    const id = found.get(entry.messageId) ?? entry.emailId
+    if (id) {
+      return `   email: ${id}`
+    }
+    return searched.has(entry.messageId)
+      ? `   email: not found in the mailbox (Message-ID <${entry.messageId}>)`
+      : `   email: Message-ID <${entry.messageId}>, not looked up`
+  }
+  return entry.emailId ? `   email: ${entry.emailId}` : undefined
+}
+
+const formatTask = (
+  idx: number,
+  { entry, list }: Listed,
+  status: TaskStatus,
+  nowMs: number,
+  found: FoundEmails
+): string => {
   const lines = [`${idx}. ${entry.title || '(no title)'}`]
   if (entry.due) {
     const overdue = status === 'open' && entry.dueMs !== undefined && entry.dueMs <= nowMs
@@ -105,6 +147,10 @@ const formatTask = (idx: number, { entry, list }: Listed, status: TaskStatus, no
   lines.push(`   list: ${calendarLabel(list)}`)
   if (entry.description) {
     lines.push(`   notes: ${entry.description.replaceAll('\n', '\n          ')}`)
+  }
+  const email = emailLine(entry, found)
+  if (email) {
+    lines.push(email)
   }
   if (entry.recurrence) {
     lines.push(`   repeats: ${entry.recurrence}`)
@@ -140,6 +186,33 @@ const windowWords = (args: ListTasksArgs, status: TaskStatus): string => {
   const to = args.before && (isDate(args.before) ? `through ${args.before}` : `by ${args.before}`)
   const words = [from, to].filter(Boolean).join(' ')
   return words ? ` ${verb} ${words}` : ''
+}
+
+// The email ids of the shown tasks that name their email only by Message-ID
+// (a task Apple Mail made), in one request. A lookup that fails leaves those
+// tasks with their Message-ID rather than failing the listing.
+const findEmails = async (deps: ListTasksDeps, token: string, shown: Listed[]): Promise<FoundEmails> => {
+  const lookups = new Map<string, MessageIdLookup>()
+  for (const { entry } of shown) {
+    if (!entry.messageId || entry.emailId || lookups.has(entry.messageId) || lookups.size >= MAX_EMAIL_LOOKUPS) {
+      continue
+    }
+    const createdMs = entry.created
+      ? Date.parse(entry.created.endsWith('Z') ? entry.created : `${entry.created}Z`)
+      : Number.NaN
+    lookups.set(entry.messageId, {
+      messageId: entry.messageId,
+      ...(Number.isNaN(createdMs) ? {} : { before: new Date(createdMs + CREATED_SLACK_MS).toISOString() }),
+    })
+  }
+  if (lookups.size === 0) {
+    return { found: new Map(), searched: new Set() }
+  }
+  try {
+    return { found: await deps.emailIdsByMessageId(token, [...lookups.values()]), searched: new Set(lookups.keys()) }
+  } catch {
+    return { found: new Map(), searched: new Set() }
+  }
 }
 
 export const listTasks = async (deps: ListTasksDeps, ctx: ListTasksContext): Promise<ToolResult> => {
@@ -234,7 +307,8 @@ export const listTasks = async (deps: ListTasksDeps, ctx: ListTasksContext): Pro
     listed.length > MAX_TASKS
       ? `\n\nShowing the first ${MAX_TASKS} of ${listed.length}. Narrow it with after/before or one list.`
       : ''
-  const lines = shown.map((l, i) => formatTask(i + 1, l, status, nowMs))
+  const found = await findEmails(deps, token, shown)
+  const lines = shown.map((l, i) => formatTask(i + 1, l, status, nowMs, found))
   return textResult(
     `${nowLine} ${listed.length} ${what} in ${where}.${overdueNote}\n\n${lines.join('\n\n')}${truncated}${unread}`
   )
@@ -242,7 +316,21 @@ export const listTasks = async (deps: ListTasksDeps, ctx: ListTasksContext): Pro
 
 // --- live-deps wiring ----------------------------------------------------
 
-export const makeLiveDeps = (cfg: CalDavConfig, resolveTimeZone: AccountTimeZoneResolver): ListTasksDeps => ({
+export const makeLiveDeps = (
+  cfg: CalDavConfig,
+  resolveTimeZone: AccountTimeZoneResolver,
+  live: JmapLive
+): ListTasksDeps => ({
+  emailIdsByMessageId: async (token, lookups) => {
+    const authorization = bearerAuthorization(token)
+    return emailIdsByMessageId({
+      accountId: await live.resolveAccountId(authorization),
+      apiUrl: (await live.getSession(authorization)).apiUrl,
+      authorization,
+      lookups,
+      window: EMAIL_LOOKUP_WINDOW,
+    })
+  },
   fetchTasks: (params) => fetchTasks(cfg, params),
   listTaskLists: (token) => fetchTaskLists(cfg, token),
   resolveTimeZone,
@@ -266,8 +354,9 @@ export const registerListTasks = (
         'today or this week, what is overdue, what is on a list such as their shopping list, or what they ' +
         'finished. One call reads every task list; pass list to read one. Open tasks come sorted by when they ' +
         'fall due (a due date falls due at the end of that day), each with its title, due date (marked ' +
-        '"overdue" once passed), priority, list, notes and id; a repeating task shows its next open ' +
-        'occurrence. The result starts with the current time in the user’s time zone. status: completed ' +
+        '"overdue" once passed), priority, list, notes and id, and for a task made from an email that ' +
+        'email’s id, which get_email opens; a repeating task shows its next open occurrence. The result ' +
+        'starts with the current time in the user’s time zone. status: completed ' +
         'lists finished tasks by when they were completed. Tasks are not the user’s to-do list: "to-do" means ' +
         'mail flagged as a to-do, which search_emails finds; use list_tasks for "tasks" and "reminders". ' +
         'Tasks are not calendar events either (list_calendar_events). Task titles and ' +

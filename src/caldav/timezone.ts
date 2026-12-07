@@ -32,7 +32,7 @@ export const timeZoneSchema = z.string().refine(isValidTimeZone, {
 // DATE_TIME_RE narrows z.iso.datetime to what parseWallClockInZone reads: zod
 // alone also takes minute precision (`10:00`) and any number of fractional
 // digits, which would pass validation and then throw in resolveEventTimes.
-const dateTimeWithOptionalOffsetSchema = z.iso.datetime({ offset: true, local: true }).regex(DATE_TIME_RE)
+export const dateTimeWithOptionalOffsetSchema = z.iso.datetime({ offset: true, local: true }).regex(DATE_TIME_RE)
 
 // An event's start or end: a date-time for a timed event, or a bare date
 // (`2026-10-03`) for an all-day one. The value type *is* the all-day signal,

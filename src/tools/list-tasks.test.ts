@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 
 import { type FetchTasksParams } from '../caldav/client.ts'
 import { type CalendarObject, type CalendarSummary } from '../caldav/types.ts'
-import { type ListTasksArgs, type ListTasksDeps, listTasks, listTasksInput } from './list-tasks.ts'
+import { type MessageIdLookup } from '../jmap/index.ts'
+import { type ListTasksArgs, type ListTasksDeps, listTasks, listTasksInput, MAX_EMAIL_LOOKUPS } from './list-tasks.ts'
 
 const DEFAULT: CalendarSummary = {
   components: ['VEVENT', 'VTODO'],
@@ -50,11 +51,20 @@ const STORE: Record<string, CalendarObject[]> = {
 
 const makeDeps = (
   lists: CalendarSummary[] = [DEFAULT, SHOPPING, WORK],
-  fetched: FetchTasksParams[] = []
+  fetched: FetchTasksParams[] = [],
+  store: Record<string, CalendarObject[]> = STORE,
+  lookups: MessageIdLookup[][] = [],
+  mailbox: Record<string, string> = {}
 ): ListTasksDeps => ({
+  emailIdsByMessageId: (_token, batch) => {
+    lookups.push(batch)
+    return Promise.resolve(
+      new Map(batch.flatMap((l) => (mailbox[l.messageId] ? [[l.messageId, mailbox[l.messageId] as string]] : [])))
+    )
+  },
   fetchTasks: (p) => {
     fetched.push(p)
-    return Promise.resolve(STORE[p.calendarUrl] ?? [])
+    return Promise.resolve(store[p.calendarUrl] ?? [])
   },
   listTaskLists: () => Promise.resolve(lists),
   resolveTimeZone: () => Promise.resolve('Europe/Berlin'),
@@ -189,5 +199,69 @@ describe('listTasks', () => {
     const deps: ListTasksDeps = { ...makeDeps(), resolveTimeZone: () => Promise.resolve(null) }
     const { text } = await run({}, deps)
     expect(text).toStartWith('Now: 2026-12-07T14:00 (UTC).')
+  })
+})
+
+describe('listTasks: tasks made from an email', () => {
+  const store = (lines: string[][]): Record<string, CalendarObject[]> => ({
+    [SHOPPING.url]: lines.map((l) => todo(SHOPPING, l)),
+  })
+
+  test('a task create_task made prints its email id with no lookup', async () => {
+    const lookups: MessageIdLookup[][] = []
+    const deps = makeDeps(
+      [SHOPPING],
+      [],
+      store([
+        ['UID:pay', 'SUMMARY:Pay the invoice', 'URL:message:%3Cinv-1@billing.example.com%3E', 'X-JMAP-EMAIL-ID:M42'],
+      ]),
+      lookups
+    )
+    const { text } = await run({}, deps)
+    expect(text).toContain('   email: M42\n')
+    expect(lookups).toEqual([])
+  })
+
+  test('tasks Apple Mail made, with only a message: URL, are found in one batched lookup', async () => {
+    const lookups: MessageIdLookup[][] = []
+    const deps = makeDeps(
+      [SHOPPING],
+      [],
+      store([
+        ['UID:a', 'SUMMARY:Reply to the landlord', 'CREATED:20261201T080000Z', 'URL:message:%3Clease@example.org%3E'],
+        ['UID:b', 'SUMMARY:Check the parcel', 'URL:message:<parcel@example.net>'],
+        ['UID:c', 'SUMMARY:Old thread', 'URL:message:%3Cgone@example.org%3E'],
+      ]),
+      lookups,
+      { 'lease@example.org': 'Mlease', 'parcel@example.net': 'Mparcel' }
+    )
+    const { text } = await run({}, deps)
+    expect(lookups).toHaveLength(1)
+    expect(lookups[0]).toContainEqual({ before: '2026-12-01T09:00:00.000Z', messageId: 'lease@example.org' })
+    expect(lookups[0]).toContainEqual({ messageId: 'parcel@example.net' })
+    expect(text).toContain('Reply to the landlord\n   list: Shopping\n   email: Mlease')
+    expect(text).toContain('email: Mparcel')
+    expect(text).toContain('email: not found in the mailbox (Message-ID <gone@example.org>)')
+  })
+
+  test('looks up at most MAX_EMAIL_LOOKUPS tasks, and a failed lookup keeps the listing', async () => {
+    const lines = Array.from({ length: MAX_EMAIL_LOOKUPS + 3 }, (_, i) => [
+      `UID:t${i}`,
+      `SUMMARY:Task ${i}`,
+      `URL:message:%3Cm${i}@example.org%3E`,
+    ])
+    const lookups: MessageIdLookup[][] = []
+    const capped = await run({}, makeDeps([SHOPPING], [], store(lines), lookups))
+    expect(lookups[0]).toHaveLength(MAX_EMAIL_LOOKUPS)
+    expect(capped.text).toContain('email: not found in the mailbox (Message-ID <m0@example.org>)')
+    expect(capped.text).toContain(`email: Message-ID <m${MAX_EMAIL_LOOKUPS}@example.org>, not looked up`)
+
+    const failing: ListTasksDeps = {
+      ...makeDeps([SHOPPING], [], store(lines)),
+      emailIdsByMessageId: () => Promise.reject(new Error('jmap down')),
+    }
+    const { isError, text } = await run({}, failing)
+    expect(isError).toBe(false)
+    expect(text).toContain('email: Message-ID <m0@example.org>, not looked up')
   })
 })

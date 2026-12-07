@@ -506,11 +506,16 @@ export const parseEvents = (ical: string): ParsedEvent[] => {
 export interface ParsedTodo {
   // COMPLETED, the instant it was ticked off (always UTC in RFC 5545).
   completed?: string
+  // CREATED, when the task was first written (UTC).
+  created?: string
   description?: string
   due?: string
   // True when DUE is a DATE: the task is due on that day, at no time.
   dueAllDay?: true
   dueTzid?: string
+  // X-JMAP-EMAIL-ID: the JMAP id of the email create_task made the task from
+  // (caldav/vtodo.ts).
+  emailId?: string
   // Instants the series excludes (EXDATE), resolved like ParsedEvent's.
   excludedDates?: string[]
   // LAST-MODIFIED, then DTSTAMP: when the task was last written. A task app
@@ -530,6 +535,8 @@ export interface ParsedTodo {
   status?: string
   title: string
   uid: string
+  // URL, such as the `message:` URL of the email a task was made from.
+  url?: string
 }
 
 const dateProperty = (
@@ -579,12 +586,17 @@ const optionalTodoFields = (block: ParsedBlock): Partial<ParsedTodo> => {
   const priority = integerProperty(block.props.get('PRIORITY'))
   const percentComplete = integerProperty(block.props.get('PERCENT-COMPLETE'))
   const status = block.props.get('STATUS')?.value.trim().toUpperCase()
+  const url = block.props.get('URL')?.value.trim()
+  const emailId = block.props.get('X-JMAP-EMAIL-ID')?.value.trim()
+  const created = block.props.get('CREATED')?.value.trim()
   return {
     ...(completed ? { completed: icalDateToIso(completed) } : {}),
+    ...(created ? { created: icalDateToIso(created) } : {}),
     ...(description ? { description: unescapeText(description) } : {}),
     ...(due ? { due: due.value } : {}),
     ...(due?.allDay ? { dueAllDay: true as const } : {}),
     ...(due?.tzid ? { dueTzid: due.tzid } : {}),
+    ...(emailId ? { emailId: unescapeText(emailId) } : {}),
     ...(excludedDates.length > 0 ? { excludedDates } : {}),
     ...(lastModified ? { lastModified: icalDateToIso(lastModified) } : {}),
     ...(percentComplete === undefined ? {} : { percentComplete }),
@@ -595,6 +607,7 @@ const optionalTodoFields = (block: ParsedBlock): Partial<ParsedTodo> => {
     ...(start?.allDay ? { startAllDay: true as const } : {}),
     ...(start?.tzid ? { startTzid: start.tzid } : {}),
     ...(status ? { status } : {}),
+    ...(url ? { url } : {}),
   }
 }
 

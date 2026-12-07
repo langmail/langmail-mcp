@@ -62,6 +62,7 @@ export const TOOL_ACCESS = {
   create_contact: 'no-send',
   create_draft: 'no-send',
   create_mail_rule: 'no-send',
+  create_task: 'no-send',
   delete_calendar_event: 'no-send',
   delete_contact: 'no-send',
   delete_draft: 'no-send',

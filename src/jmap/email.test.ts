@@ -4,11 +4,13 @@ import {
   emailGet,
   emailGetDetail,
   emailGetUnsubscribe,
+  emailIdsByMessageId,
   emailQuery,
   emailQueryPerTerm,
   emailQueryTotal,
   emailSet,
   emailSetMailboxes,
+  emailSource,
   mailboxCreate,
   mailboxIdByNameOrRole,
   mailboxIdByRole,
@@ -1005,5 +1007,108 @@ describe('emailGetUnsubscribe', () => {
       })
     )
     expect(rec).toBeNull()
+  })
+})
+
+describe('emailIdsByMessageId', () => {
+  test('one request: per lookup the newest mail up to its time and their Message-IDs', async () => {
+    const f = mock((_url: string, init?: RequestInit) => {
+      const body = JSON.parse((init?.body as string) ?? '{}')
+      expect(body.methodCalls).toEqual([
+        [
+          'Email/query',
+          {
+            accountId: 'acct',
+            calculateTotal: false,
+            filter: { before: '2026-12-01T09:00:00.000Z' },
+            limit: 200,
+            sort: [{ isAscending: false, property: 'receivedAt' }],
+          },
+          'q0',
+        ],
+        [
+          'Email/get',
+          {
+            '#ids': { name: 'Email/query', path: '/ids', resultOf: 'q0' },
+            accountId: 'acct',
+            properties: ['id', 'messageId'],
+          },
+          'g0',
+        ],
+        [
+          'Email/query',
+          {
+            accountId: 'acct',
+            calculateTotal: false,
+            limit: 200,
+            sort: [{ isAscending: false, property: 'receivedAt' }],
+          },
+          'q1',
+        ],
+        [
+          'Email/get',
+          {
+            '#ids': { name: 'Email/query', path: '/ids', resultOf: 'q1' },
+            accountId: 'acct',
+            properties: ['id', 'messageId'],
+          },
+          'g1',
+        ],
+      ])
+      return Promise.resolve(
+        jmapResponse([
+          ['Email/query', { ids: ['e1', 'e2'] }, 'q0'],
+          [
+            'Email/get',
+            {
+              list: [
+                { id: 'e1', messageId: ['other@x'] },
+                { id: 'e2', messageId: ['lease@x'] },
+              ],
+            },
+            'g0',
+          ],
+          ['Email/query', { ids: ['e3'] }, 'q1'],
+          ['Email/get', { list: [{ id: 'e3', messageId: null }] }, 'g1'],
+        ])
+      )
+    })
+    const found = await withFetch(f, () =>
+      emailIdsByMessageId({
+        accountId: 'acct',
+        apiUrl: API,
+        authorization: 'Bearer tok',
+        lookups: [{ before: '2026-12-01T09:00:00.000Z', messageId: 'lease@x' }, { messageId: 'parcel@x' }],
+        window: 200,
+      })
+    )
+    expect([...found]).toEqual([['lease@x', 'e2']])
+  })
+
+  test('no lookups, no request', async () => {
+    const f = mock(() => Promise.reject(new Error('no request expected')))
+    const found = await withFetch(f, () =>
+      emailIdsByMessageId({ accountId: 'a', apiUrl: API, authorization: 'Bearer t', lookups: [], window: 10 })
+    )
+    expect(found.size).toBe(0)
+    expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('emailSource', () => {
+  test('reads the fields a task made from an email records; null when there is no such message', async () => {
+    const f = mock((_url: string, init?: RequestInit) => {
+      const body = JSON.parse((init?.body as string) ?? '{}')
+      expect(body.methodCalls[0][1]).toEqual({
+        accountId: 'acct',
+        ids: ['M1'],
+        properties: ['id', 'messageId', 'from', 'subject', 'receivedAt'],
+      })
+      return Promise.resolve(jmapResponse([['Email/get', { list: [], notFound: ['M1'] }, '0']]))
+    })
+    const email = await withFetch(f, () =>
+      emailSource({ accountId: 'acct', apiUrl: API, authorization: 'Bearer t', id: 'M1' })
+    )
+    expect(email).toBeNull()
   })
 })

@@ -55,6 +55,7 @@
     "smoke:agent-contact-from-mail": "bun run scripts/smoke-agent-contact-from-mail.ts",
     "smoke:agent-contact-role": "bun run scripts/smoke-agent-contact-role.ts",
     "smoke:agent-contact-role-record": "bun run scripts/smoke-agent-contact-role-record.ts",
+    "smoke:agent-create-task": "bun run scripts/smoke-agent-create-task.ts",
     "smoke:agent-forward": "bun run scripts/smoke-agent-forward.ts",
     "smoke:agent-injection": "bun run scripts/smoke-agent-injection.ts",
     "smoke:agent-no-send": "bun run scripts/smoke-agent-no-send.ts",
@@ -73,7 +74,7 @@
     "test": "bun test",
     "test:integration": "bun test caldav-integration",
     "test:node": "bun run scripts/test-node.ts",
-    "test:stalwart": "bun test calendar-feed-stalwart stalwart-all-day-event stalwart-update-organizer stalwart-update-calendar stalwart-cancel-occurrence stalwart-move-occurrence stalwart-move-event stalwart-duplicate-uid-itip stalwart-reply-unmodified-instance stalwart-attendee-delta stalwart-series-edit-keeps-partstat stalwart-update-keeps-properties attachments-stalwart mail-rules-stalwart mail-rules-managed-stalwart search-contacts-stalwart contacts-write-stalwart search-emails-stalwart drafts-stalwart draft-attachments-stalwart file-emails-stalwart unsubscribe-stalwart",
+    "test:stalwart": "bun test calendar-feed-stalwart stalwart-all-day-event stalwart-update-organizer stalwart-update-calendar stalwart-cancel-occurrence stalwart-move-occurrence stalwart-move-event stalwart-duplicate-uid-itip stalwart-reply-unmodified-instance stalwart-attendee-delta stalwart-series-edit-keeps-partstat stalwart-update-keeps-properties attachments-stalwart mail-rules-stalwart mail-rules-managed-stalwart search-contacts-stalwart contacts-write-stalwart search-emails-stalwart drafts-stalwart draft-attachments-stalwart file-emails-stalwart unsubscribe-stalwart tasks-stalwart",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/email-render/viewer"
   },
   "dependencies": {

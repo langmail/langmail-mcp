@@ -26,8 +26,12 @@ const CALENDAR_SHARED_READ =
 const CALENDAR_WITHOUT_SHARING =
   '- Calendar: list_calendar_events for what is on the calendar; list_calendars for the calendars themselves.'
 
-const TASKS =
+const TASKS_READ =
   '- Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app. The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.'
+const TASKS = TASKS_READ.replace(
+  'or reminders app.',
+  'or reminders app; create_task adds one ("remind me to pay this invoice by Friday"), also from an email.'
+)
 
 const HOSTED_INTRO =
   'Langmail is the user’s own email, calendar and contacts account, plus the mail rules that file their incoming mail. Every tool acts on that one account.'
@@ -157,7 +161,7 @@ export const buildInstructions = ({ level, mode, sharing }: InstructionsOptions)
       'Where to start:',
       mailRead,
       calendar,
-      TASKS,
+      TASKS_READ,
       CONTACTS_READ,
       RULES_READ,
       DRAFTS_READ,

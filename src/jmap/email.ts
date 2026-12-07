@@ -856,3 +856,100 @@ export const mailboxCreate = async (p: MailboxCreateParams): Promise<string> => 
   }
   return id
 }
+
+// --- Email/query + Email/get (find mail by Message-ID) -------------------
+
+// One message to find by its Message-ID (bare, no angle brackets), among the
+// mail received up to `before` (an ISO instant; absent: up to now).
+export interface MessageIdLookup {
+  before?: string
+  messageId: string
+}
+
+export interface EmailIdsByMessageIdParams extends JmapCall {
+  accountId: string
+  lookups: MessageIdLookup[]
+  // How many of the newest messages up to `before` each lookup reads.
+  window: number
+}
+
+// Stalwart cannot query by Message-ID (neither a `header` nor a `text`
+// condition finds one: docs/upstream/stalwart/email-query-cannot-match-message-id.md),
+// so each lookup reads the Message-IDs of the `window` newest messages received
+// up to its `before` and picks the match. Every lookup is one Email/query and
+// one Email/get by back-reference, all in one request: the caller keeps
+// `lookups` within the server's maxCallsInRequest (two calls each). Returns
+// Message-ID → email id for the ones found.
+export const emailIdsByMessageId = async (p: EmailIdsByMessageIdParams): Promise<Map<string, string>> => {
+  const found = new Map<string, string>()
+  if (p.lookups.length === 0) {
+    return found
+  }
+  const resp = await call(p, {
+    methodCalls: p.lookups.flatMap((lookup, i) => [
+      [
+        'Email/query',
+        {
+          accountId: p.accountId,
+          calculateTotal: false,
+          ...(lookup.before ? { filter: { before: lookup.before } } : {}),
+          limit: p.window,
+          sort: [{ isAscending: false, property: 'receivedAt' }],
+        },
+        `q${i}`,
+      ],
+      [
+        'Email/get',
+        {
+          '#ids': { name: 'Email/query', path: '/ids', resultOf: `q${i}` },
+          accountId: p.accountId,
+          properties: ['id', 'messageId'],
+        },
+        `g${i}`,
+      ],
+    ]),
+    using: USING,
+  })
+  const wanted = new Set(p.lookups.map((l) => l.messageId))
+  p.lookups.forEach((_, i) => {
+    const list = methodResponse<{ list?: { id: string; messageId?: string[] | null }[] }>(resp, 'Email/get', `g${i}`)
+    for (const email of list.list ?? []) {
+      for (const messageId of email.messageId ?? []) {
+        if (wanted.has(messageId) && !found.has(messageId)) {
+          found.set(messageId, email.id)
+        }
+      }
+    }
+  })
+  return found
+}
+
+// --- Email/get (what a task made from an email records) ------------------
+
+// The fields create_task writes about the email a task is made from.
+export interface EmailSourceRecord {
+  from?: EmailAddress[] | null
+  id: string
+  messageId?: string[] | null
+  receivedAt?: string | null
+  subject?: string | null
+}
+
+export interface EmailSourceParams extends JmapCall {
+  accountId: string
+  id: string
+}
+
+export const emailSource = async (p: EmailSourceParams): Promise<EmailSourceRecord | null> => {
+  const resp = await call(p, {
+    methodCalls: [
+      [
+        'Email/get',
+        { accountId: p.accountId, ids: [p.id], properties: ['id', 'messageId', 'from', 'subject', 'receivedAt'] },
+        '0',
+      ],
+    ],
+    using: USING,
+  })
+  return methodResponse<{ list?: EmailSourceRecord[] }>(resp, 'Email/get', '0').list?.[0] ?? null
+}

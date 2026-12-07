@@ -180,6 +180,17 @@ describe('self-hosted over http', () => {
     assert.ok(!tasks.isError, tasksText)
     assert.ok(tasksText.includes(`1. ${FAKE_TASK_TITLE}\n   due: 2026-12-10`), tasksText)
     assert.ok(tasksText.includes('list: Errands'), tasksText)
+    // Adding one: the only task-only list is the default, and the task is PUT there.
+    const created = (await rpc(listenUrl, 'tools/call', {
+      arguments: { due: '2026-12-11', title: 'Oat milk' },
+      name: 'create_task',
+    })) as { content: { text: string }[]; isError?: boolean }
+    const createdText = created.content[0]?.text ?? ''
+    assert.ok(!created.isError, createdText)
+    assert.ok(createdText.startsWith('Task "Oat milk" added to the list Errands.'), createdText)
+    const put = stalwart.calDavPuts.at(-1)
+    assert.ok(put?.path.startsWith('/dav/cal/alice/errands/'), put?.path)
+    assert.ok(put?.body.includes('DUE;VALUE=DATE:20261211'), put?.body)
     const calendars = (await rpc(listenUrl, 'tools/call', { arguments: {}, name: 'list_calendars' })) as {
       content: { text: string }[]
     }

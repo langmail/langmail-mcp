@@ -18,6 +18,7 @@ import rruleLib from 'rrule'
 import { type ParsedTodo, parseWallClockInZone } from '../ical/index.ts'
 import { splitUtcUntil } from './recurrence.ts'
 import { isValidTimeZone, toWallClockIso } from './timezone.ts'
+import { messageIdOfUrl } from './vtodo.ts'
 
 const DAY_MS = 86_400_000
 
@@ -38,13 +39,20 @@ export interface TaskEntry {
   // last written when the app stored no COMPLETED. Completed entries only.
   completedAt?: string
   completedMs?: number
+  // When the task was first written (CREATED), as stored.
+  created?: string
   description?: string
   due?: TaskTime
   // The moment the task falls due, epoch ms. Absent for an undated task.
   dueMs?: number
+  // The JMAP id of the email the task was made from, when create_task made it.
+  emailId?: string
   // What list_tasks prints as `id:` and the write tools take: the UID, and for
   // an occurrence of a repeating task the UID plus the occurrence's date.
   id: string
+  // The Message-ID (no angle brackets) of the email the task was made from,
+  // from its `message:` URL (create_task's, or Apple Mail's).
+  messageId?: string
   priority?: number
   // The series' RRULE, on every entry of a repeating task.
   recurrence?: string
@@ -112,14 +120,23 @@ const fallsDue = (due: TaskTime | undefined, timeZone: string): number | undefin
   return Number.isNaN(ms) ? undefined : ms
 }
 
-// Title, notes and priority come from the override when it has them, else
-// from the master: an override only has to carry what changed.
-const merged = (master: ParsedTodo, override?: ParsedTodo): Pick<TaskEntry, 'description' | 'priority' | 'title'> => {
+// Title, notes, priority and the email link come from the override when it
+// has them, else from the master: an override only has to carry what changed.
+const merged = (
+  master: ParsedTodo,
+  override?: ParsedTodo
+): Pick<TaskEntry, 'created' | 'description' | 'emailId' | 'messageId' | 'priority' | 'title'> => {
   const description = override?.description ?? master.description
   const priority = override?.priority ?? master.priority
+  const url = override?.url ?? master.url
+  const messageId = url ? messageIdOfUrl(url) : undefined
+  const emailId = override?.emailId ?? master.emailId
   return {
     title: override?.title || master.title,
+    ...(master.created ? { created: master.created } : {}),
     ...(description ? { description } : {}),
+    ...(emailId ? { emailId } : {}),
+    ...(messageId ? { messageId } : {}),
     ...(priority ? { priority } : {}),
   }
 }

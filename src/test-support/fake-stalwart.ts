@@ -3,8 +3,8 @@
 // and a JMAP API where every method answers "nothing here", which is enough
 // for a search to run. Every method call is recorded. A minimal CalDAV side
 // answers discovery with two collections, the default calendar (events and
-// tasks) and a task-only list holding one task, so the task tools run end to
-// end. Built on the self-hosted listener, so it runs under Node and Bun.
+// tasks) and a task-only list holding one task, and takes a PUT of a new object
+// into either, recording it, so the task tools run end to end. Built on the self-hosted listener, so it runs under Node and Bun.
 
 import { listen } from '../self-hosted/listen.ts'
 
@@ -13,7 +13,14 @@ export interface JmapCall {
   name: string
 }
 
+// A calendar object PUT to the CalDAV side.
+export interface CalDavPut {
+  body: string
+  path: string
+}
+
 export interface FakeStalwart {
+  calDavPuts: CalDavPut[]
   jmapCalls: JmapCall[]
   stop: () => Promise<void>
   url: string
@@ -120,7 +127,7 @@ const report = (pathname: string, body: string): Response => {
   )
 }
 
-const caldav = async (req: Request, pathname: string): Promise<Response | undefined> => {
+const caldav = async (req: Request, pathname: string, puts: CalDavPut[]): Promise<Response | undefined> => {
   if (pathname === '/.well-known/caldav') {
     return new Response(null, { headers: { location: '/dav/cal/' }, status: 301 })
   }
@@ -133,6 +140,10 @@ const caldav = async (req: Request, pathname: string): Promise<Response | undefi
   if (req.method === 'REPORT') {
     return report(pathname, await req.text())
   }
+  if (req.method === 'PUT' && CALENDARS.some((cal) => pathname.startsWith(cal.path) && pathname.endsWith('.ics'))) {
+    puts.push({ body: await req.text(), path: pathname })
+    return new Response(null, { headers: { etag: '"new"' }, status: 201 })
+  }
   return new Response('not found', { status: 404 })
 }
 
@@ -141,6 +152,7 @@ const internalError = (error: unknown): Response => new Response(String(error), 
 export const startFakeStalwart = async (opts: { password: string; username: string }): Promise<FakeStalwart> => {
   const basic = `Basic ${btoa(`${opts.username}:${opts.password}`)}`
   const jmapCalls: JmapCall[] = []
+  const calDavPuts: CalDavPut[] = []
   let url = ''
   const server = await listen({
     fetch: async (req) => {
@@ -148,7 +160,7 @@ export const startFakeStalwart = async (opts: { password: string; username: stri
         return new Response('unauthorized', { status: 401 })
       }
       const { pathname } = new URL(req.url)
-      const dav = await caldav(req, pathname)
+      const dav = await caldav(req, pathname, calDavPuts)
       if (dav) {
         return dav
       }
@@ -172,7 +184,7 @@ export const startFakeStalwart = async (opts: { password: string; username: stri
     port: 0,
   })
   url = `http://127.0.0.1:${server.port}`
-  return { jmapCalls, stop: server.stop, url }
+  return { calDavPuts, jmapCalls, stop: server.stop, url }
 }
 
 // A server that answers every request with the given JSON, e.g. a JMAP session

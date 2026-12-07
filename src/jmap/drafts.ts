@@ -37,7 +37,8 @@ export const DRAFT_KEYWORD = '$draft'
 // every revision carries `$draftid:<token>`, and a lookup by that keyword finds
 // the current revision from the token the caller was first handed. A keyword
 // rather than a header because Stalwart answers an Email/query `header`
-// condition with nothing, while `hasKeyword` is indexed — and a keyword never
+// condition with nothing (docs/upstream/stalwart/email-query-cannot-match-message-id.md),
+// while `hasKeyword` is indexed — and a keyword never
 // leaves the mailbox, where a header would ride along on the sent mail.
 export const DRAFT_ID_KEYWORD_PREFIX = '$draftid:'
 

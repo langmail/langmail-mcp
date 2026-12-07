@@ -67,7 +67,7 @@ const CORRECTIONS: Record<string, (block: string) => string> = {
 // zone's last change can be an hour off. It defines an alias (Asia/Calcutta)
 // under its canonical name (Asia/Kolkata), so its TZID line is renamed to
 // the requested zone. Returns null for a name the library doesn't know.
-const vtimezoneComponent = (name: string): string | null => {
+export const vtimezoneComponent = (name: string): string | null => {
   const [block, tzidParam = ''] = tzlib_get_ical_block(name)
   if (!block) {
     return null
