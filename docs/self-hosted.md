@@ -65,11 +65,14 @@ docker run -i --rm -e STALWART_URL=https://mail.example.com \
   langmail-mcp-self-hosted
 ```
 
-Started with none of the three, it lists its tools
+Put your own server's URL where the example says `mail.example.com`: started
+with none of the three, or with `STALWART_URL` on a reserved example domain
+as the catalog's setup form fills in, it lists its tools and uses no account
 ([Starting without an account](#starting-without-an-account)).
 `bun run check:image` (`scripts/check-image.ts`) builds the image and checks
-both starts and `MCP_ACCESS` against a fake Stalwart; it needs Docker with
-host networking (Linux Docker Engine), and CI does not run it.
+those starts, a start with an account and `MCP_ACCESS` against a fake
+Stalwart; it needs Docker with host networking (Linux Docker Engine), and CI
+does not run it.
 
 The links `download_attachment`, `download_email`, `upload_attachments` and
 `preview_email` mint point at the listener inside the container, which the
@@ -163,7 +166,8 @@ The decisions and the options rejected are on
 
 - A missing or invalid setting, an unknown `--access` value included: one message on stderr names each, with its
   flag and what to put there, and the process exits with code 2. The
-  exception is a start with none of the three account settings
+  exception is a start with none of the three account settings, or with
+  `STALWART_URL` on a reserved example domain
   ([Starting without an account](#starting-without-an-account)).
 - The server asks Stalwart for the JMAP session once. Rejected credentials
   stop the start with the URL and username Stalwart rejected. So does a
@@ -178,10 +182,19 @@ The decisions and the options rejected are on
 
 ## Starting without an account
 
-Directories such as Glama and the Docker MCP Catalog start a server with no
-settings to list its tools. So with none of `STALWART_URL`,
-`STALWART_USERNAME` and `STALWART_PASSWORD` set, the server starts anyway
-(`src/self-hosted/unconfigured.ts`):
+Directories start a server to list its tools: Glama with no settings, the
+Docker MCP Catalog with the example values of its setup form. So the server
+starts anyway, without an account (`src/self-hosted/unconfigured.ts`), when
+
+- none of `STALWART_URL`, `STALWART_USERNAME` and `STALWART_PASSWORD` is
+  set, or
+- `STALWART_URL` is on a reserved example domain, whatever the other two
+  say: `example.com`, `example.net`, `example.org` or a subdomain of one, or
+  a name under `.example` or `.invalid` (RFC 2606). The whole host is
+  matched, so `myexample.com` or `mail.example.co` is a real server's URL.
+  `.test` is not on the list, since local setups resolve it.
+
+Then:
 
 - `initialize` and `tools/list` answer as a configured server at the same
   `--access` level does: the same instructions and tools.
@@ -189,12 +202,14 @@ settings to list its tools. So with none of `STALWART_URL`,
   each is, and saying nothing was read, changed or sent. No tool runs, and
   the process makes no request: there is no credential check and no ticket
   listener.
-- stderr gets a two-line notice, besides the logs: no account is configured and which
-  settings to set, and a link to the hosted Langmail. No tool text the model reads names
-  Langmail.
+- stderr gets a two-line notice, besides the logs: no account is configured
+  and which settings to set, or, for an example URL, that `STALWART_URL`
+  names a reserved example domain and that a real server's URL starts the
+  server with that account; and a link to the hosted Langmail. No tool text
+  the model reads names Langmail.
 - Over http it still needs `MCP_AUTH_TOKEN`, and serves `/mcp` only.
 
-One or two of the three set, or any invalid setting, still stops the start
+With a real URL, one or two of the three set, or any invalid setting, still stops the start
 ([Startup checks](#startup-checks)): someone setting some of them is
 configuring an account, and a typo should not hide behind a server that
 looks healthy. `smoke-agent-unconfigured` ([Agent evals](#agent-evals))

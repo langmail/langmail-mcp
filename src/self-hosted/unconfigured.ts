@@ -1,5 +1,6 @@
 // The self-hosted server started with no account: none of STALWART_URL,
-// STALWART_USERNAME and STALWART_PASSWORD set (config.ts). Directories such as
+// STALWART_USERNAME and STALWART_PASSWORD set, or STALWART_URL on a reserved
+// example domain whatever the other two say (config.ts). Directories such as
 // Glama and the Docker MCP Catalog start a server this way to list its tools.
 //
 // It answers initialize and tools/list exactly as a configured server at the
@@ -22,7 +23,7 @@ import { makeJmapLive } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
 import { createMcpServerFactory, type ServerContext, serveOverHttp } from '../mcp/handler.ts'
 import { errorResult } from '../tools/result.ts'
-import { ACCOUNT_SETTINGS, defaultPublicUrl, type UnconfiguredConfig } from './config.ts'
+import { ACCOUNT_SETTINGS, defaultPublicUrl, type UnconfiguredConfig, type UnconfiguredWhy } from './config.ts'
 import { listen } from './listen.ts'
 import { createSelfHostedRoutes } from './routes.ts'
 import { cannotListen, internalError, type StartOptions, type StartResult } from './start.ts'
@@ -39,13 +40,18 @@ export const notConfiguredText = (tool: string): string =>
     ACCOUNT_SETTINGS,
   ].join('\n')
 
+const HOSTED_LINE = 'No server of your own? Langmail hosts one: https://langmail.me/?ref=langmail-mcp'
+
 // For the person who started the server, on stderr. The link is the one
 // place the hosted service is mentioned.
-export const NOT_CONFIGURED_NOTICE = [
-  'No mail account is configured: every tool call fails until STALWART_URL, STALWART_USERNAME and STALWART_PASSWORD are set (langmail-mcp --help).',
-  'No server of your own? Langmail hosts one: https://langmail.me/?ref=langmail-mcp',
-  '',
-].join('\n')
+export const notConfiguredNotice = (config: UnconfiguredWhy): string =>
+  [
+    config.why === 'example-url'
+      ? `STALWART_URL names the reserved example domain ${config.exampleHost}, so no mail account is used and nothing is sent to it: every tool call fails until STALWART_URL is your Stalwart server's URL, which starts the server with that account (langmail-mcp --help).`
+      : 'No mail account is configured: every tool call fails until STALWART_URL, STALWART_USERNAME and STALWART_PASSWORD are set (langmail-mcp --help).',
+    HOSTED_LINE,
+    '',
+  ].join('\n')
 
 type OpaqueSetRequestHandler = (method: string, handler: (request: unknown) => unknown) => void
 
@@ -94,9 +100,9 @@ export const startUnconfigured = async (config: UnconfiguredConfig, opts: StartO
     try {
       const server = await listen({ fetch: routes, host: config.host, onError: internalError, port: config.port ?? 0 })
       const listenUrl = defaultPublicUrl(config.host, server.port)
-      stderr.write(NOT_CONFIGURED_NOTICE)
+      stderr.write(notConfiguredNotice(config))
       logger.info(
-        { access: config.access, listenUrl, transport: 'http' },
+        { access: config.access, listenUrl, transport: 'http', why: config.why },
         `self-hosted mcp ready without an account at ${ACCESS_LEVEL_NAMES[config.access]} access`
       )
       return { ok: true, started: { listenUrl, stop: () => server.stop(), transport: 'http' } }
@@ -108,9 +114,9 @@ export const startUnconfigured = async (config: UnconfiguredConfig, opts: StartO
   const mcpServer = answerEveryCall(buildServer(ctx))
   await mcpServer.connect(new StdioServerTransport(opts.stdin, opts.stdout))
   mcpServer.server.onclose = () => opts.onStdioClosed?.()
-  stderr.write(NOT_CONFIGURED_NOTICE)
+  stderr.write(notConfiguredNotice(config))
   logger.info(
-    { access: config.access, transport: 'stdio' },
+    { access: config.access, transport: 'stdio', why: config.why },
     `self-hosted mcp ready without an account at ${ACCESS_LEVEL_NAMES[config.access]} access`
   )
   return { ok: true, started: { stop: () => mcpServer.close(), transport: 'stdio' } }

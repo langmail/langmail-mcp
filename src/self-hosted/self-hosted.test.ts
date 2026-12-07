@@ -347,8 +347,16 @@ const stdioClient = (stdin: PassThrough, stdout: PassThrough) => {
   return { initialize, request }
 }
 
+// The Docker MCP Catalog's example values (its server.yaml).
+const CATALOG_EXAMPLE = {
+  MCP_ACCESS: 'everything',
+  STALWART_PASSWORD: '<STALWART_PASSWORD>',
+  STALWART_URL: 'https://mail.example.com',
+  STALWART_USERNAME: 'alice',
+}
+
 describe('self-hosted without an account', () => {
-  const startUnconfigured = async (argv: string[] = []) => {
+  const startUnconfigured = async (argv: string[] = [], startEnv: Record<string, string> = {}) => {
     const stdin = new PassThrough()
     const stdout = new PassThrough()
     const stderr = new PassThrough()
@@ -356,7 +364,7 @@ describe('self-hosted without an account', () => {
     stderr.on('data', (chunk: Buffer) => {
       notice += chunk.toString('utf8')
     })
-    const result = await startSelfHosted({ argv, env: {}, stderr, stdin, stdout })
+    const result = await startSelfHosted({ argv, env: startEnv, stderr, stdin, stdout })
     if (!result.ok) {
       throw new Error(result.message)
     }
@@ -410,6 +418,56 @@ describe('self-hosted without an account', () => {
     assert.equal(lines.length, 2, notice())
     assert.ok(lines[0]?.includes('STALWART_URL, STALWART_USERNAME and STALWART_PASSWORD'), lines[0])
     assert.ok(lines[1]?.includes('https://langmail.me/?ref=langmail-mcp'), lines[1])
+  })
+
+  test('STALWART_URL on an example domain starts the same way, whatever the account settings, and sends nothing', async () => {
+    for (const level of ['everything', 'read-only']) {
+      const { client: bare } = await startUnconfigured(['--access', level])
+      const bareInit = await bare.initialize()
+      const bareTools = (await bare.request('tools/list', {})) as { tools: ListedTool[] }
+
+      outbound.length = 0
+      const { client, notice } = await startUnconfigured([], { ...CATALOG_EXAMPLE, MCP_ACCESS: level })
+      const init = await client.initialize()
+      assert.equal(init.instructions, bareInit.instructions, level)
+      const { tools } = (await client.request('tools/list', {})) as { tools: ListedTool[] }
+      assert.deepEqual(tools, bareTools.tools, level)
+      const result = (await client.request('tools/call', { arguments: {}, name: 'search_emails' })) as {
+        content: { text: string }[]
+        isError?: boolean
+      }
+      assert.equal(result.isError, true)
+      assert.ok(result.content[0]?.text.includes('nothing was read, changed or sent'))
+      assert.doesNotMatch(result.content[0]?.text ?? '', LANGMAIL_RE)
+      assert.deepEqual(outbound, [])
+
+      const lines = notice().trimEnd().split('\n')
+      assert.equal(lines.length, 2, notice())
+      assert.ok(lines[0]?.includes('STALWART_URL names the reserved example domain mail.example.com'), lines[0])
+      assert.ok(lines[0]?.includes("your Stalwart server's URL"), lines[0])
+      assert.ok(!lines[0]?.includes('No mail account is configured'), lines[0])
+      assert.ok(!notice().includes('<STALWART_PASSWORD>'), notice())
+    }
+  })
+
+  test('STALWART_URL on an example domain over http serves /mcp behind MCP_AUTH_TOKEN and sends nothing', async () => {
+    outbound.length = 0
+    const result = await startSelfHosted({
+      argv: ['--transport', 'http', '--port', '0'],
+      env: { ...CATALOG_EXAMPLE, MCP_AUTH_TOKEN: MCP_TOKEN },
+      stderr: new PassThrough(),
+    })
+    if (!(result.ok && result.started.listenUrl)) {
+      throw new Error(result.ok ? 'no listener' : result.message)
+    }
+    stops.push(result.started.stop)
+    const { listenUrl } = result.started
+    assert.equal((await originalFetch(`${listenUrl}/mcp`, { body: '{}', method: 'POST' })).status, 401)
+    const called = (await rpc(listenUrl, 'tools/call', { arguments: {}, name: 'search_emails' })) as {
+      isError?: boolean
+    }
+    assert.equal(called.isError, true)
+    assert.deepEqual(outbound, [])
   })
 
   test('over http it serves /mcp behind MCP_AUTH_TOKEN', async () => {

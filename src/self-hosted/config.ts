@@ -30,11 +30,16 @@ export interface SelfHostedConfig {
   username: string
 }
 
-// A start with none of the three account settings: the server answers
-// initialize and tools/list at this access level, and every tool call with
-// notConfiguredText (unconfigured.ts). Directories start servers this way to
-// list their tools.
-export interface UnconfiguredConfig {
+// A start with no account: the server answers initialize and tools/list at
+// this access level, and every tool call with notConfiguredText
+// (unconfigured.ts). Directories start servers this way to list their tools,
+// with no settings (no-account) or with a setup form's example values
+// (example-url: STALWART_URL on a reserved example domain).
+// Why it started without one; exampleHost is the reserved host, for the
+// stderr notice.
+export type UnconfiguredWhy = { exampleHost: string; why: 'example-url' } | { why: 'no-account' }
+
+export type UnconfiguredConfig = UnconfiguredWhy & {
   access: AccessLevel
   authToken?: string
   host: string
@@ -262,17 +267,45 @@ export const ACCOUNT_SETTINGS = [STALWART_URL, STALWART_USERNAME, STALWART_PASSW
 
 const hasNoAccount = (raw: Raw): boolean => !(raw.stalwartUrl || raw.username || raw.password)
 
+// Domains that are never a real server's (RFC 2606): the Docker MCP Catalog
+// starts the image with its setup form's example values to list the tools.
+// .test is left out: local setups resolve it through /etc/hosts.
+const EXAMPLE_DOMAINS = ['example.com', 'example.net', 'example.org']
+const EXAMPLE_TLDS = ['example', 'invalid']
+const TRAILING_DOT_RE = /\.$/u
+
+// The host of an http(s) URL on a reserved example domain, matched on the
+// whole host, never on a substring; undefined for any other URL.
+export const exampleHost = (url: string): string | undefined => {
+  if (!isHttpUrl(url)) {
+    return undefined
+  }
+  const host = new URL(url).hostname.replace(TRAILING_DOT_RE, '')
+  const reserved =
+    EXAMPLE_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`)) ||
+    EXAMPLE_TLDS.some((tld) => host.endsWith(`.${tld}`))
+  return reserved ? host : undefined
+}
+
+const whyUnconfigured = (raw: Raw): UnconfiguredWhy | undefined => {
+  if (hasNoAccount(raw)) {
+    return { why: 'no-account' }
+  }
+  const host = raw.stalwartUrl ? exampleHost(raw.stalwartUrl) : undefined
+  return host ? { exampleHost: host, why: 'example-url' } : undefined
+}
+
 // Over http without a bearer the start still fails: an unauthenticated
 // listener is never served.
-const canStartUnconfigured = (raw: Raw): boolean =>
-  hasNoAccount(raw) && (raw.transport === 'stdio' || (raw.transport === 'http' && raw.authToken !== undefined))
+const canServe = (raw: Raw): boolean =>
+  raw.transport === 'stdio' || (raw.transport === 'http' && raw.authToken !== undefined)
 
-const unconfigured = (raw: Raw, access: AccessLevel): UnconfiguredConfig => {
+const unconfigured = (raw: Raw, access: AccessLevel, why: UnconfiguredWhy): UnconfiguredConfig => {
   if (raw.transport !== 'http') {
-    return { access, host: raw.host, transport: 'stdio' }
+    return { access, host: raw.host, transport: 'stdio', ...why }
   }
   const port = raw.portRaw === undefined ? DEFAULT_HTTP_PORT : parsePort(raw.portRaw)
-  return { access, authToken: raw.authToken, host: raw.host, port, transport: 'http' }
+  return { access, authToken: raw.authToken, host: raw.host, port, transport: 'http', ...why }
 }
 
 export const parseSelfHostedConfig = (argv: string[], env: Record<string, string | undefined>): ParseResult => {
@@ -287,10 +320,12 @@ export const parseSelfHostedConfig = (argv: string[], env: Record<string, string
 
   const missing = missingSettings(raw)
   const problems = invalidSettings(raw)
-  // Only nothing configured starts this way: one or two of the three set
-  // means someone is configuring an account, and a typo should stop the start.
-  if (problems.length === 0 && canStartUnconfigured(raw) && isAccessLevel(raw.access)) {
-    return { ok: true, unconfigured: unconfigured(raw, raw.access) }
+  // Only nothing configured, or an example URL, starts this way: one or two
+  // of the three set means someone is configuring an account, and a typo
+  // should stop the start.
+  const why = whyUnconfigured(raw)
+  if (why && problems.length === 0 && canServe(raw) && isAccessLevel(raw.access)) {
+    return { ok: true, unconfigured: unconfigured(raw, raw.access, why) }
   }
   const sections = [
     ...(missing.length > 0 ? [`Missing settings:\n${missing.map(describe).join('\n')}`] : []),

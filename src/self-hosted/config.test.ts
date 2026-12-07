@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import { basicAuthorization, defaultPublicUrl, HELP, parseSelfHostedConfig } from './config.ts'
+import { basicAuthorization, defaultPublicUrl, exampleHost, HELP, parseSelfHostedConfig } from './config.ts'
 
 // node:test, not bun:test: CI runs this file under Node as well as Bun
 // (scripts/test-node.ts).
 
+// A host that is no reserved example domain: those start without an account.
 const STALWART = {
   STALWART_PASSWORD: 'app-pass',
-  STALWART_URL: 'https://mail.example.com/',
+  STALWART_URL: 'https://mail.localhost/',
   STALWART_USERNAME: 'alice',
 }
 
@@ -27,7 +28,7 @@ describe('parseSelfHostedConfig', () => {
         access: 'everything',
         host: '127.0.0.1',
         password: 'app-pass',
-        stalwartUrl: 'https://mail.example.com',
+        stalwartUrl: 'https://mail.localhost',
         transport: 'stdio',
         username: 'alice',
       },
@@ -49,13 +50,13 @@ describe('parseSelfHostedConfig', () => {
 
   test('flags win over the environment', () => {
     const r = parseSelfHostedConfig(
-      ['--stalwart-url', 'https://other.example.com', '--username', 'bob', '--host', '0.0.0.0', '--port', '9000'],
+      ['--stalwart-url', 'https://other.localhost', '--username', 'bob', '--host', '0.0.0.0', '--port', '9000'],
       { ...STALWART, MCP_HOST: '127.0.0.1', MCP_PORT: '1234' }
     )
     assertIncludes(r, {
       host: '0.0.0.0',
       port: 9000,
-      stalwartUrl: 'https://other.example.com',
+      stalwartUrl: 'https://other.localhost',
       username: 'bob',
     })
   })
@@ -119,11 +120,11 @@ describe('no account configured', () => {
   test('none of the three account settings starts without an account, at the access level given', () => {
     assert.deepEqual(parseSelfHostedConfig([], {}), {
       ok: true,
-      unconfigured: { access: 'everything', host: '127.0.0.1', transport: 'stdio' },
+      unconfigured: { access: 'everything', host: '127.0.0.1', transport: 'stdio', why: 'no-account' },
     })
     assert.deepEqual(parseSelfHostedConfig(['--access', 'read-only'], { STALWART_EMAIL: 'a@example.com' }), {
       ok: true,
-      unconfigured: { access: 'read-only', host: '127.0.0.1', transport: 'stdio' },
+      unconfigured: { access: 'read-only', host: '127.0.0.1', transport: 'stdio', why: 'no-account' },
     })
     // Blank counts as unset.
     assert.equal('unconfigured' in parseSelfHostedConfig([], { STALWART_PASSWORD: '', STALWART_URL: ' ' }), true)
@@ -132,7 +133,14 @@ describe('no account configured', () => {
   test('over http it needs MCP_AUTH_TOKEN as a configured server does', () => {
     assert.deepEqual(parseSelfHostedConfig(['--transport', 'http'], { MCP_AUTH_TOKEN: 'secret' }), {
       ok: true,
-      unconfigured: { access: 'everything', authToken: 'secret', host: '127.0.0.1', port: 8080, transport: 'http' },
+      unconfigured: {
+        access: 'everything',
+        authToken: 'secret',
+        host: '127.0.0.1',
+        port: 8080,
+        transport: 'http',
+        why: 'no-account',
+      },
     })
     const r = parseSelfHostedConfig(['--transport', 'http'], {})
     assert.equal(r.ok, false)
@@ -141,7 +149,7 @@ describe('no account configured', () => {
 
   test('one or two of the three set still stops the start, naming the rest', () => {
     for (const env of [
-      { STALWART_URL: 'https://mail.example.com' },
+      { STALWART_URL: 'https://mail.localhost' },
       { STALWART_USERNAME: 'alice' },
       { STALWART_PASSWORD: 'app-pass' },
       { STALWART_PASSWORD: 'app-pass', STALWART_USERNAME: 'alice' },
@@ -164,6 +172,95 @@ describe('no account configured', () => {
       assert.equal(r.ok, false, argv.join(' '))
       assert.ok((r.ok ? '' : r.message).includes('Invalid settings:'), argv.join(' '))
     }
+  })
+})
+
+describe('STALWART_URL on a reserved example domain', () => {
+  const EXAMPLE_URLS = [
+    'https://mail.example.com',
+    'https://example.com/',
+    'http://example.net:8080',
+    'https://jmap.mail.example.org/path',
+    'https://MAIL.EXAMPLE.COM./',
+    'https://stalwart.example',
+    'https://mail.corp.example',
+    'https://stalwart-not-configured.invalid',
+  ]
+
+  test('exampleHost matches the reserved domains and their subdomains on the whole host', () => {
+    for (const url of EXAMPLE_URLS) {
+      assert.ok(exampleHost(url), url)
+    }
+    assert.equal(exampleHost('https://MAIL.EXAMPLE.COM./'), 'mail.example.com')
+    for (const url of [
+      'https://mail.example.co',
+      'https://myexample.com',
+      'https://example.com.evil.localhost',
+      'https://example',
+      'https://stalwart.test',
+      'https://mail.localhost',
+      'https://192.0.2.1',
+      'mail.example.com',
+      'ftp://mail.example.com',
+    ]) {
+      assert.equal(exampleHost(url), undefined, url)
+    }
+  })
+
+  test('starts without an account, whatever the account settings and access level say', () => {
+    for (const url of EXAMPLE_URLS) {
+      for (const env of [
+        { ...STALWART, STALWART_URL: url },
+        { STALWART_PASSWORD: '<STALWART_PASSWORD>', STALWART_URL: url, STALWART_USERNAME: 'alice' },
+        { STALWART_URL: url },
+        { MCP_ACCESS: 'read-only', STALWART_PASSWORD: 'app-pass', STALWART_URL: url },
+      ]) {
+        const r = parseSelfHostedConfig([], env)
+        assert.ok(r.ok && 'unconfigured' in r, `${url} ${JSON.stringify(env)}`)
+        assert.equal(r.unconfigured.why, 'example-url')
+        assert.equal(r.unconfigured.access, env.MCP_ACCESS ?? 'everything')
+      }
+    }
+    // The flag counts as the variable does.
+    const flag = parseSelfHostedConfig(['--stalwart-url', 'https://mail.example.com'], STALWART)
+    assert.deepEqual(flag, {
+      ok: true,
+      unconfigured: {
+        access: 'everything',
+        exampleHost: 'mail.example.com',
+        host: '127.0.0.1',
+        transport: 'stdio',
+        why: 'example-url',
+      },
+    })
+  })
+
+  test('over http it still needs MCP_AUTH_TOKEN', () => {
+    const env = { ...STALWART, STALWART_URL: 'https://mail.example.com' }
+    const r = parseSelfHostedConfig(['--transport', 'http'], { ...env, MCP_AUTH_TOKEN: 'secret' })
+    assert.ok(r.ok && 'unconfigured' in r)
+    assert.equal(r.unconfigured.authToken, 'secret')
+    const refused = parseSelfHostedConfig(['--transport', 'http'], env)
+    assert.equal(refused.ok, false)
+    assert.ok((refused.ok ? '' : refused.message).includes('MCP_AUTH_TOKEN'))
+  })
+
+  test('a look-alike or an invalid URL still starts or stops as before', () => {
+    for (const url of ['https://mail.example.co', 'https://myexample.com']) {
+      const r = parseSelfHostedConfig([], { ...STALWART, STALWART_URL: url })
+      assert.ok(r.ok && 'config' in r, url)
+      assert.equal(r.config.stalwartUrl, url)
+      assert.equal(parseSelfHostedConfig([], { STALWART_URL: url }).ok, false, url)
+    }
+    const invalid = parseSelfHostedConfig([], { ...STALWART, STALWART_URL: 'mail.example.com' })
+    assert.equal(invalid.ok, false)
+    assert.ok((invalid.ok ? '' : invalid.message).includes('"mail.example.com" is not an http(s) URL'))
+  })
+
+  test('an invalid setting still stops the start', () => {
+    const r = parseSelfHostedConfig(['--access', 'read'], { ...STALWART, STALWART_URL: 'https://mail.example.com' })
+    assert.equal(r.ok, false)
+    assert.ok((r.ok ? '' : r.message).includes('Invalid settings:'))
   })
 })
 

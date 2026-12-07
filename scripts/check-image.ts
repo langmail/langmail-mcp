@@ -6,10 +6,13 @@
 // 2. Started over stdio with no settings, as the catalog starts it to list
 //    its tools, it answers initialize and a non-empty tools/list, and fails a
 //    tool call with an error result naming the settings.
-// 3. Started with STALWART_URL, STALWART_USERNAME and STALWART_PASSWORD
+// 3. Started with the catalog entry's example values (server.yaml: STALWART_URL
+//    on mail.example.com), it lists the same tools as with no settings and
+//    says on stderr that the URL is an example, with no network at all.
+// 4. Started with STALWART_URL, STALWART_USERNAME and STALWART_PASSWORD
 //    against a fake Stalwart on the host's loopback (host networking), it
 //    serves that account: search_emails reaches Stalwart.
-// 4. MCP_ACCESS=read-only leaves the sending tools out of the list.
+// 5. MCP_ACCESS=read-only leaves the sending tools out of the list.
 
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
@@ -63,11 +66,13 @@ const build = spawnSync('docker', ['build', '-f', 'Dockerfile.self-hosted', '-t'
 check(build.status === 0, 'the image builds from Dockerfile.self-hosted')
 
 // --- 2. no settings ---------------------------------------------------------
+let bareTools: string[] = []
 {
   const { client, stderr } = await connect({})
   try {
     check(client.getServerVersion()?.name !== undefined, 'no settings: answers initialize')
     const { tools } = await client.listTools()
+    bareTools = tools.map((t) => t.name)
     check(tools.length > 0, `no settings: lists ${tools.length} tools`)
     const search = await client.callTool({ arguments: {}, name: 'search_emails' })
     check(
@@ -80,11 +85,37 @@ check(build.status === 0, 'the image builds from Dockerfile.self-hosted')
   }
 }
 
+// --- 3. the catalog's example values ---------------------------------------
+{
+  const { client, stderr } = await connect(
+    {
+      MCP_ACCESS: 'everything',
+      STALWART_PASSWORD: '<STALWART_PASSWORD>',
+      STALWART_URL: 'https://mail.example.com',
+      STALWART_USERNAME: 'alice',
+      // No network: a start that sent anything would fail here.
+    },
+    'none'
+  )
+  try {
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    check(
+      JSON.stringify(names) === JSON.stringify(bareTools),
+      `example values: lists the same ${names.length} tools as no settings`
+    )
+    const search = await client.callTool({ arguments: {}, name: 'search_emails' })
+    check(search.isError === true, 'example values: a tool call is an error')
+    check(stderr().includes('reserved example domain mail.example.com'), 'example values: says so on stderr')
+  } finally {
+    await client.close()
+  }
+}
+
 const stalwart = await startFakeStalwart({ password: PASSWORD, username: USERNAME })
 try {
   const account = { STALWART_PASSWORD: PASSWORD, STALWART_URL: stalwart.url, STALWART_USERNAME: USERNAME }
 
-  // --- 3. an account ----------------------------------------------------------
+  // --- 4. an account ----------------------------------------------------------
   {
     const { client, stderr } = await connect(account, 'host')
     try {
@@ -99,7 +130,7 @@ try {
     }
   }
 
-  // --- 4. MCP_ACCESS ----------------------------------------------------------
+  // --- 5. MCP_ACCESS ----------------------------------------------------------
   {
     const { client } = await connect({ ...account, MCP_ACCESS: 'read-only' }, 'host')
     try {
@@ -113,4 +144,4 @@ try {
   await stalwart.stop()
 }
 
-process.stdout.write('the self-hosted image starts without settings and serves an account\n')
+process.stdout.write('the self-hosted image starts without settings and with example values, and serves an account\n')
