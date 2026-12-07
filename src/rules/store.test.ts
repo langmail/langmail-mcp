@@ -50,7 +50,7 @@ const fakeIo = (): SieveIo & { calls: string[]; script: { blobId: string; id: st
 }
 
 describe('makeMailRulesStore', () => {
-  test('load returns [] when no managed script exists yet', async () => {
+  test('load returns [] when no rules script exists yet', async () => {
     const io = fakeIo()
     expect(await makeMailRulesStore(io).load('tok')).toEqual([])
     expect(io.calls).toEqual(['find'])
@@ -180,12 +180,12 @@ const liveIo = (
 }
 
 describe('makeLiveSieveIo', () => {
-  test('findScript returns the managed script handle, ignoring the account’s other scripts', async () => {
+  test('findScript returns the rules script handle, ignoring the account’s other scripts', async () => {
     installFetch({ scripts: [otherScript, managedScript] })
     expect(await liveIo().io.findScript('tok')).toEqual({ blobId: 'blob-managed', id: 'script-managed' })
   })
 
-  test('findScript returns null when the account holds no managed script yet', async () => {
+  test('findScript returns null when the account holds no rules script yet', async () => {
     installFetch({ scripts: [otherScript] })
     expect(await liveIo().io.findScript('tok')).toBeNull()
   })

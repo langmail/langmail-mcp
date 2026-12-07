@@ -6,7 +6,7 @@ keywords: ["create_mail_rule", "mail rules", "filters", "sieve", "automation", "
 
 Creates a **persistent mail rule** that automatically applies to **future incoming messages** until it is disabled or deleted. The agent distills the user's natural language ("automatically archive all GitHub notifications") into structured conditions and actions; the rule then runs server-side inside the mail server on every delivery — no client or agent needs to be online.
 
-Rules are stored as a single managed [Sieve](/reference/protocols) script named `langmail-rules` in the user's own account, so they are visible over ManageSieve and leave with the user — no proprietary rule store.
+Rules are stored as a single generated [Sieve](/reference/protocols) script named `langmail-rules` in the user's own account, so they are visible over ManageSieve and leave with the user — no proprietary rule store. The script includes Stalwart's own rules, so a vacation reply, rules made in Stalwart's WebUI and blocked senders keep working next to it. Those run first: a blocked sender, or a Stalwart rule that stops processing, ends the run before any mail rule from this tool.
 
 <Note>
 This tool is for **ongoing behavior** ("automatically…", "from now on…", "whenever I receive…"). Future automation and historical cleanup are separate concerns: by default existing mail is untouched, and the optional `existingMail` policy is what applies the same actions to mail already in the mailbox. Clients should ask for clarification when a request like "archive all GitHub notifications" could equally mean either.

@@ -136,7 +136,7 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
     return created.id
   }
 
-  const managedScript = async (): Promise<{ blobId: string; id: string; isActive: boolean } | undefined> => {
+  const rulesScript = async (): Promise<{ blobId: string; id: string; isActive: boolean } | undefined> => {
     const scripts = await sieveScriptList({ accountId, apiUrl, authorization })
     return scripts.find((s) => s.name === RULES_SCRIPT_NAME)
   }
@@ -237,7 +237,7 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
     const txt = result.content[0]?.text ?? ''
     expect(txt).toContain('Rule is valid.')
     expect(txt).toContain('Approximately 2 existing Inbox message(s) match (2 conversation(s)).')
-    expect(await managedScript()).toBeUndefined()
+    expect(await rulesScript()).toBeUndefined()
   })
 
   test('create_mail_rule installs an active Sieve script and backfills existing Inbox mail', async () => {
@@ -251,7 +251,7 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
     expect(txt).toContain('Applied to existing mail: 2 messages matched, 2 modified.')
 
     // Stalwart accepted (= compiled) and activated the generated script.
-    const script = await managedScript()
+    const script = await rulesScript()
     expect(script).toBeDefined()
     expect(script?.isActive).toBe(true)
     const content = await scriptContent(script?.blobId ?? '')
@@ -291,7 +291,7 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
     expect(result.isError).toBeUndefined()
     expect(result.content[0]?.text).toContain('GitHub (paused) (disabled)')
 
-    const script = await managedScript()
+    const script = await rulesScript()
     const content = await scriptContent(script?.blobId ?? '')
     expect(content).toContain('"enabled":false')
     expect(content).not.toContain('if allof')
@@ -328,8 +328,8 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
     })
     expect(result.isError).toBeUndefined()
     // SieveScript/set would have rejected an invalid script — reaching an
-    // active managed script with 2 rules proves the full vocabulary compiles.
-    expect((await managedScript())?.isActive).toBe(true)
+    // active rules script with 2 rules proves the full vocabulary compiles.
+    expect((await rulesScript())?.isActive).toBe(true)
     const listed = (await listMailRules(deps, TOKEN)).content[0]?.text ?? ''
     expect(listed).toContain('2 mail rule(s)')
 
@@ -338,7 +338,7 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
     expect(deleted.isError).toBeUndefined()
   })
 
-  test('delete_mail_rule removes the last rule and the managed script carries none', async () => {
+  test('delete_mail_rule removes the last rule and the rules script carries none', async () => {
     const listed = (await listMailRules(deps, TOKEN)).content[0]?.text ?? ''
     const ruleId = listed.match(RULE_ID_RE)?.[1] as string
 
@@ -347,7 +347,7 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
     expect(result.content[0]?.text).toContain(ruleId)
 
     expect((await listMailRules(deps, TOKEN)).content[0]?.text).toContain('No mail rules configured')
-    const script = await managedScript()
+    const script = await rulesScript()
     const content = await scriptContent(script?.blobId ?? '')
     expect(content).not.toContain('# langmail-rule ')
   })

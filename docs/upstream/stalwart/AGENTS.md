@@ -83,5 +83,6 @@ re-checked against every Stalwart release through 1.1.1 in
 | [contact-query-cannot-match-titles](contact-query-cannot-match-titles.md) | open | 1.1.0 | `search_contacts` pages the whole book and matches roles itself (`sweepBook`) |
 | [itip-ingest-picks-first-uid-match](itip-ingest-picks-first-uid-match.md) | open | 0.16.23 | None; a proposed `move_calendar_events` (draft) would refuse the duplicate and report it as `ambiguous` |
 | [itip-invite-after-update-drops-override](itip-invite-after-update-drops-override.md) | filed | 1.0.0 | The mcp control test waits for the invite before the organizer moves an instance; production: none. Fixed in source at 1.0.2, live replay pending |
+| [managed-script-deactivates-user-script](managed-script-deactivates-user-script.md) | filed | 1.2.2 | `langmail-rules` starts with `include :personal :optional "managed";` (`MANAGED_INCLUDE` in `src/rules/rule.ts`) |
 | [preview-empty-when-text-part-blank](preview-empty-when-text-part-blank.md) | open | 1.1.1 | None; `list_drafts` and `get_draft` flatten the html part themselves, `search_emails` shows no snippet |
 | [vcard3-email-pref-is-vcard4-syntax](vcard3-email-pref-is-vcard4-syntax.md) | open | 1.0.2 | None; Langmail reads the preferred address over JMAP, so only 3.0-only CardDAV clients miss it |

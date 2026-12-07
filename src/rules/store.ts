@@ -1,4 +1,4 @@
-// Persistence for mail rules: one managed Sieve script in the user's own
+// Persistence for mail rules: one generated Sieve script in the user's own
 // Stalwart account (RFC 9661 SieveScript objects; content travels as a
 // blob). No side database — deleting the script deletes every rule, and a
 // ManageSieve client sees exactly what the MCP wrote.
@@ -21,7 +21,7 @@ import { generateSieveScript, type MailRule, parseSieveScript, RULES_SCRIPT_NAME
 export interface SieveIo {
   createScript: (token: string, blobId: string) => Promise<void>
   downloadScript: (token: string, blobId: string) => Promise<string>
-  // The managed script's handle, or null before the first rule is created.
+  // Our rules script's handle, or null before the first rule is created.
   findScript: (token: string) => Promise<{ blobId: string; id: string } | null>
   updateScript: (token: string, scriptId: string, blobId: string) => Promise<void>
   uploadScript: (token: string, content: string) => Promise<string>
@@ -94,8 +94,8 @@ export const makeLiveSieveIo = (
         apiUrl: session.apiUrl,
         authorization: authorize(token),
       })
-      const managed = scripts.find((s) => s.name === RULES_SCRIPT_NAME)
-      return managed ? { blobId: managed.blobId, id: managed.id } : null
+      const ours = scripts.find((s) => s.name === RULES_SCRIPT_NAME)
+      return ours ? { blobId: ours.blobId, id: ours.id } : null
     },
     updateScript: async (token, scriptId, blobId) => {
       const { session, accountId } = await sessionAndAccount(token)

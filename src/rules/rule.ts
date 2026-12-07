@@ -4,13 +4,13 @@
 // natural-language request ("whenever I receive an invoice from Stripe,
 // move it to Finance"): matching conditions (composed with all/any), an
 // ordered list of actions, a name, and an enabled flag. Rules are stored
-// *in Stalwart itself* as one managed Sieve script (open protocol, no side
+// *in Stalwart itself* as one generated Sieve script (open protocol, no side
 // database): each rule is serialized as a single-line JSON metadata comment
 // followed by the generated Sieve block. The comments are the source of
 // truth on read — `parseSieveScript` round-trips them — and the whole
 // script is regenerated from the rule list on every write, so the Sieve
 // code never drifts from the metadata. Consequence: hand-edits inside the
-// managed script (including a corrupted metadata line) do not survive the
+// generated script (including a corrupted metadata line) do not survive the
 // next write; hand-written Sieve belongs in a *differently named* script.
 //
 // Rules govern FUTURE mail (Sieve runs at delivery). Applying a rule to
@@ -20,11 +20,21 @@ import { z } from 'zod'
 
 import { toLabelKeyword } from '../jmap/index.ts'
 
-// The name of the managed script in the user's Sieve script list. Scripts
+// The name of our generated script in the user's Sieve script list. Scripts
 // under any other name (e.g. hand-written via ManageSieve) are never
 // rewritten — but note only one script can be *active* per account, so
-// activating ours deactivates a previously active foreign script.
+// activating ours deactivates a previously active foreign script. That
+// includes Stalwart's own `managed` script, which keeps running from inside
+// ours (MANAGED_INCLUDE).
 export const RULES_SCRIPT_NAME = 'langmail-rules'
+
+// Stalwart 1.2 keeps a user's vacation reply, WebUI mail rules and blocked
+// senders in its own read-only script, `managed`, and activates `managed` over
+// any active script that does not include it. Including it keeps both running,
+// and Stalwart then leaves ours active. `:optional` because an account that
+// never saved any of those has no `managed` script, and a failed include would
+// stop every rule. See docs/upstream/stalwart/managed-script-deactivates-user-script.md.
+export const MANAGED_INCLUDE = 'include :personal :optional "managed";'
 
 const RULE_MARKER = '# langmail-rule '
 
@@ -270,13 +280,14 @@ const ruleBlock = (rule: MailRule): string => {
   return [metadata, `if ${combinator} (${tests.join(', ')}) {`, body, '}'].join('\n')
 }
 
-// The full managed script. Deterministic output for a given rule list —
+// The full generated script. Deterministic output for a given rule list —
 // saved verbatim, parsed back by `parseSieveScript`.
 export const generateSieveScript = (rules: MailRule[]): string => {
   const header = [
     '# Langmail mail rules — generated from the metadata comments below.',
     '# Managed by the Langmail MCP server; do not edit by hand.',
-    'require ["fileinto", "imap4flags", "mailbox", "copy", "special-use", "body"];',
+    'require ["include", "fileinto", "imap4flags", "mailbox", "copy", "special-use", "body"];',
+    MANAGED_INCLUDE,
   ]
   return [header.join('\n'), ...rules.map(ruleBlock)].join('\n\n').concat('\n')
 }

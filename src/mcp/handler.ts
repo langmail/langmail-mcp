@@ -156,7 +156,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // create→update in quick succession reuses the cached AccountSettings read
   // instead of paying the JMAP round-trip twice.
   const resolveTimeZone = makeAccountTimeZoneResolver({ serverUrl: cfg.stalwartUrl })
-  // Mail rules persist as one managed Sieve script in the user's Stalwart
+  // Mail rules persist as one generated Sieve script in the user's Stalwart
   // account; the existing-mail applier runs the explicit backfills. Both
   // share the request-cycle JMAP session cache.
   const mailRuleDeps: MailRuleToolDeps = {
