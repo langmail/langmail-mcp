@@ -1,3 +1,10 @@
+## [0.10.2](https://github.com/langmail/langmail-mcp/compare/v0.10.1...v0.10.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **self-hosted:** list tools when STALWART_URL is an example domain ([#102](https://github.com/langmail/langmail-mcp/issues/102)) ([ee8b261](https://github.com/langmail/langmail-mcp/commit/ee8b26112e2a7362e34c82014d4f21395337fe46)), closes [#99](https://github.com/langmail/langmail-mcp/issues/99)
+
 ## [0.10.1](https://github.com/langmail/langmail-mcp/compare/v0.10.0...v0.10.1) (2026-12-07)
 
 
