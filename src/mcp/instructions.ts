@@ -28,10 +28,8 @@ const CALENDAR_WITHOUT_SHARING =
 
 const TASKS_READ =
   '- Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app. The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.'
-const TASKS = TASKS_READ.replace(
-  'or reminders app.',
-  'or reminders app; create_task adds one ("remind me to pay this invoice by Friday"), also from an email.'
-)
+const TASKS =
+  '- Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app; create_task adds one ("remind me to pay this invoice by Friday"), also from an email. The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.'
 
 const HOSTED_INTRO =
   'Langmail is the user’s own email, calendar and contacts account, plus the mail rules that file their incoming mail. Every tool acts on that one account.'

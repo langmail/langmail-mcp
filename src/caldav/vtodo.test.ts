@@ -71,6 +71,7 @@ describe('message: URLs', () => {
     expect(messageIdOfUrl(messageUrl('a#b@example.org'))).toBe('a#b@example.org')
     expect(messageIdOfUrl('message:<plain@example.org>')).toBe('plain@example.org')
     expect(messageIdOfUrl('MESSAGE:%3Ccase@example.org%3E')).toBe('case@example.org')
+    expect(messageIdOfUrl('message://%3Cslashes@example.org%3E')).toBe('slashes@example.org')
   })
 
   test('anything else names no message', () => {

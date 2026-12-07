@@ -254,7 +254,9 @@ describe('listTasks: tasks made from an email', () => {
     const capped = await run({}, makeDeps([SHOPPING], [], store(lines), lookups))
     expect(lookups[0]).toHaveLength(MAX_EMAIL_LOOKUPS)
     expect(capped.text).toContain('email: not found in the mailbox (Message-ID <m0@example.org>)')
-    expect(capped.text).toContain(`email: Message-ID <m${MAX_EMAIL_LOOKUPS}@example.org>, not looked up`)
+    expect(capped.text).toContain(
+      `email: Message-ID <m${MAX_EMAIL_LOOKUPS}@example.org>, not looked up (pass list to read fewer tasks)`
+    )
 
     const failing: ListTasksDeps = {
       ...makeDeps([SHOPPING], [], store(lines)),
@@ -262,6 +264,6 @@ describe('listTasks: tasks made from an email', () => {
     }
     const { isError, text } = await run({}, failing)
     expect(isError).toBe(false)
-    expect(text).toContain('email: Message-ID <m0@example.org>, not looked up')
+    expect(text).toContain('email: Message-ID <m0@example.org>, not looked up (pass list to read fewer tasks)')
   })
 })

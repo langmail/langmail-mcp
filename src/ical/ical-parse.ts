@@ -500,6 +500,11 @@ export const parseEvents = (ical: string): ParsedEvent[] => {
   return events
 }
 
+// The property holding the JMAP id of the email a task was made from
+// (caldav/vtodo.ts writes it). Named after what it holds, not after a product:
+// a self-hosted server writes it too.
+export const EMAIL_ID_PROPERTY = 'X-JMAP-EMAIL-ID'
+
 // One VTODO (RFC 5545 §3.6.2), reduced to what list_tasks shows. Date-time
 // values are ISO strings as stored (`2026-12-10`, `2026-12-10T09:00:00`,
 // `2026-12-10T09:00:00Z`); a TZID lives beside the value, as on ParsedEvent.
@@ -587,7 +592,7 @@ const optionalTodoFields = (block: ParsedBlock): Partial<ParsedTodo> => {
   const percentComplete = integerProperty(block.props.get('PERCENT-COMPLETE'))
   const status = block.props.get('STATUS')?.value.trim().toUpperCase()
   const url = block.props.get('URL')?.value.trim()
-  const emailId = block.props.get('X-JMAP-EMAIL-ID')?.value.trim()
+  const emailId = block.props.get(EMAIL_ID_PROPERTY)?.value.trim()
   const created = block.props.get('CREATED')?.value.trim()
   return {
     ...(completed ? { completed: icalDateToIso(completed) } : {}),

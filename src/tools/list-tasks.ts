@@ -121,7 +121,7 @@ const emailLine = (entry: TaskEntry, { found, searched }: FoundEmails): string |
     }
     return searched.has(entry.messageId)
       ? `   email: not found in the mailbox (Message-ID <${entry.messageId}>)`
-      : `   email: Message-ID <${entry.messageId}>, not looked up`
+      : `   email: Message-ID <${entry.messageId}>, not looked up (pass list to read fewer tasks)`
   }
   return entry.emailId ? `   email: ${entry.emailId}` : undefined
 }

@@ -24,7 +24,6 @@ import {
 } from '../caldav/client.ts'
 import {
   dateTimeWithOptionalOffsetSchema,
-  eventTimeSchema,
   isDateOnly,
   resolveInputDateTime,
   toWallClockIso,
@@ -40,7 +39,12 @@ import { errorResult, type ToolResult, textResult } from './result.ts'
 const PRIORITY = { high: 1, low: 9, medium: 5 } as const
 
 export const createTaskInput = z.object({
-  due: eventTimeSchema
+  due: z
+    .union([z.iso.date(), dateTimeWithOptionalOffsetSchema], {
+      error:
+        'Expected a date (2026-12-11) for a task due that day, or a date-time with seconds (2026-12-11T17:00:00, ' +
+        'optionally with Z or an offset like +01:00).',
+    })
     .optional()
     .describe(
       'When the task is due: a date (2026-12-11) for a day, or a date-time (2026-12-11T09:00:00) for a time, ' +

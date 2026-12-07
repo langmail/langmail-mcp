@@ -8,19 +8,17 @@
 // writes. A task made from an email carries `URL:message:%3C…%3E`, which
 // Apple Reminders opens in Mail, and the JMAP email id in EMAIL_ID_PROPERTY.
 
+import { EMAIL_ID_PROPERTY } from '../ical/index.ts'
 import { foldLine, vtimezoneComponent } from './ical.ts'
 import { toWallClockIso, UTC_TIME_ZONE } from './timezone.ts'
-
-// The property holding the JMAP id of the email a task was made from. Named
-// after what it holds, not after a product: a self-hosted server writes it too.
-export const EMAIL_ID_PROPERTY = 'X-JMAP-EMAIL-ID'
 
 const CRLF = '\r\n'
 const TEXT_SPECIALS_RE = /[\\;,]/gu
 const NEWLINE_RE = /\r\n|\r|\n/gu
 const DATE_PUNCTUATION_RE = /[-:]/gu
 const FRACTION_RE = /\.\d+/u
-const MESSAGE_URL_RE = /^message:(.+)$/iu
+// Apple writes both `message:%3C…%3E` and `message://%3C…%3E`.
+const MESSAGE_URL_RE = /^message:(?:\/\/)?(.+)$/iu
 const ANGLE_BRACKETS_RE = /^<|>$/gu
 const TRAILING_CRLF_RE = /\r\n$/u
 

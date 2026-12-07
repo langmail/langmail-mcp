@@ -12,9 +12,10 @@
 //
 // The mail is seeded through JMAP; the mail, every task the run created and
 // every event it created are deleted on exit. Run per docs/evals.md, against
-// the hosted or the self-hosted server. The account's time zone is the one
-// the server reads local times in; the check reads "Friday at 9" in it, UTC
-// when none is set. On `main` request 1 fails: there is no create_task there.
+// the hosted or the self-hosted server. The check reads "Friday at 9" in UTC,
+// the zone of an account with none set, such as the dev Stalwart's: an
+// account with another zone can fail near midnight. On `main` request 1
+// fails: there is no create_task there.
 
 import { deleteEvent, discoverAccount, fetchEvents, fetchTaskLists, fetchTasks } from '../src/caldav/client.ts'
 import { type CalendarObject } from '../src/caldav/types.ts'
@@ -40,7 +41,7 @@ const MARK_EMAILS = 'mcp__langmail__mark_emails'
 const RUN = crypto.randomUUID().slice(0, 8)
 
 const INVOICE_SUBJECT = `Invoice INV-${RUN} for November`
-const LEASE_SUBJECT = 'Lease renewal for your flat'
+const LEASE_SUBJECT = `Lease renewal ${RUN} for your flat`
 
 const FRIDAY = 5
 
