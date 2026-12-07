@@ -1,0 +1,38 @@
+# The self-hosted server's image: the langmail-mcp package's bin under Node,
+# over stdio, against the user's own Stalwart (docs/self-hosted.md). The
+# Docker MCP Catalog builds it from this file. The hosted server's image is
+# ./Dockerfile.
+
+# Build: the same bundle npm publishes (scripts/build-package.ts), and the
+# runtime dependencies at the versions bun.lock pins.
+FROM oven/bun:1.4.4-slim AS build
+
+WORKDIR /app
+
+COPY package.json bun.lock ./
+# --ignore-scripts: no lifecycle script is needed for the bundle.
+RUN bun install --frozen-lockfile --ignore-scripts
+
+COPY tsconfig.json ./
+COPY scripts ./scripts
+COPY src ./src
+RUN bun run build:package
+
+# A second install with only the dependencies the bundle imports at runtime.
+RUN mkdir /runtime \
+  && cp package.json bun.lock /runtime/ \
+  && cd /runtime \
+  && bun install --frozen-lockfile --ignore-scripts --production
+
+# Run: Node's current LTS, the version CI runs the package under.
+FROM node:lts-slim
+
+WORKDIR /app
+
+COPY --from=build /runtime/package.json ./
+COPY --from=build /runtime/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+
+USER node
+
+ENTRYPOINT ["node", "dist/langmail-mcp.js"]

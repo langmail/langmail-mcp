@@ -41,6 +41,7 @@
     "build:package": "bun run scripts/build-package.ts",
     "check": "biome check .",
     "check:fix": "biome check --write .",
+    "check:image": "bun run scripts/check-image.ts",
     "check:package": "bun run scripts/check-package.ts",
     "dev": "bun run src/index.ts",
     "docs:dev": "cd docs && bunx mint@4.2.668 dev",
