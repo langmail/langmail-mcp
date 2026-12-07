@@ -49,8 +49,12 @@ counts it as including `managed` and leaves it active, and the vacation reply,
 WebUI rules and blocked senders run from inside it. `:optional` because an
 account that never saved any of them has no `managed` script, and a failed
 include stops the whole script: without it, no rule acted on a delivered mail
-in that case. `src/rules/mail-rules-managed-stalwart.test.ts` covers the
-three writes in both orders and the account without `managed`.
+in that case. `src/rules/mail-rules-managed-stalwart.test.ts` covers the three writes
+after the first rule, a vacation reply before it, and the account without
+`managed`.
+
+Stalwart's rules run first, so a blocked sender or a Stalwart rule that stops
+processing ends the run before any MCP rule.
 
 Accounts whose `langmail-rules` predates the include are rewritten once by
 `infra/scripts/move-langmail-rules.sh` in langmail/platform.
@@ -60,11 +64,12 @@ Accounts whose `langmail-rules` predates the include are rewritten once by
 Filed by other users as <https://support.stalw.art/t/1420> ("Vacation
 Response should not prevent SIEVE scripts from executing"), a feature request
 for an option to keep the user's scripts running. Upstream treats the current
-behaviour as designed and documents the include.
+behavior as designed and documents the include.
 
 ## Drop workaround when
 
 A Stalwart release runs the user's active script alongside `managed` without
 an include, or stops activating `managed` over a script that does not include
 it. `mail-rules-managed-stalwart.test.ts` would still pass then; the check is
-the release notes and `managed_script_save`.
+the release notes and `managed_script_save`. Keeping the include after that
+does no harm.

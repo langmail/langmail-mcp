@@ -23,8 +23,9 @@ import { toLabelKeyword } from '../jmap/index.ts'
 // The name of our generated script in the user's Sieve script list. Scripts
 // under any other name (e.g. hand-written via ManageSieve) are never
 // rewritten — but note only one script can be *active* per account, so
-// activating ours deactivates a previously active foreign script (except
-// Stalwart's own `managed` script, which ours includes: MANAGED_INCLUDE).
+// activating ours deactivates a previously active foreign script. That
+// includes Stalwart's own `managed` script, which keeps running from inside
+// ours (MANAGED_INCLUDE).
 export const RULES_SCRIPT_NAME = 'langmail-rules'
 
 // Stalwart 1.2 keeps a user's vacation reply, WebUI mail rules and blocked

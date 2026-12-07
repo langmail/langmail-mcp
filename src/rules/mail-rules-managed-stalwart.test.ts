@@ -30,8 +30,9 @@ const ADMIN_AUTH =
   process.env.STALWART_ADMIN_AUTHORIZATION ?? `Basic ${Buffer.from('admin:devpassword').toString('base64')}`
 const DOMAIN = 'langmail.me'
 const TOKEN = 'e2e-basic-auth' // ignored — the authorize seam pins Basic auth
-// Stalwart keeps `managed` at Sieve document id 0, whose JMAP id is `a`.
-const MANAGED_SCRIPT_ID = 'a'
+const MANAGED_SCRIPT_NAME = 'managed'
+// The JMAP id of Sieve document 0, which Stalwart keeps for `managed`.
+const DOCUMENT_0_ID = 'a'
 const TAG_KEYWORD = '$label:managed-e2e'
 
 const CORE = 'urn:ietf:params:jmap:core'
@@ -205,7 +206,8 @@ live('mail rules next to Stalwart’s managed script', () => {
     const draftsId = list.find((m) => m.role === 'drafts')?.id as string
     const inboxId = list.find((m) => m.role === 'inbox')?.id as string
     const identityId = (identities?.[1].list as { id: string }[] | undefined)?.[0]?.id as string
-    const subject = `managed-e2e ${crypto.randomUUID()}`
+    // Matches the MCP rule (`managed-e2e`) and the Stalwart rule (`news`).
+    const subject = `managed-e2e news ${crypto.randomUUID()}`
     await call(
       a,
       [MAIL, 'urn:ietf:params:jmap:submission'],
@@ -260,12 +262,15 @@ live('mail rules next to Stalwart’s managed script', () => {
     throw new Error(`no delivered copy of "${subject}" in the Inbox`)
   }
 
-  const expectRulesRunning = async (a: Account): Promise<void> => {
+  // Returns the delivered mail's keywords.
+  const expectRulesRunning = async (a: Account): Promise<Record<string, boolean>> => {
     const ours = (await scripts(a)).find((s) => s.name === RULES_SCRIPT_NAME)
     expect(ours?.isActive).toBe(true)
-    expect(ours?.id).not.toBe(MANAGED_SCRIPT_ID)
+    expect(ours?.id).not.toBe(DOCUMENT_0_ID)
     expect((await listMailRules(a.deps, TOKEN)).content[0]?.text).toContain('Tag managed-e2e mail')
-    expect((await deliverMatching(a))[TAG_KEYWORD]).toBe(true)
+    const keywords = await deliverMatching(a)
+    expect(keywords[TAG_KEYWORD]).toBe(true)
+    return keywords
   }
 
   afterAll(async () => {
@@ -278,21 +283,23 @@ live('mail rules next to Stalwart’s managed script', () => {
     }
   })
 
-  test('a vacation reply, a Stalwart mail rule and a blocked sender saved after the MCP rules leave them running', async () => {
+  test('a vacation reply, a Stalwart mail rule and a blocked sender saved after the MCP rules leave both running', async () => {
     const a = await newAccount('after')
     await createRule(a)
     await setVacation(a)
     await addStalwartRule(a)
     await blockSender(a)
-    expect((await scripts(a)).find((s) => s.id === MANAGED_SCRIPT_ID)?.isActive).toBe(false)
+    expect((await scripts(a)).find((s) => s.name === MANAGED_SCRIPT_NAME)?.isActive).toBe(false)
     expect(await vacationEnabled(a)).toBe(true)
-    await expectRulesRunning(a)
+    const keywords = await expectRulesRunning(a)
+    // The Stalwart rule runs too, from inside langmail-rules.
+    expect(keywords['stalwart-rule']).toBe(true)
   })
 
   test('the first MCP rule after a vacation reply keeps both running', async () => {
     const a = await newAccount('before')
     await setVacation(a)
-    expect((await scripts(a)).find((s) => s.id === MANAGED_SCRIPT_ID)?.isActive).toBe(true)
+    expect((await scripts(a)).find((s) => s.name === MANAGED_SCRIPT_NAME)?.isActive).toBe(true)
     await createRule(a)
     expect(await vacationEnabled(a)).toBe(true)
     await expectRulesRunning(a)
