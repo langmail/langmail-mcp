@@ -759,6 +759,7 @@ const HOSTED_DESCRIPTION =
   'wrote, and reach for keywords + a date window when the request names a ' +
   'kind of mail rather than its content — transactional mail is titled ' +
   'after its subject matter, not its type. ' +
+  'For "what is on my to-do list" use keywords: ["todo"]. ' +
   DESCRIPTION_SAFETY
 
 const SELF_HOSTED_DESCRIPTION =

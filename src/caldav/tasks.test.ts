@@ -216,4 +216,39 @@ describe('taskEntries', () => {
     const todos = parseTodos(vcal(['UID:d', 'SUMMARY:Rent', 'DUE;VALUE=DATE:20261201', 'RRULE:FREQ=MONTHLY']))
     expect(taskEntries(todos, 'open', 'UTC')[0]?.id).toBe('d#2026-12-01')
   })
+
+  test('a floating RECURRENCE-ID is read as UTC wall clock, whatever the host zone', () => {
+    const todos = parseTodos(
+      vcal(
+        ['UID:f', 'SUMMARY:Late', 'DTSTART:20261201T230000', 'DUE:20261201T233000', 'RRULE:FREQ=DAILY'],
+        ['UID:f', 'RECURRENCE-ID:20261201T230000', 'STATUS:COMPLETED']
+      )
+    )
+    expect(todos[1]?.recurrenceId).toBe('2026-12-01T23:00:00.000Z')
+    expect(taskEntries(todos, 'open', BERLIN)[0]?.id).toBe('f#2026-12-02')
+    expect(taskEntries(todos, 'completed', BERLIN)[0]?.id).toBe('f#2026-12-01')
+  })
+
+  test('a series ticked off for years is walked from the latest ticked-off occurrence', () => {
+    const todos = parseTodos(
+      vcal(
+        ['UID:l', 'SUMMARY:Stretch', 'DTSTART;VALUE=DATE:20230101', 'DUE;VALUE=DATE:20230101', 'RRULE:FREQ=DAILY'],
+        ['UID:l', 'RECURRENCE-ID;VALUE=DATE:20260416', 'STATUS:COMPLETED']
+      )
+    )
+    const [entry] = taskEntries(todos, 'open', 'UTC')
+    expect(entry?.id).toBe('l#2026-04-17')
+    expect(entry?.due?.value).toBe('2026-04-17')
+    expect(entry?.unexpanded).toBeUndefined()
+  })
+
+  test('a UTC UNTIL on an all-day series counts the day it names in the account zone', () => {
+    const todos = parseTodos(
+      vcal(
+        ['UID:u', 'SUMMARY:Pack', 'DTSTART;VALUE=DATE:20261230', 'RRULE:FREQ=DAILY;UNTIL=20261230T230000Z'],
+        ['UID:u', 'RECURRENCE-ID;VALUE=DATE:20261230', 'STATUS:COMPLETED']
+      )
+    )
+    expect(taskEntries(todos, 'open', BERLIN)[0]?.id).toBe('u#2026-12-31')
+  })
 })

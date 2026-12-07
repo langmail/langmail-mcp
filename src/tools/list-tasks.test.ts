@@ -110,9 +110,32 @@ describe('listTasks', () => {
     expect(text).toContain('open task(s) due by 2026-12-07T14:00:00.000Z')
   })
 
-  test('this week: a dated task on Sunday is in, undated tasks are out', async () => {
-    const { text } = await run({ after: '2026-12-07', before: '2026-12-14' })
+  test('this week: Monday through Sunday, undated tasks out', async () => {
+    const { text } = await run({ after: '2026-12-07', before: '2026-12-13' })
     expect(titles(text)).toEqual(['Standup notes', 'Milk', 'Quarterly report'])
+    expect(text).toContain('open task(s) due from 2026-12-07 through 2026-12-13')
+  })
+
+  test('a date as before takes in that whole day; today is after and before both today', async () => {
+    expect(titles((await run({ before: '2026-12-10' })).text)).toEqual([
+      'Call the dentist',
+      'Standup notes',
+      'Milk',
+      'Quarterly report',
+    ])
+    expect(titles((await run({ after: '2026-12-07', before: '2026-12-07' })).text)).toEqual(['Standup notes', 'Milk'])
+  })
+
+  test('a list that cannot be read is named, and the others are still listed', async () => {
+    const deps: ListTasksDeps = {
+      ...makeDeps(),
+      fetchTasks: (p) =>
+        p.calendarUrl === WORK.url ? Promise.reject(new Error('timeout')) : Promise.resolve(STORE[p.calendarUrl] ?? []),
+    }
+    const { isError, text } = await run({}, deps)
+    expect(isError).toBe(false)
+    expect(titles(text)).toEqual(['Call the dentist', 'Milk', 'Learn the cello'])
+    expect(text).toContain('The task list(s) Work could not be read and are missing here; try again.')
   })
 
   test('one list by name, any case', async () => {
@@ -139,7 +162,7 @@ describe('listTasks', () => {
     expect(all.text).toContain('completed: 2026-12-05T10:00:00Z')
     expect(all.text).not.toContain('overdue')
     const thisWeek = await run({ after: '2026-12-07', status: 'completed' })
-    expect(thisWeek.text).toContain('No completed task(s) completed after 2026-12-07')
+    expect(thisWeek.text).toContain('No completed task(s) completed from 2026-12-07')
   })
 
   test('no task lists at all', async () => {
@@ -149,8 +172,9 @@ describe('listTasks', () => {
   })
 
   test('a window that ends before it starts is refused', async () => {
-    const { isError } = await run({ after: '2026-12-14', before: '2026-12-07' })
+    const { isError, text } = await run({ after: '2026-12-14', before: '2026-12-07' })
     expect(isError).toBe(true)
+    expect(text).toContain('For one day, pass that date as both after and before.')
   })
 
   test('above 200 tasks the result is cut and says how to narrow it', async () => {

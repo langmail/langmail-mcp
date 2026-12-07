@@ -178,6 +178,61 @@ const occurrenceDate = (key: number, anchor: TaskTime): string => {
 
 const toIcalWall = (ms: number): string => new Date(ms).toISOString().slice(0, 19).replace(/[-:]/gu, '')
 
+interface WalkParams {
+  // Key of the latest occurrence ticked off or cancelled; the walk starts after it.
+  after: number
+  anchor: TaskTime
+  anchorWall: number
+  isOpen: (key: number) => boolean
+  rrule: string
+  timeZone: string
+}
+
+interface Walk {
+  found?: { key: number; wall: number }
+  walked: number
+}
+
+// The far end of a walk: rrule's own limit.
+const WALK_END = new Date(Date.UTC(9999, 11, 31))
+
+// Walks a series' occurrences after `after` to the first open one. It starts
+// two days before `after` on the wall clock (more than any zone offset), so a
+// long series ticked off for years is not walked from its first occurrence;
+// the key check drops the few before `after`. An all-day series' UTC UNTIL is
+// read as the date it is in the account's zone, the day a producer east of
+// UTC meant by it.
+const walkToOpen = (p: WalkParams): Walk => {
+  const { rule, until } = splitUtcUntil(p.rrule)
+  const untilKey = until && (p.anchor.allDay ? wallMs(toWallClockIso(until, p.timeZone).slice(0, 10)) : until.getTime())
+  const series = rruleLib.rrulestr(`DTSTART:${toIcalWall(p.anchorWall)}\nRRULE:${rule}`)
+  const from = Number.isFinite(p.after)
+    ? new Date(Math.max(p.anchorWall, p.after - 2 * DAY_MS))
+    : new Date(p.anchorWall)
+  let found: Walk['found']
+  let walked = 0
+  series.between(from, WALK_END, true, (date) => {
+    const wall = date.getTime()
+    const key = occurrenceKey(wall, p.anchor, p.timeZone)
+    if (untilKey !== undefined && key > untilKey) {
+      return false
+    }
+    if (key <= p.after) {
+      return true
+    }
+    walked += 1
+    if (walked > MAX_WALKED) {
+      return false
+    }
+    if (p.isOpen(key)) {
+      found = { key, wall }
+      return false
+    }
+    return true
+  })
+  return { walked, ...(found ? { found } : {}) }
+}
+
 // The next open occurrence of a repeating task: the first one after the latest
 // occurrence ticked off or cancelled, skipping excluded ones and ones an
 // override ticks off. A task app that ticks a repeating task off by moving its
@@ -196,37 +251,29 @@ const nextOpenOccurrence = (master: ParsedTodo, overrides: ParsedTodo[], timeZon
   }
   const byKey = new Map(overrides.map((o) => [Date.parse(o.recurrenceId ?? ''), o]))
   const closed = overrides.filter((o) => isDone(o) || isCancelled(o)).map((o) => Date.parse(o.recurrenceId ?? ''))
-  const after = closed.length > 0 ? Math.max(...closed) : Number.NEGATIVE_INFINITY
   const excluded = new Set((master.excludedDates ?? []).map((v) => excludedKey(v, anchor, timeZone)))
-  const { rule, until } = splitUtcUntil(rrule)
-
-  let found: { key: number; wall: number } | undefined
-  let walked = 0
+  const isOpen = (key: number): boolean => {
+    const override = byKey.get(key)
+    return !(excluded.has(key) || (override && (isDone(override) || isCancelled(override))))
+  }
+  let walk: Walk
   try {
-    rruleLib.rrulestr(`DTSTART:${toIcalWall(anchorWall)}\nRRULE:${rule}`).all((date, index) => {
-      walked = index + 1
-      if (index >= MAX_WALKED) {
-        return false
-      }
-      const wall = date.getTime()
-      const key = occurrenceKey(wall, anchor, timeZone)
-      if (until && key > until.getTime()) {
-        return false
-      }
-      const override = byKey.get(key)
-      if (key > after && !excluded.has(key) && !(override && (isDone(override) || isCancelled(override)))) {
-        found = { key, wall }
-        return false
-      }
-      return true
+    walk = walkToOpen({
+      after: closed.length > 0 ? Math.max(...closed) : Number.NEGATIVE_INFINITY,
+      anchor,
+      anchorWall,
+      isOpen,
+      rrule,
+      timeZone,
     })
   } catch {
     return stored()
   }
+  const { found, walked } = walk
   if (!found) {
     // Every occurrence is ticked off, excluded or past UNTIL: nothing is open.
     // A walk cut off at MAX_WALKED is not known to be over, so it is listed.
-    return walked >= MAX_WALKED ? stored() : undefined
+    return walked > MAX_WALKED ? stored() : undefined
   }
   const override = byKey.get(found.key)
   const id = `${master.uid}#${occurrenceDate(found.key, anchor)}`

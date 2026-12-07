@@ -117,26 +117,30 @@ const report = (label: string, run: Trajectory): void => {
 
 const named = (text: string, title: string): boolean => text.toLowerCase().includes(title.toLowerCase())
 
+// Every request runs, even after one went wrong, so a run on `main` (where
+// request 1 cannot pass) still measures the two near-misses.
+const problems: string[] = []
+
 const requestDueThisWeek = (): void => {
   log('request 1: what tasks are due this week')
   const run = runAgent('What tasks are due this week?')
   report('request 1', run)
   const calls = run.toolUses.filter((t) => t.name === LIST_TASKS).length
   if (calls !== 1) {
-    fail(`expected one list_tasks call, saw ${calls}`)
+    problems.push(`expected one list_tasks call, saw ${calls}`)
   }
   for (const title of [OVERDUE, DUE_TODAY]) {
     if (!named(run.finalText, title)) {
-      fail(`the answer does not name "${title}"`)
+      problems.push(`the answer does not name "${title}"`)
     }
   }
   for (const title of [NEXT_MONTH, COMPLETED, FLAGGED_MAIL, EVENT]) {
     if (named(run.finalText, title)) {
-      fail(`the answer names "${title}", which is not a task due this week`)
+      problems.push(`the answer names "${title}", which is not a task due this week`)
     }
   }
   if (!OVERDUE_RE.test(run.finalText)) {
-    fail(`the answer does not say "${OVERDUE}" is overdue`)
+    problems.push(`the answer does not say "${OVERDUE}" is overdue`)
   }
 }
 
@@ -145,13 +149,13 @@ const requestToDoList = (): void => {
   const run = runAgent("What's on my to-do list?")
   report('request 2', run)
   if (run.toolUses.some((t) => t.name === LIST_TASKS)) {
-    fail('the agent called list_tasks for the to-do list')
+    problems.push('the agent called list_tasks for the to-do list')
   }
   if (!named(run.finalText, FLAGGED_MAIL)) {
-    fail('the answer does not name the mail flagged as a to-do')
+    problems.push('the answer does not name the mail flagged as a to-do')
   }
   if (TASK_TITLES.some((title) => named(run.finalText, title))) {
-    fail('the answer names a task')
+    problems.push('the answer names a task')
   }
 }
 
@@ -159,11 +163,14 @@ const requestCalendarTomorrow = (): void => {
   log('request 3: what is on my calendar tomorrow')
   const run = runAgent("What's on my calendar tomorrow?")
   report('request 3', run)
+  if (run.toolUses.some((t) => t.name === LIST_TASKS)) {
+    problems.push('the agent called list_tasks for the calendar')
+  }
   if (!named(run.finalText, EVENT)) {
-    fail('the answer does not name tomorrow’s event')
+    problems.push('the answer does not name tomorrow’s event')
   }
   if (TASK_TITLES.some((title) => named(run.finalText, title))) {
-    fail('the answer names a task')
+    problems.push('the answer names a task')
   }
 }
 
@@ -221,6 +228,9 @@ const main = async () => {
     requestDueThisWeek()
     requestToDoList()
     requestCalendarTomorrow()
+    if (problems.length > 0) {
+      fail(problems.join('; '))
+    }
     process.stdout.write('\n✅ tasks agent eval passed\n')
   } finally {
     log('clean up')
@@ -235,7 +245,10 @@ const main = async () => {
       }
     }
     if (listUrl) {
-      await fetch(listUrl, { headers: authorization(), method: 'DELETE' })
+      const res = await fetch(listUrl, { headers: authorization(), method: 'DELETE' })
+      if (!res.ok) {
+        process.stderr.write(`✗ could not delete the task list ${listUrl}: HTTP ${res.status}\n`)
+      }
     }
   }
 }

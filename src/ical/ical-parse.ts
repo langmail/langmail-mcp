@@ -553,6 +553,19 @@ const integerProperty = (property: ParsedProperty | undefined): number | undefin
   return Number.isFinite(n) ? n : undefined
 }
 
+// A task's RECURRENCE-ID as parseRecurrenceInstant reads it, except that a
+// floating date-time (no TZID, no Z) is read as UTC wall clock rather than in
+// the host's zone, the way caldav/tasks.ts keys a floating series.
+const parseTodoRecurrenceId = (property: ParsedProperty | undefined): string | undefined => {
+  const value = property?.value.trim() ?? ''
+  if (property && !propertyTimeZone(property) && FLOATING_DATE_TIME_RE.test(value)) {
+    const at = Date.parse(`${icalDateToIso(value)}Z`)
+    return Number.isNaN(at) ? undefined : new Date(at).toISOString()
+  }
+  return parseRecurrenceInstant(property)
+}
+const FLOATING_DATE_TIME_RE = /^\d{8}T\d{6}$/u
+
 // The fields a VTODO only carries sometimes, split out like optionalFields.
 const optionalTodoFields = (block: ParsedBlock): Partial<ParsedTodo> => {
   const due = dateProperty(block.props.get('DUE'))
@@ -561,7 +574,7 @@ const optionalTodoFields = (block: ParsedBlock): Partial<ParsedTodo> => {
   const lastModified = (block.props.get('LAST-MODIFIED') ?? block.props.get('DTSTAMP'))?.value.trim()
   const description = block.props.get('DESCRIPTION')?.value
   const recurrence = block.props.get('RRULE')?.value.trim()
-  const recurrenceId = parseRecurrenceInstant(block.props.get('RECURRENCE-ID'))
+  const recurrenceId = parseTodoRecurrenceId(block.props.get('RECURRENCE-ID'))
   const excludedDates = parseExcludedDates(block.exdates)
   const priority = integerProperty(block.props.get('PRIORITY'))
   const percentComplete = integerProperty(block.props.get('PERCENT-COMPLETE'))
