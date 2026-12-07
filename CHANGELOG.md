@@ -1,3 +1,10 @@
+# [0.11.0](https://github.com/langmail/langmail-mcp/compare/v0.10.2...v0.11.0) (2026-12-07)
+
+
+### Features
+
+* **tasks:** list the user's tasks from every task list with list_tasks ([#107](https://github.com/langmail/langmail-mcp/issues/107)) ([85a2f35](https://github.com/langmail/langmail-mcp/commit/85a2f35369ac17f70ca5026c1c1245746f0f32e9)), closes [#88](https://github.com/langmail/langmail-mcp/issues/88)
+
 ## [0.10.2](https://github.com/langmail/langmail-mcp/compare/v0.10.1...v0.10.2) (2026-12-07)
 
 
