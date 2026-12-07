@@ -1,3 +1,10 @@
+## [0.9.1](https://github.com/langmail/langmail-mcp/compare/v0.9.0...v0.9.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **tools:** tell agents what each tool returns, where ids come from, and that rules can trash mail ([#84](https://github.com/langmail/langmail-mcp/issues/84)) ([013bbdf](https://github.com/langmail/langmail-mcp/commit/013bbdf5e1df7290ba9e14cd10de1592aa64c2e7)), closes [#74](https://github.com/langmail/langmail-mcp/issues/74)
+
 # [0.9.0](https://github.com/langmail/langmail-mcp/compare/v0.8.0...v0.9.0) (2026-12-04)
 
 
