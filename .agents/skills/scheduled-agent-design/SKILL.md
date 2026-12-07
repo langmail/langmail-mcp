@@ -32,6 +32,11 @@ from its repository, so what it does is versioned and reviewed like code.
   return GitHub event triggers, so write those down from the routine's page.
   Small drift between the file and claude.ai is acceptable, and nothing
   checks it. The file may be public: it never holds a token or a secret.
+- **A `deliver` routine runs every 6 hours** by default:
+  `CRON_TZ=Europe/Berlin <minute> 2-23/6 * * *`, at 02, 08, 14 and 20
+  o'clock. Each repository takes its own minute, so the routines of several
+  repositories don't start together. A repository runs it on another
+  schedule only for a reason written beside `schedule` in its routine file.
 - **The name starts with the repository:** `<owner>/<name>: <what it does>`,
   such as `octo/app: Issue triage`. The routine list in claude.ai holds
   routines for every repository, and the name is what tells them apart.
