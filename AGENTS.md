@@ -17,12 +17,13 @@ Langmail's MCP server. One codebase runs two ways:
 
 What `WORKFLOW.md` and the shared skills need to know about this repository.
 
-- **Issues:** GitHub issues in `langmail/langmail-mcp` are for reports from
-  outside, and an agent run on one of them files its follow-ups here.
-  Langmail's own planned work on the server, and its follow-ups, is filed in
-  `langmail/platform`, and commit messages from before the move cite those
-  issues as `langmail/platform#123`. A defect in Stalwart or another
-  dependency is a file under `docs/upstream/` (Upstream defects).
+- **Issues:** GitHub issues in `langmail/langmail-mcp`: reports from
+  outside, Langmail's own planned work on the server, and the follow-ups of
+  both. Until December 2026 planned work was filed in `langmail/platform`,
+  and commit messages, docs and comments cite those issues as
+  `langmail/platform#123`.
+  A defect in Stalwart or another dependency is a file under
+  `docs/upstream/` (Upstream defects).
 - **Priorities:** No list here: every issue is for now until the maintainer
   says otherwise. Triage closes a `needs-info` issue as not planned once it
   has had no reply for 14 days since it started waiting (the latest of the
