@@ -1,3 +1,10 @@
+# [0.15.0](https://github.com/langmail/langmail-mcp/compare/v0.14.0...v0.15.0) (2026-12-08)
+
+
+### Features
+
+* **tasks:** change a task's title, due date, notes, priority, alert or list with update_task ([#127](https://github.com/langmail/langmail-mcp/issues/127)) ([9ccb3cc](https://github.com/langmail/langmail-mcp/commit/9ccb3ccfc9fa8773e975f667ab31e55cdf6a5cff)), closes [#91](https://github.com/langmail/langmail-mcp/issues/91)
+
 # [0.14.0](https://github.com/langmail/langmail-mcp/compare/v0.13.0...v0.14.0) (2026-12-08)
 
 
