@@ -202,6 +202,25 @@ describe('update_task', () => {
     expect(parseTodos(stored('rent')[0]?.object.data ?? '')[0]?.description).toBe('Transfer by the 1st')
   })
 
+  test('moving a repeating task’s due date prints its open occurrence’s new id, which complete_tasks takes', async () => {
+    const { deps, stored } = fixture()
+    const result = await run(deps, { due: '2026-12-04', id: 'rent#2026-12-01' })
+    expect(textOf(result)).toContain('id: rent#2026-12-04 (its next occurrence moved, so this is its id now)')
+    expect(stored('rent')[0]?.object.data).toContain('DTSTART;VALUE=DATE:20261204')
+    expect(stored('rent')[0]?.object.data).toContain('RRULE:FREQ=MONTHLY')
+  })
+
+  test('a move alone is refused for an assigned task, and is an error when the server refuses it', async () => {
+    const { deps, writes } = fixture()
+    const assigned = await run(deps, { id: 'shared', list: 'Work' })
+    expect(assigned.isError).toBe(true)
+    expect(textOf(assigned)).toContain('is assigned')
+    expect(writes).toEqual([])
+    const refused = await run(fixture({ kind: 'forbidden' }).deps, { id: 'dentist', list: 'Work' })
+    expect(refused.isError).toBe(true)
+    expect(textOf(refused)).toContain('left as it was, but not moved to Work')
+  })
+
   test('refusals change nothing', async () => {
     const { deps, writes } = fixture()
     const cases: [Record<string, unknown>, string][] = [

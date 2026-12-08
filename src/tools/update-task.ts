@@ -27,6 +27,7 @@ import {
   withTrailingSlash,
 } from '../caldav/client.ts'
 import { planUpdate, type TaskChanges, type UpdateOutcome } from '../caldav/task-update.ts'
+import { taskEntries } from '../caldav/tasks.ts'
 import {
   dateTimeWithOptionalOffsetSchema,
   isDateOnly,
@@ -36,10 +37,11 @@ import {
 } from '../caldav/timezone.ts'
 import { type CalendarObject, type CalendarSummary } from '../caldav/types.ts'
 import { type TodoDue } from '../caldav/vtodo.ts'
+import { parseTodos } from '../ical/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
 import { calendarLabel, resolveTaskList } from './calendar-lookup.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
-import { type Located, loadTaskIndex, resolveTaskId } from './task-lookup.ts'
+import { type Located, loadTaskIndex, resolveTaskId, type Target } from './task-lookup.ts'
 
 const NONE = 'none'
 const PRIORITY = { high: 1, low: 9, medium: 5 } as const
@@ -54,7 +56,7 @@ export const updateTaskInput = z.object({
     })
     .optional()
     .describe(
-      'The new due date: a date (2026-12-14) for a day, or a date-time (2026-12-14T09:00:00) for a time, ' +
+      'The new due date: a date (2026-12-14) for a day, or a date-time with seconds (2026-12-14T09:00:00) for a time, ' +
         'read in the user’s time zone unless it carries an offset. "none" removes the due date. Omit to keep it.'
     ),
   id: z
@@ -62,8 +64,8 @@ export const updateTaskInput = z.object({
     .trim()
     .min(1)
     .describe(
-      'The task’s id, as list_tasks prints it. For a repeating task (an id ending in #<date>) the change ' +
-        'applies to the whole series.'
+      'The task’s id, as list_tasks prints it. For an open repeating task (an id ending in #<date>) the ' +
+        'change applies to the whole series; a completed occurrence’s id changes only that record.'
     ),
   list: z
     .string()
@@ -89,7 +91,8 @@ export const updateTaskInput = z.object({
     })
     .optional()
     .describe(
-      'When the task app should alert the user, as a date-time read in the user’s time zone unless it carries ' +
+      'When the task app should alert the user, as a date-time with seconds (2026-12-14T09:00:00) read in the ' +
+        'user’s time zone unless it carries ' +
         'an offset. It replaces the task’s alerts; "none" removes them. Omit to keep them.'
     ),
   title: z.string().trim().min(1).max(200).optional().describe('The new title. Omit to keep it.'),
@@ -115,6 +118,9 @@ export interface UpdateTaskContext {
 }
 
 const FIELDS = ['title', 'due', 'notes', 'priority', 'remindAt', 'list'] as const
+
+// Whether the call changes the task itself, not only its list.
+const changesFields = (args: UpdateTaskArgs): boolean => FIELDS.some((f) => f !== 'list' && args[f] !== undefined)
 
 const formatWall = (at: Date, timeZone: string): string => `${toWallClockIso(at, timeZone)} (${timeZone})`
 
@@ -153,6 +159,7 @@ const refusal = (id: string, outcome: Exclude<UpdateOutcome, { kind: 'changed' }
         overrides: 'some of its occurrences were changed or skipped on their own',
         remove: 'a repeating task needs a date to repeat from',
         rule: 'its repeat rule fixes the days it falls on',
+        until: 'its repeat rule ends on a fixed date',
       }[outcome.reason]
       return (
         `The due date of the repeating task ${named(id, outcome.title)} cannot be changed here: ${why}. ` +
@@ -161,6 +168,11 @@ const refusal = (id: string, outcome: Exclude<UpdateOutcome, { kind: 'changed' }
     }
   }
 }
+
+// The id of a repeating task's open occurrence after its due date moved: the
+// date in it moved too, and complete_tasks takes only the open occurrence's id.
+const idAfter = (ical: string, uid: string, id: string, timeZone: string): string =>
+  taskEntries(parseTodos(ical), 'open', timeZone).find((e) => e.id.startsWith(`${uid}#`))?.id ?? id
 
 // The last path segment, verbatim, as move_calendar_events keeps it.
 const resourceName = (url: string): string => url.slice(url.lastIndexOf('/') + 1)
@@ -199,6 +211,8 @@ const move = async (deps: UpdateTaskDeps, token: string, located: Located, dest:
 
 interface Written {
   alerts: Date[]
+  // The id list_tasks prints for the task afterwards.
+  id: string
   located: Located
   moved?: Moved
   title: string
@@ -211,7 +225,7 @@ const resultText = (
   ctx: { now: Date; timeZone: string }
 ): string => {
   const { timeZone } = ctx
-  const fieldsChanged = FIELDS.some((f) => f !== 'list' && args[f] !== undefined)
+  const fieldsChanged = changesFields(args)
   const moved = w.moved
   const head = (() => {
     const where = calendarLabel(w.located.list)
@@ -256,8 +270,54 @@ const resultText = (
     })
     lines.push(`alert: ${alerts.length > 0 ? alerts.join(', ') : 'none'}`)
   }
-  lines.push(`id: ${args.id}`)
+  lines.push(w.id === args.id ? `id: ${w.id}` : `id: ${w.id} (its next occurrence moved, so this is its id now)`)
   return lines.join('\n')
+}
+
+// The one stored task an id names, or the error to return.
+const findTask = async (
+  deps: UpdateTaskDeps,
+  token: string,
+  lists: CalendarSummary[],
+  id: string
+): Promise<{ error: ToolResult } | { located: Located; target: Target }> => {
+  const index = await loadTaskIndex(deps.fetchTasks, token, lists)
+  if (index.failed.length === lists.length) {
+    return { error: errorResult('None of the task lists could be read. Nothing was changed; try again.') }
+  }
+  const target = await resolveTaskId(index, id)
+  const [located, ...more] = target.located
+  if (!located) {
+    const unread =
+      index.failed.length > 0
+        ? ` The task list(s) ${index.failed.map(calendarLabel).join(', ')} could not be read; it may be there.`
+        : ''
+    return { error: errorResult(`${refusal(id, { kind: 'not-found' })}${unread}`) }
+  }
+  if (more.length > 0) {
+    return {
+      error: errorResult(
+        `A task with id ${id} is in more than one list (${target.located.map((l) => calendarLabel(l.list)).join(', ')}). ` +
+          `${NOTHING} The user can change it in their task app.`
+      ),
+    }
+  }
+  return { located, target }
+}
+
+// Writes the patched object back under its ETag; false when the server refused.
+const put = async (deps: UpdateTaskDeps, token: string, located: Located, ical: string): Promise<boolean> => {
+  try {
+    await deps.updateTask({
+      ical,
+      token,
+      url: located.object.url,
+      ...(located.object.etag ? { etag: located.object.etag } : {}),
+    })
+    return true
+  } catch {
+    return false
+  }
 }
 
 export const updateTask = async (deps: UpdateTaskDeps, ctx: UpdateTaskContext): Promise<ToolResult> => {
@@ -270,33 +330,16 @@ export const updateTask = async (deps: UpdateTaskDeps, ctx: UpdateTaskContext): 
   if (lists.length === 0) {
     return errorResult(`This account has no task lists, so there is no task to change. ${NOTHING}`)
   }
-  let dest: CalendarSummary | undefined
-  if (args.list !== undefined) {
-    const resolved = resolveTaskList(lists, args.list, NOTHING)
-    if (!resolved.ok) {
-      return resolved.error
-    }
-    dest = resolved.calendar
+  const destination = args.list === undefined ? undefined : resolveTaskList(lists, args.list, NOTHING)
+  if (destination && !destination.ok) {
+    return destination.error
   }
-  const index = await loadTaskIndex(deps.fetchTasks, token, lists)
-  if (index.failed.length === lists.length) {
-    return errorResult(`None of the task lists could be read. ${NOTHING} Try again.`)
+  const dest = destination?.calendar
+  const found = await findTask(deps, token, lists, args.id)
+  if ('error' in found) {
+    return found.error
   }
-  const target = await resolveTaskId(index, args.id)
-  const [located, ...more] = target.located
-  if (!located) {
-    const unread =
-      index.failed.length > 0
-        ? ` The task list(s) ${index.failed.map(calendarLabel).join(', ')} could not be read; it may be there.`
-        : ''
-    return errorResult(`${refusal(args.id, { kind: 'not-found' })}${unread}`)
-  }
-  if (more.length > 0) {
-    return errorResult(
-      `A task with id ${args.id} is in more than one list (${target.located.map((l) => calendarLabel(l.list)).join(', ')}). ` +
-        `${NOTHING} The user can change it in their task app.`
-    )
-  }
+  const { located, target } = found
   const now = ctx.now ?? new Date()
   const plan = planUpdate({
     changes: changesOf(args, timeZone),
@@ -308,25 +351,22 @@ export const updateTask = async (deps: UpdateTaskDeps, ctx: UpdateTaskContext): 
   if (plan.outcome.kind !== 'changed') {
     return errorResult(refusal(args.id, plan.outcome))
   }
-  if (plan.update && FIELDS.some((f) => f !== 'list' && args[f] !== undefined)) {
-    try {
-      await deps.updateTask({
-        ical: plan.update,
-        token,
-        url: located.object.url,
-        ...(located.object.etag ? { etag: located.object.etag } : {}),
-      })
-    } catch {
-      return errorResult(`The server refused the change, or the task changed meanwhile. ${NOTHING} Try again.`)
-    }
+  const fieldsChanged = changesFields(args)
+  if (fieldsChanged && !(await put(deps, token, located, plan.update ?? ''))) {
+    return errorResult('The server refused the change, or the task changed meanwhile. Nothing was changed; try again.')
   }
+  const moved = dest ? await move(deps, token, located, dest) : undefined
   const written: Written = {
     alerts: plan.outcome.alerts,
+    id: args.due === undefined ? args.id : idAfter(plan.update ?? '', target.uid, args.id, timeZone),
     located,
     title: plan.outcome.title,
-    ...(dest ? { moved: await move(deps, token, located, dest) } : {}),
+    ...(moved ? { moved } : {}),
   }
-  return textResult(resultText(args, written, dest, { now, timeZone }))
+  const text = resultText(args, written, dest, { now, timeZone })
+  // A call that only moved the task, and did not move it, changed nothing.
+  const notMoved = moved?.kind === 'refused' || moved?.kind === 'unknown'
+  return !fieldsChanged && notMoved ? errorResult(text) : textResult(text)
 }
 
 // --- live-deps wiring ----------------------------------------------------

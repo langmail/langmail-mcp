@@ -60,6 +60,7 @@ live('update_task against live Stalwart', () => {
   let calendarUrl = ''
   let workUrl = ''
   const dentist = `dentist-${run}`
+  const plants = `plants-${run}`
 
   const noJmap = {
     getSession: () => Promise.reject(new Error('unused')),
@@ -131,6 +132,21 @@ live('update_task against live Stalwart', () => {
       ),
       token: TOKEN,
     })
+    await putEvent(cfg, {
+      calendarUrl,
+      ical: calendar(
+        'BEGIN:VTODO',
+        `UID:${plants}`,
+        'DTSTAMP:20261201T080000Z',
+        'SUMMARY:Water the plants',
+        'DTSTART;VALUE=DATE:20261210',
+        'DUE;VALUE=DATE:20261210',
+        'RRULE:FREQ=WEEKLY;COUNT=10',
+        'X-OTHER-APP:kept',
+        'END:VTODO'
+      ),
+      token: TOKEN,
+    })
   })
 
   afterAll(async () => {
@@ -164,10 +180,21 @@ live('update_task against live Stalwart', () => {
     const data = await stored(workUrl, dentist)
     const [task] = parseTodos(data)
     expect(task?.due).toBeUndefined()
+    expect(task?.start).toBeUndefined()
     expect(task?.description).toBeUndefined()
     expect(data).not.toContain('VALARM')
     expect(data).toContain('X-APPLE-SORT-ORDER:740000000')
     expect(await list('Work')).toContain(`id: ${dentist}`)
+  })
+
+  test('a repeating task moves as a whole, its rule kept, and the new id is the one list_tasks shows', async () => {
+    const text = await update({ due: '2026-12-12', id: `${plants}#2026-12-10`, title: 'Water the ferns' })
+    expect(text).toContain(`id: ${plants}#2026-12-12`)
+    const data = await stored(calendarUrl, plants)
+    expect(data).toContain('RRULE:FREQ=WEEKLY;COUNT=10')
+    expect(data).toContain('X-OTHER-APP:kept')
+    expect(parseTodos(data)[0]).toMatchObject({ due: '2026-12-12', start: '2026-12-12', title: 'Water the ferns' })
+    expect(await list()).toContain(`id: ${plants}#2026-12-12`)
   })
 
   test('a list that does not exist names the task lists', async () => {

@@ -135,6 +135,23 @@ describe('planUpdate', () => {
     expect(written(ical, { alertAt: null, due: null })).not.toContain('VALARM')
   })
 
+  test('an alarm relative to the due date needs it even when a start date stays', () => {
+    const alarm = (trigger: string) =>
+      todo(
+        'UID:dentist',
+        'SUMMARY:Call',
+        'DTSTART:20261209T080000Z',
+        'DUE:20261210T080000Z',
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        trigger,
+        'END:VALARM'
+      )
+    expect(plan(alarm('TRIGGER;RELATED=END:-PT15M'), { due: null }).outcome.kind).toBe('relative-alarm')
+    // One relative to the start still has it.
+    expect(written(alarm('TRIGGER:-PT15M'), { due: null })).toContain('TRIGGER:-PT15M')
+  })
+
   test('title and notes are escaped', () => {
     const out = written(APPLE, { notes: 'Line one\nwith, comma', title: 'Call; the dentist' })
     expect(out).toContain('SUMMARY:Call\\; the dentist')
@@ -184,6 +201,12 @@ describe('planUpdate', () => {
       expect(plan(byDay, { due: { date: '2026-12-14' } }).outcome).toMatchObject({ reason: 'rule' })
       const excluded = series.replace('X-OTHER-APP:kept', 'EXDATE;VALUE=DATE:20270110')
       expect(plan(excluded, { due: { date: '2026-12-14' } }).outcome).toMatchObject({ reason: 'overrides' })
+      const extra = series.replace('X-OTHER-APP:kept', 'RDATE;VALUE=DATE:20261212')
+      expect(plan(extra, { due: { date: '2026-12-14' } }).outcome).toMatchObject({ reason: 'overrides' })
+      const until = series.replace('COUNT=6', 'UNTIL=20261231')
+      expect(plan(until, { due: { date: '2027-01-14' } }).outcome).toMatchObject({ reason: 'until' })
+      // Everything but the due date still changes on such a series.
+      expect(written(until, { title: 'Call the clinic' })).toContain('SUMMARY:Call the clinic')
     })
 
     test('title, notes and priority reach the overrides that carry their own, and alerts leave them', () => {

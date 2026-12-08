@@ -21,11 +21,11 @@ To tick a task off or reopen it, use [`complete_tasks`](/reference/mcp/complete-
 
 A new due date is written the way [`create_task`](/reference/mcp/create-task) writes one: a date for a day, or a time on the user's wall clock with its time zone. A task's start date (`DTSTART`) moves with the due date when it was the same day or time (the form Apple Reminders writes), when it is a date and the due date becomes a time or the other way round, or when it would otherwise fall after the new due date. A start date of its own otherwise stays. Removing the due date removes a start date that was the same.
 
-The alerts stay where they were when the due date moves. The result then names them, so the agent can move them too with `remindAt`. Removing the due date of a task whose alert is set relative to it (such as "15 minutes before") needs `remindAt` in the same call, since the alert would be left with nothing to go by.
+An alert set at a fixed time stays where it was when the due date moves; the result then names it, so the agent can move it too with `remindAt`. An alert set relative to the due date (such as "15 minutes before") moves with it. Removing the due date of a task with such an alert needs `remindAt` in the same call, since the alert would be left with nothing to go by; so does removing both dates of a task whose alert is relative to its start.
 
 ## Repeating tasks
 
-A change applies to the whole series; an id with a date (`…#2026-12-10`) names its series. A new due date moves the series: its next occurrence falls due then, and the ones after it follow the repeat rule from there. The series' due date cannot be changed here, and the call says so, when its repeat rule fixes the days it falls on (such as "every Thursday"), when some occurrences were changed or skipped on their own, or to remove it, since a repeating task needs a date to repeat from. A title, notes or priority that one occurrence carries on its own changes too, and `remindAt` takes alerts off single occurrences.
+A change applies to the whole series; the id `list_tasks` prints for its open occurrence (`…#2026-12-10`) names the series. A completed occurrence's id (from `list_tasks` with `status: "completed"`) names that completed record alone. A new due date moves the series: its open occurrence falls due then, the ones after it follow the repeat rule from there, and the result prints the occurrence's new id. The series' due date cannot be changed here, and the call says so, when its repeat rule fixes the days it falls on (such as "every Thursday") or ends on a date, when some occurrences were changed, added or skipped on their own, or to remove it, since a repeating task needs a date to repeat from. A title, notes or priority that one occurrence carries on its own changes too, and `remindAt` takes alerts off single occurrences. Moving a repeating task to another list moves the series; the records of occurrences ticked off before stay in the old list.
 
 ## Parameters
 
@@ -61,11 +61,11 @@ At least one of these besides `id` is required.
 
 ## Result
 
-The first line names the task and its list, and whether it moved. Then one line for each thing that changed (`title:`, `due:`, `priority:`, `notes:`, `alert:`), an `alert:` line when the due date moved and the task kept an alert at a fixed time, and the `id:`. An alert time already passed is marked, since it will not alert.
+The first line names the task and its list, and whether it moved. Then one line for each thing that changed (`title:`, `due:`, `priority:`, `notes:`, `alert:`), an `alert:` line when the due date moved and the task kept an alert at a fixed time, and the `id:`, which for a repeating task whose due date moved is its open occurrence's new id. An alert time already passed is marked, since it will not alert.
 
-A move the server refused (the other list holds a task with the same id, or the account may not write there) is named in the first line; the other changes in the call are made. A move that broke off may or may not have happened: check with `list_tasks` before trying again.
+A move the server refused (the other list holds a task with the same id or the same stored name, the account may not write there, or another server error) is named in the first line; the other changes in the call are made, and a call that only moved the task is an error. A move that broke off may or may not have happened: check with `list_tasks` before trying again.
 
-The call is an error, and changes nothing, when no task has the id, a task with that id is in two lists, the task is assigned (it has an organizer or attendees, and changing it could send mail), the `list` names no task list, a repeating task's due date cannot change as asked, or the task changed meanwhile.
+The call is an error, and changes nothing, when it names nothing to change, the account has no task list or none could be read, no task has the id, a task with that id is in two lists, the task is assigned (it has an organizer or attendees, and changing it could send mail), the `list` names no task list, a repeating task's due date cannot change as asked, or the task changed meanwhile.
 
 ## Example
 

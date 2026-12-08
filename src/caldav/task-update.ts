@@ -12,7 +12,9 @@
 //   differ, or when it would fall after the new due date; a separate start
 //   date stays. On a repeating task the series moves: DUE and DTSTART are both
 //   its first open occurrence then (complete_tasks moves them on), so a
-//   separate start moves by as much as the due date.
+//   separate start in the same form moves by as much as the due date, and one
+//   in another form takes the due date. A series whose occurrences cannot all
+//   move with it (overrides, EXDATE, RDATE, BY parts, UNTIL) is refused.
 // - An alert replaces every alarm of the task with one at a fixed time, the
 //   form create_task writes, and overrides lose theirs; "none" removes them all.
 //
@@ -47,7 +49,9 @@ import {
 
 const CRLF = '\r\n'
 const BY_PART_RE = /(?:^|;)BY[A-Z]+=/iu
+const UNTIL_RE = /(?:^|;)UNTIL=/iu
 const RELATIVE_TRIGGER_RE = /^TRIGGER(?![^:]*VALUE=DATE-TIME)[;:]/imu
+const END_TRIGGER_RE = /^TRIGGER[^:]*RELATED=END/imu
 const TZID_RE = /^TZID:(.+)$/imu
 
 export interface TaskChanges {
@@ -67,8 +71,9 @@ export type UpdateOutcome =
   | { kind: 'assigned'; title: string }
   // A due change on a repeating task that cannot be moved as a whole:
   // `overrides` when occurrences were changed or excluded on their own dates,
-  // `rule` when its rule pins days, `remove` for removing a repeating task's due date.
-  | { kind: 'repeating-due'; reason: 'overrides' | 'remove' | 'rule'; title: string }
+  // `rule` when its rule pins days, `until` when it ends on a date (UNTIL), `remove` for
+  // removing a repeating task's due date.
+  | { kind: 'repeating-due'; reason: 'overrides' | 'remove' | 'rule' | 'until'; title: string }
   // Removing the due date would leave an alarm set relative to it.
   | { kind: 'relative-alarm'; title: string }
   // `alerts`: the fixed-time alerts the task has afterwards.
@@ -109,8 +114,8 @@ const sameForm = (a: TaskTime, b: TaskTime): boolean =>
 
 const isAlarm = (e: Entry): boolean => e.key === 'BEGIN:VALARM'
 
-const hasRelativeAlarm = (c: Component): boolean =>
-  c.entries.some((e) => isAlarm(e) && e.lines.some((l) => RELATIVE_TRIGGER_RE.test(l)))
+const hasAlarmLine = (c: Component, re: RegExp): boolean =>
+  c.entries.some((e) => isAlarm(e) && e.lines.some((l) => re.test(l)))
 
 const withAlarm = (c: Component, alarm: string[] | null): Component => {
   const entries = c.entries.filter((e) => !isAlarm(e))
@@ -147,11 +152,16 @@ const repeatingRefusal = (master: Stored, all: Stored[], due: TodoDue | null): U
   if (due === null) {
     return { kind: 'repeating-due', reason: 'remove', title }
   }
-  if (all.length > 1 || (todo.excludedDates?.length ?? 0) > 0) {
+  if (all.length > 1 || (todo.excludedDates?.length ?? 0) > 0 || hasProperty(master.component, 'RDATE')) {
     return { kind: 'repeating-due', reason: 'overrides', title }
   }
   if (BY_PART_RE.test(todo.recurrence)) {
     return { kind: 'repeating-due', reason: 'rule', title }
+  }
+  // Moved past its UNTIL a series would have no occurrence left, and a new
+  // value type would need the UNTIL rewritten in it.
+  if (UNTIL_RE.test(todo.recurrence)) {
+    return { kind: 'repeating-due', reason: 'until', title }
   }
 }
 
@@ -160,7 +170,10 @@ const removedDue = (master: Stored, all: Stored[], p: UpdateParams): DueEdit => 
   const start = startOf(master.todo)
   const startGoes = start !== undefined && oldDue !== undefined && sameMoment(start, oldDue, p.timeZone)
   const anchorLeft = start !== undefined && !startGoes
-  if (!anchorLeft && p.changes.alertAt === undefined && all.some((s) => hasRelativeAlarm(s.component))) {
+  // An alarm relative to the end needs DUE; one relative to the start, DTSTART.
+  const stranded = (s: Stored): boolean =>
+    hasAlarmLine(s.component, END_TRIGGER_RE) || (!anchorLeft && hasAlarmLine(s.component, RELATIVE_TRIGGER_RE))
+  if (p.changes.alertAt === undefined && all.some(stranded)) {
     return { refused: { kind: 'relative-alarm', title: master.todo.title } }
   }
   return { changes: { DUE: null, DURATION: null, ...(startGoes ? { DTSTART: null } : {}) } }

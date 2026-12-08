@@ -147,15 +147,15 @@ const main = async () => {
       ical: vtodo(HOLIDAY, ['SUMMARY:Book the summer holiday', `DUE;VALUE=DATE:${icalDate(now + 30 * DAY_MS)}`]),
       token,
     })
-    const tomorrow = isoDate(now + 3 * DAY_MS).replaceAll('-', '')
+    const inThreeDays = isoDate(now + 3 * DAY_MS).replaceAll('-', '')
     await putEvent(cfg, {
       calendarUrl,
       ical: wrap([
         'BEGIN:VEVENT',
         `UID:${APPOINTMENT}`,
         `DTSTAMP:${icalUtc(now)}`,
-        `DTSTART:${tomorrow}T100000Z`,
-        `DTEND:${tomorrow}T110000Z`,
+        `DTSTART:${inThreeDays}T100000Z`,
+        `DTEND:${inThreeDays}T110000Z`,
         'SUMMARY:Dentist appointment',
         'END:VEVENT',
       ]),
