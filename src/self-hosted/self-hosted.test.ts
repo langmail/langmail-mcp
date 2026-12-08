@@ -191,6 +191,18 @@ describe('self-hosted over http', () => {
     const put = stalwart.calDavPuts.at(-1)
     assert.ok(put?.path.startsWith('/dav/cal/alice/errands/'), put?.path)
     assert.ok(put?.body.includes('DUE;VALUE=DATE:20261211'), put?.body)
+    // Ticking the stored one off rewrites its object in place, its other lines kept.
+    const completed = (await rpc(listenUrl, 'tools/call', {
+      arguments: { ids: ['parcel@example.com'] },
+      name: 'complete_tasks',
+    })) as { content: { text: string }[]; isError?: boolean }
+    const completedText = completed.content[0]?.text ?? ''
+    assert.ok(!completed.isError, completedText)
+    assert.ok(completedText.startsWith('Ticked off 1 of 1 task(s).'), completedText)
+    const rewrite = stalwart.calDavPuts.at(-1)
+    assert.equal(rewrite?.path, '/dav/cal/alice/errands/parcel.ics')
+    assert.ok(rewrite?.body.includes('STATUS:COMPLETED'), rewrite?.body)
+    assert.ok(rewrite?.body.includes('PRIORITY:1'), rewrite?.body)
     const calendars = (await rpc(listenUrl, 'tools/call', { arguments: {}, name: 'list_calendars' })) as {
       content: { text: string }[]
     }

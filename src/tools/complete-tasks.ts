@@ -1,0 +1,315 @@
+// complete_tasks tool — ticks off one or several of the user's tasks (VTODOs),
+// or reopens them, by the ids list_tasks prints. An id is found across every
+// task list. What is written is caldav/task-completion.ts: only the status of
+// the task changes, and an occurrence of a repeating task is completed in a
+// copy while the series moves on to its next occurrence.
+//
+// A task is not the to-do flag on mail: mark_emails clears that. The
+// descriptions keep the two apart.
+//
+// Logic sits behind a `Deps` interface so it unit-tests without live Stalwart;
+// `makeLiveDeps` wires tsdav in.
+
+import { type McpServer } from '@modelcontextprotocol/server'
+import { z } from 'zod'
+
+import { type AccountTimeZoneResolver } from '../caldav/account-settings.ts'
+import {
+  type CalDavConfig,
+  type FetchTasksParams,
+  fetchTaskLists,
+  fetchTasks,
+  type PutEventParams,
+  putEvent,
+  type UpdateEventParams,
+  updateEvent,
+} from '../caldav/client.ts'
+import { type CompletionOutcome, planCompletion, type TaskState } from '../caldav/task-completion.ts'
+import { UTC_TIME_ZONE } from '../caldav/timezone.ts'
+import { type CalendarObject, type CalendarSummary } from '../caldav/types.ts'
+import { parseTodos } from '../ical/index.ts'
+import { ACCOUNT_WRITE } from './annotations.ts'
+import { calendarLabel } from './calendar-lookup.ts'
+import { errorResult, type ToolResult, textResult } from './result.ts'
+
+const MAX_IDS = 50
+
+export const completeTasksInput = z.object({
+  ids: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .max(MAX_IDS)
+    .transform((ids) => [...new Set(ids)])
+    .describe(
+      `The ids of the tasks (1–${MAX_IDS}), as list_tasks prints them. A repeating task's id names one ` +
+        'occurrence (<id>#2026-12-10); completing it completes that occurrence only.'
+    ),
+  state: z
+    .enum(['done', 'open'])
+    .default('done')
+    .describe('done (the default) ticks the tasks off; open reopens tasks ticked off by mistake.'),
+})
+
+export type CompleteTasksArgs = z.infer<typeof completeTasksInput>
+
+export interface CompleteTasksDeps {
+  fetchTasks: (params: FetchTasksParams) => Promise<CalendarObject[]>
+  listTaskLists: (token: string) => Promise<CalendarSummary[]>
+  // Creates a new object in a list (the completed copy of an occurrence).
+  putTask: (params: PutEventParams) => Promise<void>
+  // The account's preferred zone, or null when none is set (then UTC).
+  resolveTimeZone: AccountTimeZoneResolver
+  // Rewrites a stored object under its ETag.
+  updateTask: (params: UpdateEventParams) => Promise<void>
+}
+
+export interface CompleteTasksContext {
+  args: CompleteTasksArgs
+  // Injectable for tests; the registration passes the wall clock.
+  now?: Date
+  token: string
+}
+
+// An occurrence of a repeating task, as list_tasks prints its id.
+const OCCURRENCE_ID_RE = /^(.+)#(\d{4}-\d{2}-\d{2})$/u
+
+interface Located {
+  list: CalendarSummary
+  object: CalendarObject
+}
+
+type Outcome = CompletionOutcome | { kind: 'two-lists'; lists: CalendarSummary[] } | { kind: 'failed'; title: string }
+
+interface Reported {
+  id: string
+  outcome: Outcome
+}
+
+// Every task object of every list, by the UIDs it holds. A list that cannot be
+// read is left out and named in the result.
+interface TaskIndex {
+  failed: CalendarSummary[]
+  find: (uid: string) => Promise<Located[]>
+  // A list written to is read again before the next id is looked up.
+  markStale: (list: CalendarSummary) => void
+}
+
+const loadTaskIndex = async (deps: CompleteTasksDeps, token: string, lists: CalendarSummary[]): Promise<TaskIndex> => {
+  const byList = new Map<string, Located[]>()
+  const stale = new Set<CalendarSummary>()
+  const failed: CalendarSummary[] = []
+  const read = async (list: CalendarSummary): Promise<boolean> => {
+    try {
+      const objects = await deps.fetchTasks({ calendarUrl: list.url, token })
+      byList.set(
+        list.url,
+        objects.map((object) => ({ list, object }))
+      )
+      return true
+    } catch {
+      return false
+    }
+  }
+  await Promise.all(
+    lists.map(async (list) => {
+      if (!(await read(list))) {
+        failed.push(list)
+      }
+    })
+  )
+  return {
+    failed,
+    find: async (uid) => {
+      // A list that cannot be read again keeps what was read before: a write
+      // to an object changed since fails on its ETag rather than going astray.
+      await Promise.all(
+        [...stale].map(async (list) => {
+          if (await read(list)) {
+            stale.delete(list)
+          }
+        })
+      )
+      return [...byList.values()].flatMap((located) =>
+        located.filter(({ object }) => parseTodos(object.data).some((t) => t.uid === uid)).slice(0, 1)
+      )
+    },
+    markStale: (list) => {
+      stale.add(list)
+    },
+  }
+}
+
+interface Target {
+  date?: string
+  located: Located[]
+  uid: string
+}
+
+// The task an id names: a task with that UID (a one-off task, a repeating
+// one, or the completed copy of an occurrence), else the occurrence of a
+// repeating task.
+const resolve = async (index: TaskIndex, id: string): Promise<Target> => {
+  const exact = await index.find(id)
+  const occurrence = OCCURRENCE_ID_RE.exec(id)
+  if (exact.length > 0 || !occurrence) {
+    return { located: exact, uid: id }
+  }
+  const [, uid = '', date = ''] = occurrence
+  return { date, located: await index.find(uid), uid }
+}
+
+const apply = async (
+  deps: CompleteTasksDeps,
+  index: TaskIndex,
+  id: string,
+  ctx: { now: Date; state: TaskState; timeZone: string; token: string }
+): Promise<Outcome> => {
+  const target = await resolve(index, id)
+  const [located, ...more] = target.located
+  if (!located) {
+    return { kind: 'not-found' }
+  }
+  if (more.length > 0) {
+    return { kind: 'two-lists', lists: target.located.map((l) => l.list) }
+  }
+  const plan = planCompletion({
+    ical: located.object.data,
+    now: ctx.now,
+    state: ctx.state,
+    timeZone: ctx.timeZone,
+    uid: target.uid,
+    ...(target.date ? { date: target.date } : {}),
+  })
+  if (!plan.update) {
+    return plan.outcome
+  }
+  const title = 'title' in plan.outcome ? plan.outcome.title : ''
+  try {
+    // The series moves on first: should the copy then fail, the task is
+    // still right in the task app, and a re-run reports it done.
+    await deps.updateTask({
+      ical: plan.update,
+      token: ctx.token,
+      url: located.object.url,
+      ...(located.object.etag ? { etag: located.object.etag } : {}),
+    })
+    index.markStale(located.list)
+    if (plan.create) {
+      await deps.putTask({ calendarUrl: located.list.url, ical: plan.create, token: ctx.token })
+    }
+  } catch {
+    return { kind: 'failed', title }
+  }
+  return plan.outcome
+}
+
+const named = (id: string, title?: string): string => (title ? `${id} "${title}"` : id)
+
+const outcomeLine = ({ id, outcome }: Reported, state: TaskState): string => {
+  switch (outcome.kind) {
+    case 'changed': {
+      const verb = state === 'done' ? 'done' : 'reopened'
+      const next = outcome.next
+        ? ` The next occurrence is open: ${outcome.next.id}${outcome.next.due ? `, due ${outcome.next.due}` : ''}.`
+        : ''
+      return `- ${named(id, outcome.title)}: ${verb}.${next}`
+    }
+    case 'unchanged':
+      return `- ${named(id, outcome.title)}: already ${state === 'done' ? 'done' : 'open'}, unchanged.`
+    case 'not-found':
+      return `- ${id}: not found. Use list_tasks to find the task's id (status: completed for tasks ticked off).`
+    case 'assigned':
+      return (
+        `- ${named(id, outcome.title)}: refused, it is assigned (it has an organizer or attendees), and ` +
+        'changing it could send mail. The user can tick it off in their task app.'
+      )
+    case 'not-next':
+      return (
+        `- ${named(id, outcome.title)}: not changed, an earlier occurrence is still open: ${outcome.next}. ` +
+        'Only the open occurrence can be ticked off.'
+      )
+    case 'unreadable':
+      return (
+        `- ${named(id, outcome.title)}: not changed, its repeat rule could not be read, so its next occurrence ` +
+        'is unknown. The user can tick it off in their task app.'
+      )
+    case 'two-lists':
+      return (
+        `- ${id}: not changed, a task with this id is in more than one list ` +
+        `(${outcome.lists.map(calendarLabel).join(', ')}). The user can tick it off in their task app.`
+      )
+    case 'failed':
+      return `- ${named(id, outcome.title)}: not changed, the server refused the write or it changed meanwhile; try again.`
+    default:
+      return `- ${id}: not changed.`
+  }
+}
+
+const succeeded = (o: Outcome): boolean => o.kind === 'changed' || o.kind === 'unchanged'
+
+export const completeTasks = async (deps: CompleteTasksDeps, ctx: CompleteTasksContext): Promise<ToolResult> => {
+  const { args, token } = ctx
+  const [lists, zone] = await Promise.all([deps.listTaskLists(token), deps.resolveTimeZone(token)])
+  if (lists.length === 0) {
+    return errorResult('This account has no task lists, so there are no tasks to change. Nothing was changed.')
+  }
+  const index = await loadTaskIndex(deps, token, lists)
+  if (index.failed.length === lists.length) {
+    return errorResult('None of the task lists could be read. Nothing was changed; try again.')
+  }
+  const run = { now: ctx.now ?? new Date(), state: args.state, timeZone: zone ?? UTC_TIME_ZONE, token }
+  const reported: Reported[] = []
+  // One at a time: two ids can name occurrences of the same task.
+  for (const id of args.ids) {
+    reported.push({ id, outcome: await apply(deps, index, id, run) })
+  }
+  const ok = reported.filter((r) => succeeded(r.outcome)).length
+  const changed = reported.filter((r) => r.outcome.kind === 'changed').length
+  const verb = args.state === 'done' ? 'Ticked off' : 'Reopened'
+  const summary = `${verb} ${changed} of ${reported.length} task(s).`
+  const unread =
+    index.failed.length > 0
+      ? `\n\nThe task list(s) ${index.failed.map(calendarLabel).join(', ')} could not be read; a task there was not found.`
+      : ''
+  const text = `${summary}\n${reported.map((r) => outcomeLine(r, args.state)).join('\n')}${unread}`
+  return ok === 0 ? errorResult(text) : textResult(text)
+}
+
+// --- live-deps wiring ----------------------------------------------------
+
+export const makeLiveDeps = (cfg: CalDavConfig, resolveTimeZone: AccountTimeZoneResolver): CompleteTasksDeps => ({
+  fetchTasks: (params) => fetchTasks(cfg, params),
+  listTaskLists: (token) => fetchTaskLists(cfg, token),
+  putTask: (params) => putEvent(cfg, params),
+  resolveTimeZone,
+  updateTask: (params) => updateEvent(cfg, params),
+})
+
+// --- MCP registration ----------------------------------------------------
+
+export const registerCompleteTasks = (
+  server: McpServer,
+  deps: CompleteTasksDeps,
+  // Bearer threaded per request — see mcp/handler.ts.
+  getToken: () => string
+): void => {
+  server.registerTool(
+    'complete_tasks',
+    {
+      annotations: ACCOUNT_WRITE,
+      description:
+        'Tick off one or several of the user’s tasks, the items in their task or reminders app (Apple ' +
+        'Reminders, Tasks.org, Thunderbird and other CalDAV task apps), or reopen them with state: open. Use it ' +
+        'when the user has done a task: "I paid the electricity bill, tick it off", "mark these three as ' +
+        'done". Takes the ids list_tasks prints, so call list_tasks first to find them. For a repeating task ' +
+        'it completes that one occurrence, and the next one stays open with its due date. Only the task’s ' +
+        'status changes; its notes, alerts and list stay as they are. The result reports each id: done, ' +
+        'already done, not found, or refused (a task assigned to the user by someone else); re-running it is ' +
+        'harmless. Mail flagged as a to-do is not a task: to take a message off the to-do list, use ' +
+        'mark_emails with todo: false. Nobody is notified.',
+      inputSchema: completeTasksInput,
+      title: 'Complete tasks',
+    },
+    (args) => completeTasks(deps, { args: completeTasksInput.parse(args), token: getToken() })
+  )
+}

@@ -6,7 +6,7 @@ keywords: ["mark_emails", "mark as read", "mark as unread", "to-do", "todo", "st
 
 Sets or clears the user-facing flags on up to 50 messages in one call: read / unread, to-do, and starred. Several flags go in one call, and a flag left out is untouched. Nothing else about a message changes: it stays in the folders it was in and keeps its classified type. Re-running it on the same ids is harmless.
 
-Reading a message never changes its read state on its own — [`get_email`](/reference/mcp/get-email), [`get_thread`](/reference/mcp/get-thread) and [`search_emails`](/reference/mcp/search-emails) leave it as it was. The agent decides, with this tool: mark what it handled as read, mark a message unread to keep it for the user, flag a message that needs the user's action as a to-do, and clear the to-do once it is done. To get a message out of the inbox use [`archive_emails`](/reference/mcp/archive-emails) or [`move_emails`](/reference/mcp/move-emails); finishing a to-do is usually `todo: false` here, then `archive_emails`.
+Reading a message never changes its read state on its own — [`get_email`](/reference/mcp/get-email), [`get_thread`](/reference/mcp/get-thread) and [`search_emails`](/reference/mcp/search-emails) leave it as it was. The agent decides, with this tool: mark what it handled as read, mark a message unread to keep it for the user, flag a message that needs the user's action as a to-do, and clear the to-do once the user has dealt with it. To get a message out of the inbox use [`archive_emails`](/reference/mcp/archive-emails) or [`move_emails`](/reference/mcp/move-emails); taking a message off the to-do list is usually `todo: false` here, then `archive_emails`. The to-do flag is on mail only: [`list_tasks`](/reference/mcp/list-tasks) reads the tasks in the user's task app, and [`complete_tasks`](/reference/mcp/complete-tasks) ticks one off.
 
 Only these three flags can be set. System flags that record what happened to a message (answered, draft) and classified types are not settable.
 
@@ -23,7 +23,7 @@ For an account connected to Gmail, the to-do flag is written back to Gmail as th
 </ParamField>
 
 <ParamField body="todo" type="boolean">
-  `true` flags the messages as a to-do for the user, `false` clears the to-do. This is the flag [`search_emails`](/reference/mcp/search-emails) filters on with `keywords: ["todo"]`. Leave out to keep it.
+  `true` flags the messages as a to-do for the user, `false` takes them off the to-do list. This is the flag [`search_emails`](/reference/mcp/search-emails) filters on with `keywords: ["todo"]`. Leave out to keep it.
 </ParamField>
 
 <ParamField body="starred" type="boolean">

@@ -57,6 +57,7 @@ export const TOOL_ACCESS = {
 
   // no-send
   archive_emails: 'no-send',
+  complete_tasks: 'no-send',
   create_calendar: 'no-send',
   create_calendar_event: 'no-send',
   create_contact: 'no-send',

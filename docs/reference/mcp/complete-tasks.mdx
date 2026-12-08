@@ -1,0 +1,49 @@
+---
+title: "complete_tasks"
+description: "Tick off one or several of the user's tasks, or reopen them. A repeating task completes one occurrence and moves on to the next."
+keywords: ["complete_tasks", "task", "reminder", "done", "tick off", "complete", "reopen", "recurring", "VTODO", "mcp tool"]
+---
+
+Marks up to 50 of the user's tasks as done, or reopens them with `state: "open"`, in their task or reminders app (Apple Reminders, Tasks.org, Thunderbird and other CalDAV task apps): "I paid the electricity bill, tick it off", "mark these three as done", "actually that's not done yet". It takes the ids [`list_tasks`](/reference/mcp/list-tasks) prints. Nobody is notified.
+
+Only the task's status changes. A completed task gets `STATUS:COMPLETED`, the time it was completed and `PERCENT-COMPLETE:100`; a reopened one goes back to `NEEDS-ACTION` without the other two. Its title, notes, alerts, categories, list and every property another app wrote stay as stored.
+
+A repeating task is listed by `list_tasks` at its next open occurrence, with an id that ends in that occurrence's date (`…#2026-12-10`). Completing it completes that occurrence only, the way Apple Reminders does: a completed copy of the occurrence, without the repeat rule or alerts, goes into the same list, and the task moves its start and due date on to the next occurrence, which stays open. The result names that occurrence's id and due date. On the last occurrence the task itself is completed. Only the open occurrence can be ticked off; a later one is refused with the open one's id.
+
+Mail flagged as a to-do is not a task: to take a message off the user's to-do list, use [`mark_emails`](/reference/mcp/mark-emails) with `todo: false`.
+
+## Parameters
+
+<ParamField body="ids" type="string[]" required>
+  The tasks' ids, 1–50, as `list_tasks` prints them; duplicates are collapsed. An id is looked up in every task list. A task ticked off before is found too: `list_tasks` with `status: "completed"` prints its id, and for a completed occurrence that is the same id it had while it was open.
+</ParamField>
+
+<ParamField body="state" type="string" default="done">
+  `done` ticks the tasks off; `open` reopens them. Reopening a completed occurrence of a repeating task reopens its copy; the task itself stays at its next occurrence.
+</ParamField>
+
+## Result
+
+One line with how many tasks changed, then one line per id:
+
+- **done** (or **reopened**), with the next open occurrence of a repeating task;
+- **already done** (or **already open**): nothing changed, so re-running a call is harmless;
+- **not found**: no task has that id;
+- **refused**: the task is assigned (it has an organizer or attendees, such as a task shared through a group), and writing it could send mail; an earlier occurrence of a repeating task is still open; its repeat rule could not be read; or a task with that id is in two lists.
+
+The call is an error only when no id succeeded.
+
+## Example
+
+```json Call
+{
+  "ids": ["5b7e2c1a-9d4f-4e8b-a6c3-1f2e3d4c5b6a", "rent-2b1f#2026-12-01", "c0ffee12-unknown"]
+}
+```
+
+```text Result
+Ticked off 2 of 3 task(s).
+- 5b7e2c1a-9d4f-4e8b-a6c3-1f2e3d4c5b6a "Pay the electricity bill": done.
+- rent-2b1f#2026-12-01 "Pay rent": done. The next occurrence is open: rent-2b1f#2027-01-01, due 2027-01-01.
+- c0ffee12-unknown: not found. Use list_tasks to find the task's id (status: completed for tasks ticked off).
+```

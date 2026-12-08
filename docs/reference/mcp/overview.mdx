@@ -1,7 +1,7 @@
 ---
 title: "MCP server overview"
 sidebarTitle: "Overview"
-description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 45 tools."
+description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 46 tools."
 keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 ---
 
@@ -11,7 +11,7 @@ keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 | Transport | Streamable HTTP |
 | Authorization | OAuth 2.1 bearer token — see [How authorization works](/connect/authorization) |
 | Server name | `langmail-mcp` |
-| Surface | 45 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
+| Surface | 46 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
 
 The server is stateless: every request is authenticated independently, and all tools operate on the mailbox of the user who granted the token.
 
@@ -124,6 +124,7 @@ Writes to contacts are durable: the address book syncs to every device connected
 |---|---|
 | [`list_tasks`](/reference/mcp/list-tasks) | List open tasks from every task list, by when they fall due with overdue ones marked, or the completed ones |
 | [`create_task`](/reference/mcp/create-task) | Add a task with a due date, notes, priority and alert, also from an email it links back to |
+| [`complete_tasks`](/reference/mcp/complete-tasks) | Tick off one or several tasks, or reopen them; a repeating task moves on to its next occurrence |
 | [`update_task_list`](/reference/mcp/update-task-list) | Rename or recolor a task list |
 
 ## Risk annotations
@@ -136,7 +137,7 @@ Every tool carries MCP [tool annotations](https://modelcontextprotocol.io/), so 
 | Class | Hints | Tools |
 |---|---|---|
 | Read-only | `readOnlyHint: true` | every `search_*`, `get_*`, `list_*`, plus `preview_email`, `download_attachment`, `download_email` and `preview_mail_rule` |
-| Account write | both hints `false` | `create_draft`, `upload_attachments`, `archive_emails`, `move_emails`, `mark_emails`, `create_contact`, `update_contact`, `create_calendar`, `update_calendar`, `move_calendar_events`, `create_task` |
+| Account write | both hints `false` | `create_draft`, `upload_attachments`, `archive_emails`, `move_emails`, `mark_emails`, `create_contact`, `update_contact`, `create_calendar`, `update_calendar`, `move_calendar_events`, `create_task`, `complete_tasks` |
 | Account destructive | `destructiveHint: true` | `update_draft`, `delete_draft`, `trash_emails`, `delete_mail_rule`, `merge_contacts`, `delete_contact`, `stop_sharing_calendar` |
 | Outward write | `openWorldHint: true` | `create_calendar_event`, `respond_to_event` |
 | Outward destructive | both hints `true` | `send_draft`, `reply_to_message`, `forward_message`, `create_mail_rule`, `update_mail_rule`, `update_calendar_event`, `delete_calendar_event`, `unsubscribe_from_list`, `share_calendar` |
@@ -156,7 +157,7 @@ The server offers an agent the tools of one access level. Each level adds tools 
 | Level | `--access` | What the agent can do | Tools added |
 |---|---|---|---|
 | Read only | `read-only` | Read the account: search, read, preview, download, list | `search_emails`, `get_email`, `get_thread`, `preview_email`, `download_attachment`, `download_email`, `list_drafts`, `get_draft`, `list_mail_rules`, `preview_mail_rule`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events`, `list_tasks` |
-| Change, never send | `no-send` | Also change the account itself, without reaching anyone else: file and flag mail, stage drafts, upload attachments, manage calendars and task lists, personal events, tasks, contacts and mail rules, end a calendar share | `archive_emails`, `move_emails`, `trash_emails`, `mark_emails`, `upload_attachments`, `create_draft`, `update_draft`, `delete_draft`, `create_mail_rule`, `update_mail_rule`, `delete_mail_rule`, `create_calendar`, `update_calendar`, `stop_sharing_calendar`, `create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, `move_calendar_events`, `create_task`, `update_task_list`, `create_contact`, `update_contact`, `merge_contacts`, `delete_contact` |
+| Change, never send | `no-send` | Also change the account itself, without reaching anyone else: file and flag mail, stage drafts, upload attachments, manage calendars and task lists, personal events, tasks, contacts and mail rules, end a calendar share | `archive_emails`, `move_emails`, `trash_emails`, `mark_emails`, `upload_attachments`, `create_draft`, `update_draft`, `delete_draft`, `create_mail_rule`, `update_mail_rule`, `delete_mail_rule`, `create_calendar`, `update_calendar`, `stop_sharing_calendar`, `create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task_list`, `create_contact`, `update_contact`, `merge_contacts`, `delete_contact` |
 | Everything | `everything` | Also reach other people: send mail, unsubscribe, share a calendar, invite and answer invitations, forward mail by rule | `send_draft`, `reply_to_message`, `forward_message`, `unsubscribe_from_list`, `share_calendar`, `respond_to_event` |
 
 At Change, never send, five tools have a narrowed form that handles only what stays in the account. The update and delete tools refuse a stored event or rule that already reaches other people:

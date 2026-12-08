@@ -3,8 +3,9 @@
 // and a JMAP API where every method answers "nothing here", which is enough
 // for a search to run. Every method call is recorded. A minimal CalDAV side
 // answers discovery with two collections, the default calendar (events and
-// tasks) and a task-only list holding one task, and takes a PUT of a new object
-// into either, recording it, so the task tools run end to end. Built on the self-hosted listener, so it runs under Node and Bun.
+// tasks) and a task-only list holding one task, and takes a PUT of an object
+// into either, new or the stored one, recording it, so the task tools run end
+// to end. Built on the self-hosted listener, so it runs under Node and Bun.
 
 import { listen } from '../self-hosted/listen.ts'
 
