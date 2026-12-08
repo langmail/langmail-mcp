@@ -1,3 +1,10 @@
+# [0.14.0](https://github.com/langmail/langmail-mcp/compare/v0.13.0...v0.14.0) (2026-12-08)
+
+
+### Features
+
+* **tasks:** tick off tasks or reopen them with complete_tasks ([#120](https://github.com/langmail/langmail-mcp/issues/120)) ([e4eda4a](https://github.com/langmail/langmail-mcp/commit/e4eda4a36ace6917d41cdbdcee3a192820aa5448)), closes [#90](https://github.com/langmail/langmail-mcp/issues/90)
+
 # [0.13.0](https://github.com/langmail/langmail-mcp/compare/v0.12.0...v0.13.0) (2026-12-08)
 
 
