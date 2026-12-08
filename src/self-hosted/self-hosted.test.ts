@@ -203,6 +203,18 @@ describe('self-hosted over http', () => {
     assert.equal(rewrite?.path, '/dav/cal/alice/errands/parcel.ics')
     assert.ok(rewrite?.body.includes('STATUS:COMPLETED'), rewrite?.body)
     assert.ok(rewrite?.body.includes('PRIORITY:1'), rewrite?.body)
+    // Changing it patches the same object: the new due date in, the status kept.
+    const updated = (await rpc(listenUrl, 'tools/call', {
+      arguments: { due: '2026-12-14', id: 'parcel@example.com', priority: 'low' },
+      name: 'update_task',
+    })) as { content: { text: string }[]; isError?: boolean }
+    const updatedText = updated.content[0]?.text ?? ''
+    assert.ok(!updated.isError, updatedText)
+    assert.ok(updatedText.startsWith(`Task "${FAKE_TASK_TITLE}" updated in the list Errands.`), updatedText)
+    const patched = stalwart.calDavPuts.at(-1)
+    assert.equal(patched?.path, '/dav/cal/alice/errands/parcel.ics')
+    assert.ok(patched?.body.includes('DUE;VALUE=DATE:20261214'), patched?.body)
+    assert.ok(patched?.body.includes('PRIORITY:9'), patched?.body)
     const calendars = (await rpc(listenUrl, 'tools/call', { arguments: {}, name: 'list_calendars' })) as {
       content: { text: string }[]
     }

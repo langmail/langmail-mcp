@@ -1,0 +1,86 @@
+---
+title: "update_task"
+description: "Change a task's title, due date, notes, priority or alert, or move it to another task list. Only what the call names changes."
+keywords: ["update_task", "task", "reminder", "due date", "reschedule", "priority", "move task", "task list", "VTODO", "mcp tool"]
+---
+
+Changes one of the user's tasks in their task or reminders app (Apple Reminders, Tasks.org, Thunderbird and other CalDAV task apps): "push the dentist call to next Monday", "make that high priority", "move it to my Work list", "drop the due date". It takes the id [`list_tasks`](/reference/mcp/list-tasks) prints. Nobody is notified.
+
+Updates are **partial**: pass the id and only what changes. Everything else on the task stays as stored: its alerts (unless `remindAt` is given), categories, repeat rule, status and every property another app wrote. To remove something, pass an explicit value:
+
+| To do this | Pass |
+|---|---|
+| Remove the due date | `due: "none"` |
+| Remove the alerts | `remindAt: "none"` |
+| Remove the priority | `priority: "none"` |
+| Clear the notes | `notes: ""` |
+
+To tick a task off or reopen it, use [`complete_tasks`](/reference/mcp/complete-tasks). Something on the calendar, such as an appointment, is a calendar event: change it with [`update_calendar_event`](/reference/mcp/update-calendar-event).
+
+## Due dates and start dates
+
+A new due date is written the way [`create_task`](/reference/mcp/create-task) writes one: a date for a day, or a time on the user's wall clock with its time zone. A task's start date (`DTSTART`) moves with the due date when it was the same day or time (the form Apple Reminders writes), when it is a date and the due date becomes a time or the other way round, or when it would otherwise fall after the new due date. A start date of its own otherwise stays. Removing the due date removes a start date that was the same.
+
+The alerts stay where they were when the due date moves. The result then names them, so the agent can move them too with `remindAt`. Removing the due date of a task whose alert is set relative to it (such as "15 minutes before") needs `remindAt` in the same call, since the alert would be left with nothing to go by.
+
+## Repeating tasks
+
+A change applies to the whole series; an id with a date (`…#2026-12-10`) names its series. A new due date moves the series: its next occurrence falls due then, and the ones after it follow the repeat rule from there. The series' due date cannot be changed here, and the call says so, when its repeat rule fixes the days it falls on (such as "every Thursday"), when some occurrences were changed or skipped on their own, or to remove it, since a repeating task needs a date to repeat from. A title, notes or priority that one occurrence carries on its own changes too, and `remindAt` takes alerts off single occurrences.
+
+## Parameters
+
+<ParamField body="id" type="string" required>
+  The task's id, as `list_tasks` prints it. It is looked up in every task list.
+</ParamField>
+
+<ParamField body="title" type="string">
+  The new title, up to 200 characters.
+</ParamField>
+
+<ParamField body="due" type="string">
+  The new due date: a date (`2026-12-14`) for a day, or a date-time with seconds (`2026-12-14T09:00:00`) for a time, read in the user's time zone unless it carries `Z` or an offset. `"none"` removes it.
+</ParamField>
+
+<ParamField body="notes" type="string">
+  The new notes, up to 5,000 characters, replacing the old ones. `""` clears them.
+</ParamField>
+
+<ParamField body="priority" type="string">
+  `high`, `medium` or `low`; `"none"` removes it.
+</ParamField>
+
+<ParamField body="remindAt" type="string">
+  When the task app should alert the user, as a date-time read in the user's time zone unless it carries an offset. It replaces every alert the task had with this one. `"none"` removes them all.
+</ParamField>
+
+<ParamField body="list" type="string">
+  Move the task to this task list, by its name (any case) or URL. A name no list has fails, changes nothing and names every task list. A list is never created. The task is moved as stored, after any other change in the call.
+</ParamField>
+
+At least one of these besides `id` is required.
+
+## Result
+
+The first line names the task and its list, and whether it moved. Then one line for each thing that changed (`title:`, `due:`, `priority:`, `notes:`, `alert:`), an `alert:` line when the due date moved and the task kept an alert at a fixed time, and the `id:`. An alert time already passed is marked, since it will not alert.
+
+A move the server refused (the other list holds a task with the same id, or the account may not write there) is named in the first line; the other changes in the call are made. A move that broke off may or may not have happened: check with `list_tasks` before trying again.
+
+The call is an error, and changes nothing, when no task has the id, a task with that id is in two lists, the task is assigned (it has an organizer or attendees, and changing it could send mail), the `list` names no task list, a repeating task's due date cannot change as asked, or the task changed meanwhile.
+
+## Example
+
+```json Call
+{
+  "id": "5b7e2c1a-9d4f-4e8b-a6c3-1f2e3d4c5b6a",
+  "due": "2026-12-14",
+  "priority": "high"
+}
+```
+
+```text Result
+Task "Call the dentist" updated in the list Reminders.
+due: 2026-12-14
+priority: high
+alert: 2026-12-10T09:00:00 (Europe/Berlin) (unchanged; pass remindAt to move it)
+id: 5b7e2c1a-9d4f-4e8b-a6c3-1f2e3d4c5b6a
+```

@@ -1318,7 +1318,8 @@ export const registerUpdateCalendarEvent = (
         'of a repeating series instead of the whole series, pass `recurrenceId`. To rename or recolor ' +
         'a calendar itself, use update_calendar. To put an event on a different calendar, use ' +
         'move_calendar_events. Returns a confirmation and who was notified. To answer an invitation someone ' +
-        'else sent, use respond_to_event.',
+        'else sent, use respond_to_event. A task in the user’s task or reminders app is not an event: ' +
+        'change it with update_task.',
       inputSchema: updateCalendarEventInput,
       title: 'Update calendar event',
     },
