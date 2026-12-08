@@ -198,10 +198,14 @@ Then:
 
 - `initialize` and `tools/list` answer as a configured server at the same
   `--access` level does: the same instructions and tools.
-- Every tool call returns an error result naming the three settings and what
-  each is, and saying nothing was read, changed or sent. No tool runs, and
-  the process makes no request: there is no credential check and no ticket
-  listener.
+- Every tool call returns an error result saying nothing was read, changed
+  or sent, and what to fix: with nothing set, the three settings and what
+  each is; with an example URL, that `STALWART_URL` names that reserved
+  host and is to be replaced with the user's own Stalwart server's base URL
+  before a restart, plus `STALWART_USERNAME` or `STALWART_PASSWORD` if
+  unset. It never says a set username or password is right, since nothing
+  checked them. No tool runs, and the process makes no request: there is
+  no credential check and no ticket listener.
 - stderr gets a two-line notice, besides the logs: no account is configured
   and which settings to set, or, for an example URL, that `STALWART_URL`
   names a reserved example domain and that a real server's URL starts the
@@ -213,7 +217,8 @@ With a real URL, one or two of the three set, or any invalid setting, still stop
 ([Startup checks](#startup-checks)): someone setting some of them is
 configuring an account, and a typo should not hide behind a server that
 looks healthy. `smoke-agent-unconfigured` ([Agent evals](#agent-evals))
-checks that an agent asked about the inbox tells the user what to set.
+checks that an agent asked about the inbox tells the user what to set, and,
+in its `example-url` case, that it tells them to replace the example URL.
 
 ## How it reaches Stalwart
 

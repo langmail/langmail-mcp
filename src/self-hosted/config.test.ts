@@ -230,9 +230,21 @@ describe('STALWART_URL on a reserved example domain', () => {
         exampleHost: 'mail.example.com',
         host: '127.0.0.1',
         transport: 'stdio',
+        unset: [],
         why: 'example-url',
       },
     })
+  })
+
+  test('with an example URL, it names the account credentials left unset', () => {
+    const unset = (env: Record<string, string>): unknown => {
+      const r = parseSelfHostedConfig([], { STALWART_URL: 'https://mail.example.com', ...env })
+      return r.ok && 'unconfigured' in r && r.unconfigured.why === 'example-url' ? r.unconfigured.unset : r
+    }
+    assert.deepEqual(unset({ STALWART_PASSWORD: 'app-pass', STALWART_USERNAME: 'alice' }), [])
+    assert.deepEqual(unset({ STALWART_PASSWORD: 'app-pass' }), ['STALWART_USERNAME'])
+    assert.deepEqual(unset({ STALWART_USERNAME: ' alice ', STALWART_PASSWORD: '' }), ['STALWART_PASSWORD'])
+    assert.deepEqual(unset({}), ['STALWART_USERNAME', 'STALWART_PASSWORD'])
   })
 
   test('over http it still needs MCP_AUTH_TOKEN', () => {
