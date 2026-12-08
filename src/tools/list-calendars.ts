@@ -67,7 +67,7 @@ export const registerListCalendars = (
         'For the events on a calendar use list_calendar_events; to rename or recolor one use ' +
         'update_calendar; to move events onto one use move_calendar_events; to share one or stop a share ' +
         'use share_calendar or stop_sharing_calendar. Task lists that hold only tasks (a task or reminders app’s ' +
-        'lists) are not calendars and are left out; list_tasks reads them.',
+        'lists) are not calendars and are left out; list_tasks reads them, and update_task_list renames or recolors them.',
       inputSchema: listCalendarsInput,
       title: 'List calendars',
     },

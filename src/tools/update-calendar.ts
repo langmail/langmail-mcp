@@ -131,7 +131,8 @@ export const registerUpdateCalendar = (
         'its current name or its URL from list_calendars. Returns the changes made and the calendar’s ' +
         'URL; when no calendar matches, the error lists every calendar with its URL, and nothing is ' +
         'changed. To change an event, use update_calendar_event; to add a new calendar, use ' +
-        'create_calendar. Safe to re-run.',
+        'create_calendar; to rename or recolor a task list from a task or reminders app, use update_task_list. ' +
+        'Safe to re-run.',
       inputSchema: z.object(updateCalendarShape),
       title: 'Update calendar',
     },

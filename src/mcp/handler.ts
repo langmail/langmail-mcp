@@ -91,6 +91,7 @@ import {
 import { registerUpdateContact } from '../tools/update-contact.ts'
 import { registerUpdateDraft } from '../tools/update-draft.ts'
 import { registerUpdateMailRule } from '../tools/update-mail-rule.ts'
+import { makeLiveDeps as makeUpdateTaskListDeps, registerUpdateTaskList } from '../tools/update-task-list.ts'
 import { makeLiveDeps as makeUploadAttachmentsDeps, registerUploadAttachments } from '../tools/upload-attachments.ts'
 import { buildInstructions } from './instructions.ts'
 import { instrumentToolLogging } from './tool-logging.ts'
@@ -171,6 +172,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const updateCalendarDeps = makeUpdateCalendarDeps(caldavCfg)
   const listCalendarEventsDeps = makeListCalendarEventsDeps(caldavCfg)
   const listTasksDeps = makeListTasksDeps(caldavCfg, resolveTimeZone)
+  const updateTaskListDeps = makeUpdateTaskListDeps(caldavCfg)
   // Contact write-through: scheduling actions upsert their attendees into
   // the collected address book (the Robin case) — shared across the three
   // event tools so they fold through one code path. Off self-hosted: it would
@@ -271,6 +273,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     registerMoveCalendarEvents(server, moveCalendarEventsDeps, () => ctx.token)
     registerRespondToEvent(server, respondToEventDeps, () => ctx.token)
     registerListTasks(server, listTasksDeps, () => ctx.token)
+    registerUpdateTaskList(server, updateTaskListDeps, () => ctx.token)
     registerSearchContacts(server, searchContactsDeps, () => ctx.token, mode)
     // Reads through the write bundle (query + get) plus the account zone the
     // calendar tools share, so "today" is the user's day.
