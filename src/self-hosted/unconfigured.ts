@@ -5,7 +5,8 @@
 //
 // It answers initialize and tools/list exactly as a configured server at the
 // same access level does, because it is built by the same factory. Every tool
-// call gets an in-band error naming the settings to set. The guard replaces
+// call gets an in-band error naming the settings to set, or the example URL
+// to replace. The guard replaces
 // the tools/call handler, so no tool callback runs, and the Stalwart URL is a
 // placeholder that cannot resolve: nothing leaves the process. There is no
 // credential check and no ticket listener; over http the listener serves
@@ -23,7 +24,13 @@ import { makeJmapLive } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
 import { createMcpServerFactory, type ServerContext, serveOverHttp } from '../mcp/handler.ts'
 import { errorResult } from '../tools/result.ts'
-import { ACCOUNT_SETTINGS, defaultPublicUrl, type UnconfiguredConfig, type UnconfiguredWhy } from './config.ts'
+import {
+  ACCOUNT_SETTINGS,
+  defaultPublicUrl,
+  describeCredential,
+  type UnconfiguredConfig,
+  type UnconfiguredWhy,
+} from './config.ts'
 import { listen } from './listen.ts'
 import { createSelfHostedRoutes } from './routes.ts'
 import { cannotListen, internalError, type StartOptions, type StartResult } from './start.ts'
@@ -31,14 +38,27 @@ import { cannotListen, internalError, type StartOptions, type StartResult } from
 // RFC 6761: .invalid never resolves.
 const PLACEHOLDER_URL = 'http://stalwart-not-configured.invalid'
 
-// What the model reads. No hosted service is named here (mcp-distribution
+// What the model reads, one text per cause, so the agent points the user at
+// the setting that is wrong. No hosted service is named here (mcp-distribution
 // skill, Starting without credentials).
-export const notConfiguredText = (tool: string): string =>
-  [
-    `${tool} did not run: this MCP server has no mail account configured, so nothing was read, changed or sent.`,
-    'The user sets these where the MCP client starts the server (its environment or flags), then restarts it:',
-    ACCOUNT_SETTINGS,
+export const notConfiguredText = (tool: string, config: UnconfiguredWhy): string => {
+  if (config.why === 'no-account') {
+    return [
+      `${tool} did not run: this MCP server has no mail account configured, so nothing was read, changed or sent.`,
+      'The user sets these where the MCP client starts the server (its environment or flags), then restarts it:',
+      ACCOUNT_SETTINGS,
+    ].join('\n')
+  }
+  // The username and password were never checked, so the text does not say
+  // they are right; it names only those left unset.
+  return [
+    `${tool} did not run: STALWART_URL names ${config.exampleHost}, a reserved example domain that is no real mail server, so this MCP server connected to nothing and nothing was read, changed or sent.`,
+    'The user replaces STALWART_URL (--stalwart-url) with the base URL of their own Stalwart server where the MCP client starts the server (its environment or flags), then restarts it.',
+    ...(config.unset.length > 0
+      ? ['These are unset too and need setting there:', ...config.unset.map(describeCredential)]
+      : []),
   ].join('\n')
+}
 
 const HOSTED_LINE = 'No server of your own? Langmail hosts one: https://langmail.me/?ref=langmail-mcp'
 
@@ -64,14 +84,14 @@ const calledToolName = (request: unknown): string => {
 // from a cached list, with the not-configured error. Through the prototype's
 // setRequestHandler: restrictToAccess patched the instance's, which would wrap
 // this handler in its own refusal.
-const answerEveryCall = (server: McpServer): McpServer => {
+const answerEveryCall = (server: McpServer, config: UnconfiguredWhy): McpServer => {
   const lowLevel = server.server
   const setRequestHandler = (Object.getPrototypeOf(lowLevel) as { setRequestHandler: OpaqueSetRequestHandler })
     .setRequestHandler
   setRequestHandler.call(lowLevel, 'tools/call', (request) => {
     const tool = calledToolName(request)
     logger.warn({ outcome: 'not_configured', tool }, 'mcp tool call without an account')
-    return Promise.resolve(errorResult(notConfiguredText(tool)))
+    return Promise.resolve(errorResult(notConfiguredText(tool, config)))
   })
   return server
 }
@@ -92,7 +112,7 @@ export const startUnconfigured = async (config: UnconfiguredConfig, opts: StartO
   const stderr: Writable = opts.stderr ?? process.stderr
 
   if (config.transport === 'http' && config.authToken) {
-    const handler = serveOverHttp((requestCtx) => answerEveryCall(buildServer(requestCtx)))
+    const handler = serveOverHttp((requestCtx) => answerEveryCall(buildServer(requestCtx), config))
     const authCtx = { ...ctx, exp: 0 }
     const routes = createSelfHostedRoutes({
       mcp: { authToken: config.authToken, handle: (req) => handler(req, authCtx) },
@@ -111,7 +131,7 @@ export const startUnconfigured = async (config: UnconfiguredConfig, opts: StartO
     }
   }
 
-  const mcpServer = answerEveryCall(buildServer(ctx))
+  const mcpServer = answerEveryCall(buildServer(ctx), config)
   await mcpServer.connect(new StdioServerTransport(opts.stdin, opts.stdout))
   mcpServer.server.onclose = () => opts.onStdioClosed?.()
   stderr.write(notConfiguredNotice(config))
