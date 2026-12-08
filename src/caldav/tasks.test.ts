@@ -212,6 +212,26 @@ describe('taskEntries', () => {
     expect(entry?.unexpanded).toBe(true)
   })
 
+  // rrule.js walks a rule that yields nothing to the year 9999, tens of
+  // seconds (docs/upstream/rrule/rule-that-never-occurs-walks-to-9999.md).
+  for (const rule of ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=MONTHLY;BYMONTH=4,6;BYMONTHDAY=31']) {
+    test(`a series whose rule never produces a date is shown as stored at once: ${rule}`, () => {
+      const todos = parseTodos(
+        vcal(
+          ['UID:never', 'SUMMARY:Never', 'DTSTART:20261201T090000Z', 'DUE:20261201T090000Z', `RRULE:${rule}`],
+          ['UID:milk', 'SUMMARY:Buy milk', 'DUE;VALUE=DATE:20261210']
+        )
+      )
+      const started = performance.now()
+      const entries = taskEntries(todos, 'open', 'UTC')
+      expect(performance.now() - started).toBeLessThan(1000)
+      expect(entries.map((e) => [e.id, e.unexpanded])).toEqual([
+        ['never', true],
+        ['milk', undefined],
+      ])
+    })
+  }
+
   test('a repeating task without DTSTART repeats from its due date', () => {
     const todos = parseTodos(vcal(['UID:d', 'SUMMARY:Rent', 'DUE;VALUE=DATE:20261201', 'RRULE:FREQ=MONTHLY']))
     expect(taskEntries(todos, 'open', 'UTC')[0]?.id).toBe('d#2026-12-01')

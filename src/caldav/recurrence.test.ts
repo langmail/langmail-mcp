@@ -285,3 +285,36 @@ describe('seriesOccurrences', () => {
     expect(at).toHaveLength(5)
   })
 })
+
+// rrule.js walks a rule that yields nothing to the year 9999, tens of seconds
+// (docs/upstream/rrule/rule-that-never-occurs-walks-to-9999.md). Each of these
+// refuses such a rule at once instead.
+describe('a rule that never produces a date', () => {
+  const NEVER = [
+    'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30',
+    'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30',
+    'FREQ=MONTHLY;BYMONTH=4,6;BYMONTHDAY=31',
+    'FREQ=MINUTELY;BYMONTH=2;BYMONTHDAY=30',
+  ]
+  const from = new Date('2026-12-01T00:00:00Z')
+  const to = new Date('2036-12-01T00:00:00Z')
+
+  for (const rule of NEVER) {
+    test(`seriesOccurrences refuses ${rule}`, () => {
+      expect(() => seriesOccurrences('2026-12-01T09:00:00Z', rule, from, to, 100)).toThrow()
+      expect(() => seriesOccurrences('2026-12-01T09:00:00', rule, from, to, 100, 'Europe/Berlin')).toThrow()
+    })
+
+    test(`isSeriesOccurrence refuses ${rule}`, () => {
+      expect(() => isSeriesOccurrence('2026-12-01T09:00:00Z', rule, '2027-02-28T09:00:00Z')).toThrow()
+      expect(() => isSeriesOccurrence('2026-12-01T09:00:00', rule, '2027-02-28T08:00:00Z', 'Europe/Berlin')).toThrow()
+    })
+  }
+
+  test('a rare rule that does occur still expands: 29 February on a Monday', () => {
+    const rule = 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO'
+    const at = seriesOccurrences('2026-12-01T09:00:00Z', rule, from, new Date('2050-01-01T00:00:00Z'), 100)
+    expect(at.map((d) => d.toISOString())).toEqual(['2044-02-29T09:00:00.000Z'])
+    expect(isSeriesOccurrence('2026-12-01T09:00:00Z', 'FREQ=MONTHLY;BYDAY=5FR', '2027-01-29T09:00:00Z')).toBe(true)
+  })
+})
