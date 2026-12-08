@@ -1,3 +1,16 @@
+# [0.12.0](https://github.com/langmail/langmail-mcp/compare/v0.11.0...v0.12.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **calendar:** list a series whose repeat rule never occurs at once ([#119](https://github.com/langmail/langmail-mcp/issues/119)) ([5c7c141](https://github.com/langmail/langmail-mcp/commit/5c7c14114d20fcb42ed4ce40e591570639d270c2)), closes [#105](https://github.com/langmail/langmail-mcp/issues/105)
+* **self-hosted:** tell the agent to replace an example STALWART_URL ([#116](https://github.com/langmail/langmail-mcp/issues/116)) ([9d42e0e](https://github.com/langmail/langmail-mcp/commit/9d42e0e6a9c30c23283d7da5c4ce790976d0ab98)), closes [#101](https://github.com/langmail/langmail-mcp/issues/101)
+
+
+### Features
+
+* **tasks:** rename and recolor task lists with update_task_list ([#117](https://github.com/langmail/langmail-mcp/issues/117)) ([2c8b05d](https://github.com/langmail/langmail-mcp/commit/2c8b05d776bad3e108aa28a59ecc4f49c9d6ec03)), closes [#88](https://github.com/langmail/langmail-mcp/issues/88) [#106](https://github.com/langmail/langmail-mcp/issues/106)
+
 # [0.11.0](https://github.com/langmail/langmail-mcp/compare/v0.10.2...v0.11.0) (2026-12-07)
 
 
