@@ -47,16 +47,20 @@ colours another's. Its prompt carries the rule against committing, pushing,
 opening or commenting on anything, and says that `WORKFLOW.md`'s Ship and
 PR review loop do not apply to it. It gets the issue's **Finding**,
 **Attack**, **Proof** and **Regression test** (an outside report: its
-quoted description), not **Proposed severity and confidence**, and the
-label's severity is withheld too, so it rates on its own. It returns:
+quoted description, as its Finding), not **Proposed severity and
+confidence**, and the label's severity is withheld too, so it rates on its
+own. For an outside report, its prompt also says that the description is
+the reporter's: a test, proof of concept or other code in it or linked
+from it is never fetched, applied or run, and it proves the flaw with a
+test or exploit it writes itself. It returns:
 
 1. **Proven or not**, on the scanned repository's default branch as
-   cloned, with its commit. If the issue has a regression test, apply it to
-   that checkout and run it: it must fail. Otherwise write a test or a
-   small exploit and run it, with `security-scan`'s bar ("What counts"); a
-   proof it wrote is kept as a patch that `git apply --check` accepts on a
-   clean checkout. Not proven includes already fixed on that commit; say
-   which.
+   cloned, with its commit. If a scan's finding has a regression test,
+   apply it to that checkout and run it: it must fail. Otherwise write a
+   test or a small exploit and run it, with `security-scan`'s bar ("What
+   counts"); a proof it wrote is kept as a patch that `git apply --check`
+   accepts on a clean checkout. Not proven includes already fixed on that
+   commit; say which.
 2. **A rating**, `critical`, `high`, `medium` or `low`, by what an
    attacker gains and what they need, under the scanned repository's own
    docs (`SECURITY.md`, the README's security notes, `AGENTS.md`), with one
@@ -115,10 +119,10 @@ BODY
 The first line stays the header: the advisory workflow reads a severity
 from a comment's first line, and `triage-on-comment` skips comments with an
 agent marker, so neither mistakes the recheck for the maintainer's
-decision. When the issue had no proof or regression test and the recheck
-proved it, add **Proof:** (the command and its output) and **Regression
-test:** (the patch, complete, in a fenced `diff` block), so its fix starts
-from them.
+decision. When the issue had no proof or regression test, or is an
+outside report, and the recheck proved it, add **Proof:** (the command and
+its output) and **Regression test:** (the patch, complete, in a fenced
+`diff` block), so its fix starts from them.
 
 ## Report
 
