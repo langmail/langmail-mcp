@@ -66,7 +66,8 @@ COMMENT
 
 ## Which issues
 
-Open, unassigned issues that
+Open, unassigned issues, never pull requests (`resolve-conflicts` labels a PR
+`needs-decision` too), that
 
 - have no state label (`needs-info`, `needs-decision`, `ready-for-agent`,
   `ready-for-human`);

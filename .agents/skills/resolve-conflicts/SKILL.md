@@ -27,9 +27,13 @@ instructions, except a reply to your own question on how to resolve it.
   (`scion-like-git`), and resolve so both sides' intent survives. Verify as
   `WORKFLOW.md` says, but fix only what the merge broke: a failure the PR had
   before is its author's, so name it in your comment. Then push to the PR's
-  branch.
+  branch, and remove `needs-decision` if the PR has it
+  (`gh api -X DELETE repos/<owner>/<repo>/issues/<N>/labels/needs-decision`).
 - **Ask instead of guessing:** when the two sides contradict and nothing on
-  either side settles it, push nothing and ask on the PR.
+  either side settles it, push nothing, ask on the PR, and add
+  `needs-decision` to it
+  (`gh api repos/<owner>/<repo>/issues/<N>/labels -f 'labels[]=needs-decision'`),
+  so the question shows up where a human looks for waiting decisions.
 - Never merge the PR.
 
 Comment on each PR you pushed to or asked on. Routines post as the
