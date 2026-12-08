@@ -1,3 +1,16 @@
+# [0.13.0](https://github.com/langmail/langmail-mcp/compare/v0.12.0...v0.13.0) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** run on Bun 1.4.5 ([#111](https://github.com/langmail/langmail-mcp/issues/111)) ([dfb1349](https://github.com/langmail/langmail-mcp/commit/dfb134933796a13a47a22f81bb1d428bb27f804e))
+* license langmail-mcp under MIT OR Apache-2.0 ([#112](https://github.com/langmail/langmail-mcp/issues/112)) ([c46d2c9](https://github.com/langmail/langmail-mcp/commit/c46d2c9631a53b3f406d946b6d73eb87ff24f04b))
+
+
+### Features
+
+* **tasks:** add a task, also from an email, with create_task ([#110](https://github.com/langmail/langmail-mcp/issues/110)) ([dae6ddd](https://github.com/langmail/langmail-mcp/commit/dae6ddd852420705854783f0af2b042cf453b20c))
+
 # [0.12.0](https://github.com/langmail/langmail-mcp/compare/v0.11.0...v0.12.0) (2026-12-08)
 
 
