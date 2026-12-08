@@ -40,6 +40,7 @@ import {
 import { registerCreateContact } from '../tools/create-contact.ts'
 import { registerCreateDraft } from '../tools/create-draft.ts'
 import { registerCreateMailRule } from '../tools/create-mail-rule.ts'
+import { makeLiveDeps as makeCreateTaskDeps, registerCreateTask } from '../tools/create-task.ts'
 import {
   makeLiveDeps as makeDeleteCalendarEventDeps,
   registerDeleteCalendarEvent,
@@ -171,7 +172,8 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const createCalendarDeps = makeCreateCalendarDeps(caldavCfg)
   const updateCalendarDeps = makeUpdateCalendarDeps(caldavCfg)
   const listCalendarEventsDeps = makeListCalendarEventsDeps(caldavCfg)
-  const listTasksDeps = makeListTasksDeps(caldavCfg, resolveTimeZone)
+  const listTasksDeps = makeListTasksDeps(caldavCfg, resolveTimeZone, jmapLive)
+  const createTaskDeps = makeCreateTaskDeps(caldavCfg, resolveTimeZone, jmapLive)
   const updateTaskListDeps = makeUpdateTaskListDeps(caldavCfg)
   // Contact write-through: scheduling actions upsert their attendees into
   // the collected address book (the Robin case) — shared across the three
@@ -273,6 +275,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     registerMoveCalendarEvents(server, moveCalendarEventsDeps, () => ctx.token)
     registerRespondToEvent(server, respondToEventDeps, () => ctx.token)
     registerListTasks(server, listTasksDeps, () => ctx.token)
+    registerCreateTask(server, createTaskDeps, () => ctx.token)
     registerUpdateTaskList(server, updateTaskListDeps, () => ctx.token)
     registerSearchContacts(server, searchContactsDeps, () => ctx.token, mode)
     // Reads through the write bundle (query + get) plus the account zone the

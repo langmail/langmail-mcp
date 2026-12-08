@@ -290,6 +290,7 @@ mail app.
 | `move_calendar_events` | No | `no-send` |
 | `respond_to_event` | No | `everything` |
 | `list_tasks` | Yes | `read-only` |
+| `create_task` | No | `no-send` |
 | `update_task_list` | No | `no-send` |
 | `search_contacts` | Yes | `read-only` |
 | `list_upcoming_birthdays` | Yes | `read-only` |

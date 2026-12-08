@@ -328,7 +328,8 @@ export const registerCreateCalendarEvent = (
           'Pass `recurrence` for a repeating series in one call, and `reminderMinutesBefore` to be ' +
           'reminded. Defaults to the user’s default calendar. Returns the event’s uid and calendarUrl, which ' +
           'update_calendar_event and delete_calendar_event take; to change an event that exists, use ' +
-          'update_calendar_event instead.',
+          'update_calendar_event instead. For something to do rather than attend ("remind me to pay this ' +
+          'invoice by Friday"), use create_task.',
         inputSchema: createPersonalEventInput,
         title: 'Create calendar event',
       },
@@ -353,7 +354,8 @@ export const registerCreateCalendarEvent = (
         '`reminderMinutesBefore` to be reminded. Defaults to the user’s default calendar. Returns the ' +
         'event’s uid and calendarUrl, which update_calendar_event and delete_calendar_event take. To change ' +
         'an event that exists, use update_calendar_event; to answer an invitation someone else sent, ' +
-        'respond_to_event.',
+        'respond_to_event. For something to do rather than attend ("remind me to pay this invoice by ' +
+        'Friday"), use create_task.',
       inputSchema: createCalendarEventInput,
       title: 'Create calendar event',
     },

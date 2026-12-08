@@ -1,4 +1,5 @@
 export {
+  EMAIL_ID_PROPERTY,
   icalDateToIso,
   type ParsedAlarm,
   type ParsedAttendee,

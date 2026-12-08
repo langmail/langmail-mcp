@@ -93,8 +93,8 @@ export const registerMarkEmails = (server: McpServer, deps: FileEmailsDeps, getT
         'read: true if it is still unread), then archive_emails. Takes message ids from search_emails or ' +
         'get_thread; folders are untouched, and re-running it on the same ids is harmless. To get a ' +
         'message out of the inbox use archive_emails or move_emails instead; to mark something as spam, ' +
-        'use move_emails with Junk. The to-do flag is on mail only; the tasks in the user’s task or reminders ' +
-        'app are not mail: use list_tasks. Reports how many messages were marked and lists any id the server refused.',
+        'use move_emails with Junk. The to-do flag is on mail only and creates no task; the tasks in the user’s ' +
+        'task or reminders app are not mail: list_tasks reads them, create_task adds one. Reports how many messages were marked and lists any id the server refused.',
       inputSchema: z.object(markEmailsShape),
       title: 'Mark emails read, to-do or starred',
     },

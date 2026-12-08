@@ -81,6 +81,7 @@ re-checked against every Stalwart release through 1.1.1 in
 |---|---|---|---|
 | [caldav-resource-name-encoding-asymmetric](caldav-resource-name-encoding-asymmetric.md) | open | 0.16.22 | `.ics` resources named as a bare UUID (`newEventResourceName`), so no name needs encoding; resolution half fixed in 1.0.0 |
 | [contact-query-cannot-match-titles](contact-query-cannot-match-titles.md) | open | 1.1.0 | `search_contacts` pages the whole book and matches roles itself (`sweepBook`) |
+| [email-query-cannot-match-message-id](email-query-cannot-match-message-id.md) | open | 1.2.2 | `list_tasks` reads the Message-IDs of the mail received before a task was made (`emailIdsByMessageId`); `create_task` and drafts store JMAP ids |
 | [itip-ingest-picks-first-uid-match](itip-ingest-picks-first-uid-match.md) | open | 0.16.23 | None; a proposed `move_calendar_events` (draft) would refuse the duplicate and report it as `ambiguous` |
 | [itip-invite-after-update-drops-override](itip-invite-after-update-drops-override.md) | filed | 1.0.0 | The mcp control test waits for the invite before the organizer moves an instance; production: none. Fixed in source at 1.0.2, live replay pending |
 | [managed-script-deactivates-user-script](managed-script-deactivates-user-script.md) | filed | 1.2.2 | `langmail-rules` starts with `include :personal :optional "managed";` (`MANAGED_INCLUDE` in `src/rules/rule.ts`) |

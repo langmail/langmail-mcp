@@ -158,7 +158,11 @@
           },
           {
             "group": "Task tools",
-            "pages": ["reference/mcp/list-tasks", "reference/mcp/update-task-list"]
+            "pages": [
+              "reference/mcp/list-tasks",
+              "reference/mcp/create-task",
+              "reference/mcp/update-task-list"
+            ]
           },
           {
             "group": "Open protocols",

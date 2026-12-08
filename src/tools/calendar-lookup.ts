@@ -96,7 +96,7 @@ export const resolveCalendar = (
   return { error: errorResult(`${miss} ${nothingDone} ${available}`), ok: false }
 }
 
-// A task list by name or URL, for list_tasks and update_task_list. A calendar
+// A task list by name or URL, for list_tasks, create_task and update_task_list. A calendar
 // can hold tasks too (Stalwart's calendars declare no component set), so a
 // "Work" calendar and a task app's "Work" list are both task lists. Asked for
 // a list, the user means the one that holds only tasks: a name that fits

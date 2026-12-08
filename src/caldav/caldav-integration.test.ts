@@ -480,7 +480,12 @@ live('caldav client against a live server', () => {
       const calendars = await fetchCalendarList(cfg, TOKEN)
       expect(calendars.map((c) => withTrailingSlash(c.url))).not.toContain(listUrl)
 
-      const deps = { ...makeListTasksDeps(cfg, () => Promise.resolve('UTC')) }
+      // No task here names an email, so the JMAP side is never reached.
+      const noJmap = {
+        getSession: () => Promise.reject(new Error('no JMAP')),
+        resolveAccountId: () => Promise.reject(new Error('no JMAP')),
+      }
+      const deps = { ...makeListTasksDeps(cfg, () => Promise.resolve('UTC'), noJmap) }
       const result = await listTasks(deps, {
         args: listTasksInput.parse({ list: 'groceries' }),
         now: new Date('2026-12-07T12:00:00Z'),

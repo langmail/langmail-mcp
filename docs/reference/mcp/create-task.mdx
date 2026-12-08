@@ -1,0 +1,62 @@
+---
+title: "create_task"
+description: "Add a task to the user's task lists, with a due date, notes, priority and alert, also from an email the task links back to."
+keywords: ["create_task", "task", "reminder", "to-do", "due", "alert", "VTODO", "task list", "from email", "mcp tool"]
+---
+
+Adds a task to one of the user's task lists, the ones a task or reminders app (Apple Reminders, Tasks.org, Thunderbird and other CalDAV task apps) shows. It is for something the user has to do: "remind me to pay this invoice by Friday", "add oat milk to my shopping list". The task shows up in their task app and in [`list_tasks`](/reference/mcp/list-tasks). Nobody is notified.
+
+A task is not a calendar event: something to attend at a time, such as an appointment, is [`create_calendar_event`](/reference/mcp/create-calendar-event). It is not the to-do flag on mail either: [`mark_emails`](/reference/mcp/mark-emails) flags a message as a to-do and creates no task.
+
+## Parameters
+
+<ParamField body="title" type="string" required>
+  What to do, e.g. `Pay the invoice` or `Oat milk`. 1–200 characters.
+</ParamField>
+
+<ParamField body="due" type="string">
+  When the task is due. A date (`2026-12-11`) makes it due that day, at no time, and is stored as a date. A date-time with seconds (`2026-12-11T17:00:00`) is read in the user's time zone, unless it carries `Z` or an offset, and is stored on the user's wall clock with its time zone. Omit for a task with no due date.
+</ParamField>
+
+<ParamField body="remindAt" type="string">
+  When the task app should alert the user, as a date-time with seconds read like `due`: "remind me at 9 on Friday" is `2026-12-11T09:00:00`. It is stored as an alert at that moment, the form Apple Reminders writes. Omit for no alert. A time already passed is stored and the result says it will not alert.
+</ParamField>
+
+<ParamField body="notes" type="string">
+  Notes shown with the task. Up to 5,000 characters.
+</ParamField>
+
+<ParamField body="priority" type="string">
+  `high`, `medium` or `low`, stored as iCalendar priority 1, 5 or 9. Omit for none.
+</ParamField>
+
+<ParamField body="list" type="string">
+  The task list to add it to, by its name (any case, e.g. `Shopping`) or the URL an error printed for it. A name a calendar shares with a list that holds only tasks means that list. A name that matches no task list fails, lists the task lists with their URLs, and creates nothing: a list is never created. Omit for the default task list: the only list that holds tasks alone, when there is exactly one (as with an Apple Reminders user's one list), and otherwise the default calendar, or the first task list when no list also holds events.
+</ParamField>
+
+<ParamField body="fromEmail" type="string">
+  The message id of the email the task is about, as [`search_emails`](/reference/mcp/search-emails) or [`get_thread`](/reference/mcp/get-thread) prints it. The server reads the message and writes three things on the task: a `message:` link to it, which Apple Reminders opens in Mail; the message's id, which `list_tasks` prints as `email:` for [`get_email`](/reference/mcp/get-email) to open; and a line in the notes, `From <sender>: <subject> (<date>)`, which any task app shows. An id that names no message fails and creates nothing.
+</ParamField>
+
+## Example
+
+```json Call
+{
+  "title": "Pay the invoice",
+  "due": "2026-12-11",
+  "remindAt": "2026-12-11T09:00:00",
+  "priority": "high",
+  "fromEmail": "Mf3a9c2e1"
+}
+```
+
+```text Result
+Task "Pay the invoice" added to the list Reminders.
+due: 2026-12-11
+alert: 2026-12-11T09:00:00 (Europe/Berlin)
+priority: high
+email: Mf3a9c2e1
+id: 5b7e2c1a-9d4f-4e8b-a6c3-1f2e3d4c5b6a
+```
+
+The result names the list the task went on and gives its `id`, the one `list_tasks` prints.

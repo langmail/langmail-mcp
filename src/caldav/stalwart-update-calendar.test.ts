@@ -179,8 +179,13 @@ live('update_calendar against live Stalwart — PROPPATCH round trip', () => {
     expect(calendar?.displayName).toBe('Work')
     expect(calendar?.color?.toUpperCase()).toStartWith('#7FA6C9')
 
+    // No task here names an email, so the JMAP side is never reached.
+    const noJmap = {
+      getSession: () => Promise.reject(new Error('no JMAP')),
+      resolveAccountId: () => Promise.reject(new Error('no JMAP')),
+    }
     const listed = await listTasks(
-      makeListTasksDeps(cfg, () => Promise.resolve('UTC')),
+      makeListTasksDeps(cfg, () => Promise.resolve('UTC'), noJmap),
       {
         args: listTasksInput.parse({ list: 'shopping' }),
         token: TOKEN,
