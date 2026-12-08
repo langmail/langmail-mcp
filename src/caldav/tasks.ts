@@ -11,12 +11,9 @@
 //
 // Pure in/out over parsed VTODOs, like agenda.ts.
 
-// A default import: rrule's main entry is CommonJS, and Node does not find its
-// named exports from ESM; the langmail-mcp package runs under Node.
-import rruleLib from 'rrule'
-
 import { type ParsedTodo, parseWallClockInZone } from '../ical/index.ts'
 import { splitUtcUntil } from './recurrence.ts'
+import { seriesRule } from './rule-occurs.ts'
 import { isValidTimeZone, toWallClockIso } from './timezone.ts'
 
 const DAY_MS = 86_400_000
@@ -205,7 +202,7 @@ const WALK_END = new Date(Date.UTC(9999, 11, 31))
 const walkToOpen = (p: WalkParams): Walk => {
   const { rule, until } = splitUtcUntil(p.rrule)
   const untilKey = until && (p.anchor.allDay ? wallMs(toWallClockIso(until, p.timeZone).slice(0, 10)) : until.getTime())
-  const series = rruleLib.rrulestr(`DTSTART:${toIcalWall(p.anchorWall)}\nRRULE:${rule}`)
+  const series = seriesRule(`DTSTART:${toIcalWall(p.anchorWall)}\nRRULE:${rule}`)
   const from = Number.isFinite(p.after)
     ? new Date(Math.max(p.anchorWall, p.after - 2 * DAY_MS))
     : new Date(p.anchorWall)

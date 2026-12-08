@@ -519,6 +519,31 @@ describe('listCalendarEvents — occurrences in a window', () => {
     expect(txt).toContain('1. Odd rule')
     expect(txt).toContain('could not be expanded')
   })
+
+  // rrule.js walks a rule that yields nothing to the year 9999, tens of
+  // seconds (docs/upstream/rrule/rule-that-never-occurs-walks-to-9999.md).
+  test('lists a series whose rule never produces a date as stored, at once, beside the others', async () => {
+    const never: CalendarObject = {
+      data: [
+        'BEGIN:VCALENDAR',
+        'BEGIN:VEVENT',
+        'UID:feb30@example.com',
+        'SUMMARY:Thirtieth of February',
+        'DTSTART:20260105T100000Z',
+        'DTEND:20260105T110000Z',
+        'RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'),
+      url: `${CAL}feb30.ics`,
+    }
+    const started = performance.now()
+    const txt = await listWindow([never, weeklySync], '2026-10-06T00:00:00+02:00', '2026-10-07T00:00:00+02:00')
+    expect(performance.now() - started).toBeLessThan(1000)
+    expect(txt).toContain('Thirtieth of February')
+    expect(txt).toContain('could not be expanded')
+    expect(txt).toContain('when: 2026-10-06T16:00:00 → 2026-10-06T16:45:00 (Europe/Berlin)')
+  })
 })
 
 describe('listCalendarEvents — without a window', () => {
