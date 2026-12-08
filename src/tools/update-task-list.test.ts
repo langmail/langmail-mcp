@@ -120,6 +120,34 @@ describe('updateTaskList', () => {
     expect(captured).toHaveLength(1)
   })
 
+  test('a task-only list may take the name of a calendar that holds tasks too', async () => {
+    // Stalwart's own calendars declare no component set.
+    const workBoth: CalendarSummary = { displayName: 'Work', url: 'https://m/dav/cal/u/work-both/' }
+    const captured: UpdateCalendarParams[] = []
+    const result = await updateTaskList(makeDeps([ERRANDS, workBoth], captured), {
+      args: { list: 'Errands', name: 'Work' },
+      token: 'tok',
+    })
+    expect(result.isError).toBeUndefined()
+    expect(captured[0]?.url).toBe(ERRANDS.url)
+  })
+
+  test('a list that is also a calendar may take a task-only list’s name, but not a calendar’s', async () => {
+    const captured: UpdateCalendarParams[] = []
+    const ok = await updateTaskList(makeDeps(ALL, captured), {
+      args: { list: 'Personal', name: 'Errands' },
+      token: 'tok',
+    })
+    expect(ok.isError).toBeUndefined()
+    const refused = await updateTaskList(makeDeps(ALL, captured), {
+      args: { list: 'Personal', name: 'Work' },
+      token: 'tok',
+    })
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain(`a calendar is already named "Work" (${WORK_CAL.url})`)
+    expect(captured).toHaveLength(1)
+  })
+
   test('refuses a name another task list has, and changes nothing', async () => {
     const captured: UpdateCalendarParams[] = []
     const result = await updateTaskList(makeDeps(ALL, captured), {
@@ -187,6 +215,18 @@ describe('updateTaskList', () => {
     expect(msg).toContain('No task list named "holidays". Nothing was changed.')
     expect(msg).toContain(`Errands — ${ERRANDS.url}`)
     expect(msg).toContain('"Holidays" is a calendar, not a task list: rename or recolor it with update_calendar.')
+  })
+
+  test('an ambiguous list name gets no calendar hint, even when a calendar has that name too', async () => {
+    const twin: CalendarSummary = { components: ['VTODO'], displayName: 'Holidays', url: 'https://m/dav/cal/u/h2/' }
+    const twin2: CalendarSummary = { components: ['VTODO'], displayName: 'Holidays', url: 'https://m/dav/cal/u/h3/' }
+    const result = await updateTaskList(makeDeps([HOLIDAYS, twin, twin2]), {
+      args: { list: 'Holidays', name: 'Trips' },
+      token: 'tok',
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('2 task lists are named "Holidays"')
+    expect(text(result)).not.toContain('update_calendar')
   })
 
   test('an account with no task lists says where they come from', async () => {

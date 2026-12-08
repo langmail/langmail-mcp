@@ -21,7 +21,7 @@ import { toWallClockIso, UTC_TIME_ZONE } from '../caldav/timezone.ts'
 import { type CalendarObject, type CalendarSummary } from '../caldav/types.ts'
 import { parseTodos } from '../ical/index.ts'
 import { READ_ONLY } from './annotations.ts'
-import { calendarLabel, resolveCalendar } from './calendar-lookup.ts'
+import { calendarLabel, resolveTaskList } from './calendar-lookup.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
 const boundSchema = z.union([z.iso.date(), z.iso.datetime({ offset: true })])
@@ -161,12 +161,7 @@ export const listTasks = async (deps: ListTasksDeps, ctx: ListTasksContext): Pro
 
   let lists = allLists
   if (args.list !== undefined) {
-    const resolved = resolveCalendar(allLists, args.list, {
-      argName: 'list',
-      noun: 'task list',
-      none: 'This account has no task lists. Tasks come from a task app synced with the account, such as Apple Reminders or Tasks.org.',
-      nothingDone: 'Nothing was read.',
-    })
+    const resolved = resolveTaskList(allLists, args.list, 'Nothing was read.')
     if (!resolved.ok) {
       return resolved.error
     }

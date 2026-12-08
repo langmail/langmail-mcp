@@ -26,13 +26,7 @@ import {
 } from '../caldav/client.ts'
 import { type CalendarSummary } from '../caldav/types.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
-import {
-  calendarLabel,
-  matchCalendars,
-  normalizeCalendarName,
-  type ResolvedCalendar,
-  resolveCalendar,
-} from './calendar-lookup.ts'
+import { calendarLabel, matchCalendars, normalizeCalendarName, resolveTaskList } from './calendar-lookup.ts'
 import { colorSchema } from './create-calendar.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -43,9 +37,8 @@ const updateTaskListShape = {
     .trim()
     .min(1)
     .describe(
-      'The task list to change: its current name (any case, e.g. "Errands"), as list_tasks shows it after ' +
-        '"list:", or the URL a list_tasks or update_task_list error printed for it. Use the URL when two task ' +
-        'lists share a name.'
+      'The task list to change: its current name (any case, e.g. "Errands") or the URL a list_tasks or ' +
+        'update_task_list error printed for it. Use the URL when two task lists share a name.'
     ),
   name: z
     .string()
@@ -82,46 +75,32 @@ const describeChanges = (args: UpdateTaskListArgs): string =>
 const sameName = (a: CalendarSummary, name: string): boolean =>
   normalizeCalendarName(a.displayName) === normalizeCalendarName(name)
 
-// Why the new name cannot be taken, or null when it can.
+// Why the new name cannot be taken, or null when it can. A name is taken
+// when it would make the target ambiguous for the tools that find it by name:
+// a list that holds only tasks clashes with another such list (resolveTaskList
+// would not tell them apart), and a list that is also a calendar clashes with
+// any other calendar (update_calendar would not). A list holding only tasks
+// may share a calendar's name, as a task app's "Work" list next to a "Work"
+// calendar does.
 const nameTaken = (collections: CalendarSummary[], target: CalendarSummary, name: string): ToolResult | null => {
   const others = collections.filter((c) => c.url !== target.url && sameName(c, name))
-  const list = others.find(holdsTasks)
-  if (list) {
-    return errorResult(
-      `Another task list is already named "${list.displayName}" (${list.url}). ${NOTHING} Pick a different ` +
-        'name, or rename that task list first with update_task_list.'
-    )
+  if (!holdsEvents(target)) {
+    const list = others.find((c) => holdsTasks(c) && !holdsEvents(c))
+    return list
+      ? errorResult(
+          `Another task list is already named "${list.displayName}" (${list.url}). ${NOTHING} Pick a different ` +
+            'name, or rename that task list first with update_task_list.'
+        )
+      : null
   }
-  // A list that is also a calendar must not take a calendar's name either:
-  // that would make every later update_calendar call by that name ambiguous.
-  const calendar = holdsEvents(target) ? others.find(holdsEvents) : undefined
-  if (calendar) {
-    return errorResult(
-      `The task list "${calendarLabel(target)}" is also a calendar, and a calendar is already named ` +
-        `"${calendar.displayName}" (${calendar.url}). ${NOTHING} Pick a different name, or rename that calendar ` +
-        'first with update_calendar.'
-    )
-  }
-  return null
-}
-
-// A calendar can hold tasks too (Stalwart's calendars declare both), so a
-// "Work" calendar and a task app's "Work" list are both task lists. Asked for
-// the list, the user means the one that holds only tasks, so a name that
-// matches several picks it when it is the only such one.
-const resolveTaskList = (taskLists: CalendarSummary[], ref: string): ResolvedCalendar => {
-  const matches = matchCalendars(taskLists, ref)
-  const tasksOnly = matches.filter((c) => !holdsEvents(c))
-  const [only] = tasksOnly
-  if (matches.length > 1 && only && tasksOnly.length === 1) {
-    return { calendar: only, ok: true }
-  }
-  return resolveCalendar(taskLists, ref, {
-    argName: 'list',
-    none: 'This account has no task lists. Task lists come from a task app synced with the account, such as Apple Reminders or Tasks.org.',
-    nothingDone: NOTHING,
-    noun: 'task list',
-  })
+  const calendar = others.find(holdsEvents)
+  return calendar
+    ? errorResult(
+        `The task list "${calendarLabel(target)}" is also a calendar, and a calendar is already named ` +
+          `"${calendar.displayName}" (${calendar.url}). ${NOTHING} Pick a different name, or rename that calendar ` +
+          'first with update_calendar.'
+      )
+    : null
 }
 
 export const updateTaskList = async (deps: UpdateTaskListDeps, ctx: UpdateTaskListContext): Promise<ToolResult> => {
@@ -132,13 +111,17 @@ export const updateTaskList = async (deps: UpdateTaskListDeps, ctx: UpdateTaskLi
 
   const collections = await deps.listCollections(token)
   const taskLists = collections.filter(holdsTasks)
-  const resolved = resolveTaskList(taskLists, args.list)
+  const resolved = resolveTaskList(taskLists, args.list, NOTHING)
   if (!resolved.ok) {
-    // A calendar that holds only events is no task list; point at its tool.
-    const [calendar] = matchCalendars(
-      collections.filter((c) => !holdsTasks(c)),
-      args.list
-    )
+    // A calendar that holds only events is no task list; on a miss, point at
+    // its tool. An ambiguous name is about lists, so it gets no hint.
+    const [calendar] =
+      matchCalendars(taskLists, args.list).length === 0
+        ? matchCalendars(
+            collections.filter((c) => !holdsTasks(c)),
+            args.list
+          )
+        : []
     if (!calendar) {
       return resolved.error
     }
@@ -198,7 +181,7 @@ export const registerUpdateTaskList = (
       description:
         'Renames or recolors one of the user’s task lists — a list in their task or reminders app, such as ' +
         '"Errands" or "Groceries" — the list itself, not a task on it. Use this when the user wants to rename ' +
-        'a task list or change its color; name the list the way list_tasks shows it, or by its URL. Returns ' +
+        'a task list or change its color; name the list by its current name or its URL. Returns ' +
         'the changes made and the list’s URL; when no task list matches, the error lists every task list with ' +
         'its URL, and nothing is changed. A task list is not a calendar: to rename or recolor a calendar, use ' +
         'update_calendar, even when a task list has the same name. Safe to re-run.',
