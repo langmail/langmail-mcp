@@ -16,7 +16,7 @@ permissions: {}
 jobs:
   review:
     if: github.event_name == 'pull_request'
-    uses: langmail/factory/.github/workflows/review.yml@4f0deb939c7fe66fd17c45a0b7b272ee299eeffe # v0.21.0
+    uses: langmail/factory/.github/workflows/review.yml@e86c3324468a9b38ed8c1abc4fcdb7e68c4cc9b4 # v0.22.0
     permissions:
       contents: read
       pull-requests: write
@@ -29,7 +29,7 @@ jobs:
   # token (review.yml). Other comments start no run.
   review-on-request:
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request && startsWith(github.event.comment.body, '/claude-review')
-    uses: langmail/factory/.github/workflows/review.yml@4f0deb939c7fe66fd17c45a0b7b272ee299eeffe # v0.21.0
+    uses: langmail/factory/.github/workflows/review.yml@e86c3324468a9b38ed8c1abc4fcdb7e68c4cc9b4 # v0.22.0
     permissions:
       contents: read
       pull-requests: write
