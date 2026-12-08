@@ -41,6 +41,7 @@ const OCCURS = [
   'FREQ=DAILY;BYSETPOS=-2',
   'FREQ=WEEKLY;INTERVAL=3;BYMONTH=2',
   'FREQ=YEARLY;BYWEEKNO=53;BYDAY=TH',
+  'FREQ=WEEKLY;BYWEEKNO=52;BYMONTHDAY=2',
   'FREQ=YEARLY;INTERVAL=37;BYMONTH=2;BYMONTHDAY=29',
   'FREQ=MONTHLY;INTERVAL=23;BYMONTHDAY=31',
   'FREQ=HOURLY;INTERVAL=5;BYHOUR=4',
@@ -63,6 +64,13 @@ describe('ruleCanOccur', () => {
       expect(rruleLib.rrulestr(`DTSTART:20261201T090000\nRRULE:${rule}`).after(new Date(0))).not.toBeNull()
     })
   }
+
+  // rrule.js judges the January days of a week that starts in December by the
+  // previous year's week numbers, so week -53 never comes up weekly. Decided by
+  // walking one 400-year cycle of weeks: correct, but too slow to time here.
+  test('a weekly rule with BYWEEKNO follows rrule.js across the turn of the year', () => {
+    expect(canOccur('FREQ=WEEKLY;BYWEEKNO=-53')).toBe(false)
+  })
 
   // A BYMONTH alone must not let rrule.js fill in DTSTART's day of the month:
   // every day of February passes, though DTSTART is on the 31st.

@@ -72,7 +72,9 @@ const movedRule = (rule: RRule, years: number): RRule => {
   return new Rule({ ...rule.origOptions, count: null, dtstart: start, until: null }, true)
 }
 
-// YEARLY, MONTHLY, and WEEKLY with BYSETPOS: rrule.js itself decides, on the
+// YEARLY, MONTHLY, and WEEKLY with BYSETPOS or BYWEEKNO: rrule.js itself
+// decides (a WEEKLY week that runs into January has its January days judged by
+// the previous year's week numbers, which the day probe does not mirror), on the
 // rule moved forward by whole combined cycles (400 years and the interval's
 // phase) so that one cycle ends at 9999. That bounds its walk to one cycle:
 // at most 400, 4800 or 20 871 periods. When no whole number of cycles fits
@@ -289,7 +291,8 @@ export const ruleCanOccur = (rule: RRule): boolean => {
   if (o.count === 0 || o.interval === 0) {
     return true
   }
-  if (o.freq === Rule.YEARLY || o.freq === Rule.MONTHLY || (o.freq === Rule.WEEKLY && present(o.bysetpos))) {
+  const weeklyOwnWay = o.freq === Rule.WEEKLY && (present(o.bysetpos) || present(o.byweekno))
+  if (o.freq === Rule.YEARLY || o.freq === Rule.MONTHLY || weeklyOwnWay) {
     return occursByProbe(rule)
   }
   if (present(o.bysetpos)) {
