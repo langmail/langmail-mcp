@@ -1,6 +1,6 @@
 # The hosted server's image: runs src/index.ts from source under Bun. The
 # self-hosted server ships as the npm package instead (docs/self-hosted.md).
-FROM oven/bun:1.4.4-slim
+FROM oven/bun:1.4.5-slim
 
 ARG DO_NOT_TRACK=1
 ENV DO_NOT_TRACK=$DO_NOT_TRACK

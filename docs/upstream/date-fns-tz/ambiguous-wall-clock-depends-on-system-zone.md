@@ -52,7 +52,7 @@ Today that zone is **UTC**, and only by accident of the base image:
 - `infra/modules/base.nix` in langmail/platform sets `time.timeZone = "Europe/Berlin"` for the VM.
 - `infra/modules/mcp.nix` in langmail/platform sets no `TZ` in its `environment` and mounts no
   `/etc/localtime`, so the container does **not** inherit the host's Berlin
-  zone. It runs the `oven/bun:1.4.4-slim` default
+  zone. It runs the `oven/bun:1.4.5-slim` default
   (`Dockerfile`), which is UTC.
 
 So nothing states the zone this behaviour depends on. Adding `TZ=Europe/Berlin`

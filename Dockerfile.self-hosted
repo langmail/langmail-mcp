@@ -5,7 +5,7 @@
 
 # Build: the same bundle npm publishes (scripts/build-package.ts), and the
 # runtime dependencies at the versions bun.lock pins.
-FROM oven/bun:1.4.4-slim AS build
+FROM oven/bun:1.4.5-slim AS build
 
 WORKDIR /app
 

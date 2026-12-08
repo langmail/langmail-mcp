@@ -20,7 +20,7 @@ on:
 
 env:
   DO_NOT_TRACK: "1"
-  BUN_VERSION: "1.4.4"
+  BUN_VERSION: "1.4.5"
 
 concurrency:
   group: release-${{ github.ref }}
