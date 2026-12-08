@@ -27,10 +27,10 @@ import {
 import { type CompletionOutcome, planCompletion, type TaskState } from '../caldav/task-completion.ts'
 import { UTC_TIME_ZONE } from '../caldav/timezone.ts'
 import { type CalendarObject, type CalendarSummary } from '../caldav/types.ts'
-import { parseTodos } from '../ical/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
 import { calendarLabel } from './calendar-lookup.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
+import { loadTaskIndex, resolveTaskId, type TaskIndex } from './task-lookup.ts'
 
 const MAX_IDS = 50
 
@@ -70,14 +70,6 @@ export interface CompleteTasksContext {
   token: string
 }
 
-// An occurrence of a repeating task, as list_tasks prints its id.
-const OCCURRENCE_ID_RE = /^(.+)#(\d{4}-\d{2}-\d{2})$/u
-
-interface Located {
-  list: CalendarSummary
-  object: CalendarObject
-}
-
 type Outcome =
   | CompletionOutcome
   | { kind: 'two-lists'; lists: CalendarSummary[] }
@@ -90,86 +82,13 @@ interface Reported {
   outcome: Outcome
 }
 
-// Every task object of every list, by the UIDs it holds. A list that cannot be
-// read is left out and named in the result.
-interface TaskIndex {
-  failed: CalendarSummary[]
-  find: (uid: string) => Promise<Located[]>
-  // A list written to is read again before the next id is looked up.
-  markStale: (list: CalendarSummary) => void
-}
-
-const loadTaskIndex = async (deps: CompleteTasksDeps, token: string, lists: CalendarSummary[]): Promise<TaskIndex> => {
-  const byList = new Map<string, Located[]>()
-  const stale = new Set<CalendarSummary>()
-  const failed: CalendarSummary[] = []
-  const read = async (list: CalendarSummary): Promise<boolean> => {
-    try {
-      const objects = await deps.fetchTasks({ calendarUrl: list.url, token })
-      byList.set(
-        list.url,
-        objects.map((object) => ({ list, object }))
-      )
-      return true
-    } catch {
-      return false
-    }
-  }
-  await Promise.all(
-    lists.map(async (list) => {
-      if (!(await read(list))) {
-        failed.push(list)
-      }
-    })
-  )
-  return {
-    failed,
-    find: async (uid) => {
-      // A list that cannot be read again keeps what was read before: a write
-      // to an object changed since fails on its ETag rather than going astray.
-      await Promise.all(
-        [...stale].map(async (list) => {
-          if (await read(list)) {
-            stale.delete(list)
-          }
-        })
-      )
-      return [...byList.values()].flatMap((located) =>
-        located.filter(({ object }) => parseTodos(object.data).some((t) => t.uid === uid)).slice(0, 1)
-      )
-    },
-    markStale: (list) => {
-      stale.add(list)
-    },
-  }
-}
-
-interface Target {
-  date?: string
-  located: Located[]
-  uid: string
-}
-
-// The task an id names: a task with that UID (a one-off task, a repeating
-// one, or the completed copy of an occurrence), else the occurrence of a
-// repeating task.
-const resolve = async (index: TaskIndex, id: string): Promise<Target> => {
-  const exact = await index.find(id)
-  const occurrence = OCCURRENCE_ID_RE.exec(id)
-  if (exact.length > 0 || !occurrence) {
-    return { located: exact, uid: id }
-  }
-  const [, uid = '', date = ''] = occurrence
-  return { date, located: await index.find(uid), uid }
-}
-
 const apply = async (
   deps: CompleteTasksDeps,
   index: TaskIndex,
   id: string,
   ctx: { now: Date; state: TaskState; timeZone: string; token: string }
 ): Promise<Outcome> => {
-  const target = await resolve(index, id)
+  const target = await resolveTaskId(index, id)
   const [located, ...more] = target.located
   if (!located) {
     return { kind: 'not-found' }
@@ -271,7 +190,7 @@ export const completeTasks = async (deps: CompleteTasksDeps, ctx: CompleteTasksC
   if (lists.length === 0) {
     return errorResult('This account has no task lists, so there are no tasks to change. Nothing was changed.')
   }
-  const index = await loadTaskIndex(deps, token, lists)
+  const index = await loadTaskIndex(deps.fetchTasks, token, lists)
   if (index.failed.length === lists.length) {
     return errorResult('None of the task lists could be read. Nothing was changed; try again.')
   }

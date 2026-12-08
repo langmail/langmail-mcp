@@ -40,13 +40,13 @@ export interface TodoInput {
 }
 
 // TEXT escaping, RFC 5545 §3.3.11.
-const escapeText = (value: string): string =>
+export const escapeText = (value: string): string =>
   value.replace(TEXT_SPECIALS_RE, (ch) => `\\${ch}`).replace(NEWLINE_RE, '\\n')
 
 const compact = (iso: string): string => iso.replace(DATE_PUNCTUATION_RE, '').replace(FRACTION_RE, '')
 
 // A plain Date first: a TZDate (timezone.ts) prints its own zone's wall clock.
-const utcStamp = (at: Date): string => `${compact(new Date(at.getTime()).toISOString().slice(0, 19))}Z`
+export const utcStamp = (at: Date): string => `${compact(new Date(at.getTime()).toISOString().slice(0, 19))}Z`
 
 // `message:` URL of a Message-ID: the brackets percent-encoded and `@` kept, as
 // Apple Mail writes it. Other characters a URL cannot carry are encoded too.
@@ -68,7 +68,7 @@ export const messageIdOfUrl = (url: string): string | undefined => {
   return id || undefined
 }
 
-const dueLine = (due: TodoDue): string => {
+export const dueLine = (due: TodoDue): string => {
   if ('date' in due) {
     return `DUE;VALUE=DATE:${due.date.replaceAll('-', '')}`
   }
@@ -78,23 +78,37 @@ const dueLine = (due: TodoDue): string => {
   return `DUE;TZID=${due.timeZone}:${compact(toWallClockIso(due.at, due.timeZone))}`
 }
 
-// The VTIMEZONE a zoned due time needs, or nothing. A zone the library does not
-// know is written in UTC instead (see todoDue below), so a TZID always has one.
+// The VTIMEZONE a zoned due time needs, or nothing.
 const zoneOf = (due: TodoDue | undefined): string | undefined =>
   due && 'at' in due && due.timeZone !== UTC_TIME_ZONE ? due.timeZone : undefined
 
-export const buildTodo = (input: TodoInput, now = new Date()): string => {
-  let due = input.due
-  let vtimezone = ''
+// A due value as it is written, with the VTIMEZONE block (folded, CRLF-joined)
+// a zoned time needs. A zone the library does not know is written in UTC
+// instead, so a TZID always has its VTIMEZONE.
+export const writableDue = (due: TodoDue): { due: TodoDue; vtimezone?: string } => {
   const zone = zoneOf(due)
-  if (zone && due && 'at' in due) {
-    const block = vtimezoneComponent(zone)
-    if (block) {
-      vtimezone = block.replace(TRAILING_CRLF_RE, '')
-    } else {
-      due = { at: due.at, timeZone: UTC_TIME_ZONE }
-    }
+  if (!(zone && 'at' in due)) {
+    return { due }
   }
+  const block = vtimezoneComponent(zone)
+  return block
+    ? { due, vtimezone: block.replace(TRAILING_CRLF_RE, '') }
+    : { due: { at: due.at, timeZone: UTC_TIME_ZONE } }
+}
+
+// A DISPLAY alarm at a fixed time, the form Apple Reminders writes: unfolded lines.
+export const alarmLines = (title: string, at: Date): string[] => [
+  'BEGIN:VALARM',
+  'ACTION:DISPLAY',
+  `DESCRIPTION:${escapeText(title)}`,
+  `TRIGGER;VALUE=DATE-TIME:${utcStamp(at)}`,
+  'END:VALARM',
+]
+
+export const buildTodo = (input: TodoInput, now = new Date()): string => {
+  const written = input.due ? writableDue(input.due) : undefined
+  const due = written?.due
+  const vtimezone = written?.vtimezone ?? ''
   const stamp = utcStamp(now)
   const lines = [
     'BEGIN:VCALENDAR',
@@ -114,15 +128,7 @@ export const buildTodo = (input: TodoInput, now = new Date()): string => {
     ...(input.description ? [`DESCRIPTION:${escapeText(input.description)}`] : []),
     ...(input.email?.messageId ? [`URL:${messageUrl(input.email.messageId)}`] : []),
     ...(input.email ? [`${EMAIL_ID_PROPERTY}:${escapeText(input.email.id)}`] : []),
-    ...(input.alertAt
-      ? [
-          'BEGIN:VALARM',
-          'ACTION:DISPLAY',
-          `DESCRIPTION:${escapeText(input.title)}`,
-          `TRIGGER;VALUE=DATE-TIME:${utcStamp(input.alertAt)}`,
-          'END:VALARM',
-        ]
-      : []),
+    ...(input.alertAt ? alarmLines(input.title, input.alertAt) : []),
     'END:VTODO',
     'END:VCALENDAR',
   ]

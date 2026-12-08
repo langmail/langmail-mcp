@@ -87,11 +87,11 @@ const DATE_PUNCTUATION_RE = /[-:]/gu
 
 // An ISO value as tasks.ts writes it (`2026-12-10`, `2026-12-10T09:00:00`,
 // `…Z`) in iCalendar form.
-const icalValue = (iso: string): string => iso.replace(DATE_PUNCTUATION_RE, '')
+export const icalValue = (iso: string): string => iso.replace(DATE_PUNCTUATION_RE, '')
 
 const utcStamp = (at: Date): string => `${icalValue(at.toISOString().slice(0, 19))}Z`
 
-interface Stored {
+export interface Stored {
   component: Component
   todo: ParsedTodo
 }
@@ -100,7 +100,7 @@ const ENVELOPE = ['BEGIN:VCALENDAR', 'END:VCALENDAR']
 
 // The task's VTODOs in the object, each with its parsed form. Parsing one at a
 // time keeps the two paired.
-const storedTodos = (cal: StoredCalendar, uid: string): Stored[] =>
+export const storedTodos = (cal: StoredCalendar, uid: string): Stored[] =>
   cal.components
     .filter((c) => c.name === 'VTODO')
     .flatMap((component) => {
@@ -108,9 +108,9 @@ const storedTodos = (cal: StoredCalendar, uid: string): Stored[] =>
       return todo?.uid === uid ? [{ component, todo }] : []
     })
 
-const isAssigned = (c: Component): boolean => hasProperty(c, 'ORGANIZER') || hasProperty(c, 'ATTENDEE')
+export const isAssigned = (c: Component): boolean => hasProperty(c, 'ORGANIZER') || hasProperty(c, 'ATTENDEE')
 
-const stamped = (c: Component, now: Date, changes: Record<string, string | null>): Component =>
+export const stamped = (c: Component, now: Date, changes: Record<string, string | null>): Component =>
   withProperties(c, {
     ...changes,
     DTSTAMP: `DTSTAMP:${utcStamp(now)}`,
@@ -126,7 +126,7 @@ const withState = (c: Component, state: TaskState, now: Date): Component =>
       })
     : stamped(c, now, { COMPLETED: null, 'PERCENT-COMPLETE': null, STATUS: 'STATUS:NEEDS-ACTION' })
 
-const replacedCalendar = (cal: StoredCalendar, from: Component, to: Component | null): StoredCalendar => ({
+export const replacedCalendar = (cal: StoredCalendar, from: Component, to: Component | null): StoredCalendar => ({
   ...cal,
   components: cal.components.flatMap((c) => {
     if (c !== from) {
@@ -224,8 +224,8 @@ const formatDue = (value: string | undefined, tzid: string | undefined): string 
 
 // Completes the open occurrence of a repeating task: the copy, and the series
 // moved on, or completed when it was the last.
-const ABSOLUTE_TRIGGER_RE = /^(TRIGGER;[^:]*VALUE=DATE-TIME[^:]*:)(\d{8}T\d{6}Z)\s*$/iu
-const ICAL_UTC_RE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/u
+export const ABSOLUTE_TRIGGER_RE = /^(TRIGGER;[^:]*VALUE=DATE-TIME[^:]*:)(\d{8}T\d{6}Z)\s*$/iu
+export const ICAL_UTC_RE = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/u
 
 // Alarms at a fixed time (an absolute TRIGGER, as Apple Reminders writes
 // them) moved by `byMs` with the series; relative ones follow its dates.
