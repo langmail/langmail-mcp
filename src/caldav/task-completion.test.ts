@@ -85,6 +85,11 @@ describe('a one-off task', () => {
     expect(plan(ONE_OFF, 'bill-1', { date: '2026-12-10' }).outcome).toEqual({ kind: 'not-found' })
   })
 
+  test('blank lines after END:VCALENDAR do not move it', () => {
+    const update = plan(`${ONE_OFF}\t\r\n`, 'bill-1').update ?? ''
+    expect(update.trimEnd().endsWith('END:VCALENDAR')).toBe(true)
+  })
+
   test('a long notes line is kept as it was folded', () => {
     const ical = calendar('BEGIN:VTODO', 'UID:t', 'SUMMARY:Long', LONG_NOTES, 'END:VTODO')
     expect(plan(ical, 't').update).toContain(LONG_NOTES)
@@ -167,8 +172,82 @@ describe('an occurrence of a repeating task', () => {
     expect(taskEntries(parseTodos(create ?? ''), 'completed', ZONE).map((e) => e.id)).toEqual(['rent-1#2026-12-01'])
   })
 
-  test('the bare UID of a repeating task means its open occurrence', () => {
-    expect(plan(RENT, 'rent-1').outcome).toMatchObject({ kind: 'changed', next: { id: 'rent-1#2027-01-01' } })
+  test('the bare UID of an open repeating task names no occurrence, so a re-run cannot tick off the next one', () => {
+    expect(plan(RENT, 'rent-1')).toEqual({
+      outcome: { kind: 'occurrence-needed', next: 'rent-1#2026-12-01', title: 'Pay rent' },
+    })
+    expect(plan(RENT, 'rent-1', { state: 'open' }).outcome.kind).toBe('unchanged')
+  })
+
+  test('the copy keeps the task’s own links and length, and takes the master’s lines an override leaves out', () => {
+    const ical = calendar(
+      'BEGIN:VTODO',
+      'UID:sub',
+      'SUMMARY:Stretch',
+      'DESCRIPTION:Ten minutes',
+      'PRIORITY:1',
+      'RELATED-TO:parent-1',
+      'DTSTART:20261207T070000Z',
+      'DURATION:PT1H',
+      'RRULE:FREQ=DAILY',
+      'END:VTODO',
+      'BEGIN:VTODO',
+      'UID:sub',
+      'RECURRENCE-ID:20261207T070000Z',
+      'SUMMARY:Stretch longer',
+      'DTSTART:20261207T080000Z',
+      'END:VTODO'
+    )
+    const { create } = plan(ical, 'sub', { date: '2026-12-07' })
+    for (const line of [
+      'RELATED-TO:parent-1',
+      'RELATED-TO;RELTYPE=SIBLING:sub',
+      'DURATION:PT1H',
+      'DESCRIPTION:Ten minutes',
+      'PRIORITY:1',
+      'SUMMARY:Stretch longer',
+      'DTSTART:20261207T080000Z',
+    ]) {
+      expect(create).toContain(`${line}\r\n`)
+    }
+    expect(create).not.toContain('SUMMARY:Stretch\r\n')
+  })
+
+  test('the last occurrence ticks off an override another app wrote for it too', () => {
+    const ical = calendar(
+      'BEGIN:VTODO',
+      'UID:once',
+      'SUMMARY:Once',
+      'DTSTART;VALUE=DATE:20261205',
+      'RRULE:FREQ=DAILY;COUNT=1',
+      'END:VTODO',
+      'BEGIN:VTODO',
+      'UID:once',
+      'RECURRENCE-ID;VALUE=DATE:20261205',
+      'SUMMARY:Once, moved',
+      'STATUS:NEEDS-ACTION',
+      'END:VTODO'
+    )
+    const { update } = plan(ical, 'once', { date: '2026-12-05' })
+    expect(parseTodos(update ?? '').map((t) => t.status)).toEqual(['COMPLETED', 'COMPLETED'])
+  })
+
+  test('the alert moves by the same local time across a DST change', () => {
+    const ical = calendar(
+      'BEGIN:VTODO',
+      'UID:wk',
+      'SUMMARY:Weekly',
+      'DTSTART;TZID=Europe/Berlin:20261019T090000',
+      'RRULE:FREQ=WEEKLY',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'TRIGGER;VALUE=DATE-TIME:20261019T070000Z',
+      'END:VALARM',
+      'END:VTODO'
+    )
+    const { update } = plan(ical, 'wk', { date: '2026-10-19' })
+    expect(update).toContain('DTSTART;TZID=Europe/Berlin:20261026T090000')
+    expect(update).toContain('TRIGGER;VALUE=DATE-TIME:20261026T080000Z')
   })
 
   test('re-running on the copy changes nothing, and reopening reopens the copy', () => {

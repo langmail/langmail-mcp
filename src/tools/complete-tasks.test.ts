@@ -167,6 +167,19 @@ describe('complete_tasks', () => {
     expect(result.isError).toBeUndefined()
   })
 
+  test('a copy that cannot be written still reports the occurrence done, and says what is missing', async () => {
+    const { deps } = fixture()
+    const result = await run({ ...deps, putTask: () => Promise.reject(new Error('507')) }, { ids: ['rent#2026-12-01'] })
+    expect(result.isError).toBeUndefined()
+    expect(textOf(result)).toBe(
+      [
+        'Ticked off 1 of 1 task(s).',
+        '- rent#2026-12-01 "Pay rent": done. The next occurrence is open: rent#2027-01-01, due 2027-01-01. Its ' +
+          'completed record could not be written, so list_tasks will not show it among the completed tasks.',
+      ].join('\n')
+    )
+  })
+
   test('a list that cannot be read is named', async () => {
     const { deps } = fixture()
     const result = await run(

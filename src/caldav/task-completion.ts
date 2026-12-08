@@ -58,6 +58,9 @@ export type CompletionOutcome =
   | { kind: 'assigned'; title: string }
   // A later occurrence than the open one; `next` is the open one's id.
   | { kind: 'not-next'; next: string; title: string }
+  // The bare UID of an open repeating task: the occurrence must be named, so a
+  // re-run cannot tick off the next one too. `next` is the open one's id.
+  | { kind: 'occurrence-needed'; next: string; title: string }
   // A repeating task whose rule, start or zone could not be read.
   | { kind: 'unreadable'; title: string }
 
@@ -123,16 +126,18 @@ const withState = (c: Component, state: TaskState, now: Date): Component =>
       })
     : stamped(c, now, { COMPLETED: null, 'PERCENT-COMPLETE': null, STATUS: 'STATUS:NEEDS-ACTION' })
 
+const replacedCalendar = (cal: StoredCalendar, from: Component, to: Component | null): StoredCalendar => ({
+  ...cal,
+  components: cal.components.flatMap((c) => {
+    if (c !== from) {
+      return [c]
+    }
+    return to ? [to] : []
+  }),
+})
+
 const replaced = (cal: StoredCalendar, from: Component, to: Component | null): string =>
-  serializeCalendar({
-    ...cal,
-    components: cal.components.flatMap((c) => {
-      if (c !== from) {
-        return [c]
-      }
-      return to ? [to] : []
-    }),
-  })
+  serializeCalendar(replacedCalendar(cal, from, to))
 
 // A date-time property of the master moved to `wall` (the anchor's wall clock),
 // in the form it is stored in.
@@ -164,7 +169,6 @@ const COPY_DROPS = [
   'RECURRENCE-ID',
   'DTSTART',
   'DUE',
-  'DURATION',
   'STATUS',
   'COMPLETED',
   'PERCENT-COMPLETE',
@@ -174,8 +178,10 @@ const COPY_DROPS = [
   'SEQUENCE',
 ]
 
-// The completed copy of the open occurrence: the override's lines when another
-// app changed that occurrence, else the master's, at the occurrence's dates.
+// The completed copy of the open occurrence: the master's lines, with the
+// override's in their place when another app changed that occurrence, at the
+// occurrence's dates. Its own RELATED-TO lines (a subtask's parent) stay, and
+// a SIBLING one links it to the series.
 const completedCopy = (cal: StoredCalendar, master: Stored, source: Stored, step: OpenStep, now: Date): string => {
   const times = occurrenceTimes(master.todo, step, step.current.wall)
   const own = (name: 'DTSTART' | 'DUE', value: string | undefined): string | null => {
@@ -185,12 +191,21 @@ const completedCopy = (cal: StoredCalendar, master: Stored, source: Stored, step
     }
     return value ? movedLine(master.component, name, value) : null
   }
-  const base = withoutSubcomponents(withoutProperties(source.component, COPY_DROPS))
+  const fromMaster = withoutSubcomponents(withoutProperties(master.component, COPY_DROPS))
+  const fromOverride = source === master ? [] : withoutProperties(source.component, COPY_DROPS).entries
+  const overridden = new Set(fromOverride.filter((e) => !e.key.startsWith('BEGIN:')).map((e) => e.key))
+  const base = {
+    ...fromMaster,
+    entries: [
+      ...fromMaster.entries.filter((e) => !overridden.has(e.key)),
+      ...fromOverride.filter((e) => !e.key.startsWith('BEGIN:')),
+      { key: 'RELATED-TO', lines: [`RELATED-TO;RELTYPE=SIBLING:${master.todo.uid}`] },
+    ],
+  }
   const copy = withProperties(base, {
     UID: `UID:${master.todo.uid}#${step.current.date}`,
     DTSTART: own('DTSTART', times.start),
     DUE: own('DUE', times.due),
-    'RELATED-TO': `RELATED-TO;RELTYPE=SIBLING:${master.todo.uid}`,
     CREATED: `CREATED:${utcStamp(now)}`,
     DTSTAMP: `DTSTAMP:${utcStamp(now)}`,
     'LAST-MODIFIED': `LAST-MODIFIED:${utcStamp(now)}`,
@@ -245,13 +260,17 @@ const completeOccurrence = (
   const { now, timeZone } = p
   const title = step.current.override?.title || master.todo.title
   const following = step.following
+  const source = all.find((s) => s.todo === step.current.override) ?? master
   if (!following) {
+    // The last occurrence: the task itself is done, and an override another
+    // app wrote for that occurrence is ticked off with it.
+    const last =
+      source === master ? cal : replacedCalendar(cal, source.component, withState(source.component, 'done', now))
     return {
       outcome: { kind: 'changed', title },
-      update: replaced(cal, master.component, withState(master.component, 'done', now)),
+      update: replaced(last, master.component, withState(master.component, 'done', now)),
     }
   }
-  const source = all.find((s) => s.todo === step.current.override) ?? master
   const times = occurrenceTimes(master.todo, step, following.wall)
   const rrule = propertyLine(master.component, 'RRULE') ?? ''
   const { anchor } = step
@@ -283,6 +302,34 @@ const overrideOn = (master: Stored, overrides: Stored[], date: string): Stored |
     const key = Date.parse(o.todo.recurrenceId ?? '')
     return anchor ? occurrenceDate(key, anchor) === date : new Date(key).toISOString().slice(0, 10) === date
   })
+}
+
+// The open repeating task's occurrence an id names, against the open one.
+const planOccurrence = (
+  p: CompletionParams,
+  cal: StoredCalendar,
+  master: Stored,
+  all: Stored[],
+  step: OpenStep
+): CompletionPlan => {
+  const title = master.todo.title
+  if (p.date === undefined) {
+    return p.state === 'open'
+      ? { outcome: { kind: 'unchanged', title } }
+      : { outcome: { kind: 'occurrence-needed', next: `${p.uid}#${step.current.date}`, title } }
+  }
+  const date = p.date
+  if (p.state === 'open') {
+    // Open already, or completed without a record of its own to reopen.
+    return date >= step.current.date ? { outcome: { kind: 'unchanged', title } } : { outcome: { kind: 'not-found' } }
+  }
+  if (date < step.current.date) {
+    return { outcome: { kind: 'unchanged', title } }
+  }
+  if (date > step.current.date) {
+    return { outcome: { kind: 'not-next', next: `${p.uid}#${step.current.date}`, title } }
+  }
+  return completeOccurrence(cal, master, all, step, p)
 }
 
 const planRepeating = (p: CompletionParams, cal: StoredCalendar, master: Stored, all: Stored[]): CompletionPlan => {
@@ -318,18 +365,7 @@ const planRepeating = (p: CompletionParams, cal: StoredCalendar, master: Stored,
   if (step.kind === 'closed') {
     return { outcome: p.state === 'done' ? { kind: 'unchanged', title } : { kind: 'not-found' } }
   }
-  const date = p.date ?? step.current.date
-  if (p.state === 'open') {
-    // Open already, or completed without a record of its own to reopen.
-    return date >= step.current.date ? { outcome: { kind: 'unchanged', title } } : { outcome: { kind: 'not-found' } }
-  }
-  if (date < step.current.date) {
-    return { outcome: { kind: 'unchanged', title } }
-  }
-  if (date > step.current.date) {
-    return { outcome: { kind: 'not-next', next: `${p.uid}#${step.current.date}`, title } }
-  }
-  return completeOccurrence(cal, master, all, step, p)
+  return planOccurrence(p, cal, master, all, step)
 }
 
 export const planCompletion = (p: CompletionParams): CompletionPlan => {

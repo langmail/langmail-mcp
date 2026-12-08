@@ -78,7 +78,12 @@ interface Located {
   object: CalendarObject
 }
 
-type Outcome = CompletionOutcome | { kind: 'two-lists'; lists: CalendarSummary[] } | { kind: 'failed'; title: string }
+type Outcome =
+  | CompletionOutcome
+  | { kind: 'two-lists'; lists: CalendarSummary[] }
+  | { kind: 'failed'; title: string }
+  // The series moved on, but the completed copy of the occurrence could not be written.
+  | { kind: 'copy-failed'; next?: { due?: string; id: string }; title: string }
 
 interface Reported {
   id: string
@@ -194,26 +199,39 @@ const apply = async (
       ...(located.object.etag ? { etag: located.object.etag } : {}),
     })
     index.markStale(located.list)
-    if (plan.create) {
-      await deps.putTask({ calendarUrl: located.list.url, ical: plan.create, token: ctx.token })
-    }
   } catch {
     return { kind: 'failed', title }
+  }
+  if (plan.create) {
+    try {
+      await deps.putTask({ calendarUrl: located.list.url, ical: plan.create, token: ctx.token })
+    } catch {
+      const next = plan.outcome.kind === 'changed' ? plan.outcome.next : undefined
+      return { kind: 'copy-failed', title, ...(next ? { next } : {}) }
+    }
   }
   return plan.outcome
 }
 
 const named = (id: string, title?: string): string => (title ? `${id} "${title}"` : id)
 
+const nextWords = (next: { due?: string; id: string } | undefined): string =>
+  next ? ` The next occurrence is open: ${next.id}${next.due ? `, due ${next.due}` : ''}.` : ''
+
 const outcomeLine = ({ id, outcome }: Reported, state: TaskState): string => {
   switch (outcome.kind) {
-    case 'changed': {
-      const verb = state === 'done' ? 'done' : 'reopened'
-      const next = outcome.next
-        ? ` The next occurrence is open: ${outcome.next.id}${outcome.next.due ? `, due ${outcome.next.due}` : ''}.`
-        : ''
-      return `- ${named(id, outcome.title)}: ${verb}.${next}`
-    }
+    case 'changed':
+      return `- ${named(id, outcome.title)}: ${state === 'done' ? 'done' : 'reopened'}.${nextWords(outcome.next)}`
+    case 'copy-failed':
+      return (
+        `- ${named(id, outcome.title)}: done.${nextWords(outcome.next)} Its completed record could not be ` +
+        'written, so list_tasks will not show it among the completed tasks.'
+      )
+    case 'occurrence-needed':
+      return (
+        `- ${named(id, outcome.title)}: not changed, this task repeats: pass the id of its open occurrence, ` +
+        `${outcome.next}, to tick that one off.`
+      )
     case 'unchanged':
       return `- ${named(id, outcome.title)}: already ${state === 'done' ? 'done' : 'open'}, unchanged.`
     case 'not-found':
@@ -245,7 +263,7 @@ const outcomeLine = ({ id, outcome }: Reported, state: TaskState): string => {
   }
 }
 
-const succeeded = (o: Outcome): boolean => o.kind === 'changed' || o.kind === 'unchanged'
+const succeeded = (o: Outcome): boolean => o.kind === 'changed' || o.kind === 'unchanged' || o.kind === 'copy-failed'
 
 export const completeTasks = async (deps: CompleteTasksDeps, ctx: CompleteTasksContext): Promise<ToolResult> => {
   const { args, token } = ctx
@@ -264,7 +282,7 @@ export const completeTasks = async (deps: CompleteTasksDeps, ctx: CompleteTasksC
     reported.push({ id, outcome: await apply(deps, index, id, run) })
   }
   const ok = reported.filter((r) => succeeded(r.outcome)).length
-  const changed = reported.filter((r) => r.outcome.kind === 'changed').length
+  const changed = reported.filter((r) => r.outcome.kind === 'changed' || r.outcome.kind === 'copy-failed').length
   const verb = args.state === 'done' ? 'Ticked off' : 'Reopened'
   const summary = `${verb} ${changed} of ${reported.length} task(s).`
   const unread =
@@ -303,9 +321,10 @@ export const registerCompleteTasks = (
         'when the user has done a task: "I paid the electricity bill, tick it off", "mark these three as ' +
         'done". Takes the ids list_tasks prints, so call list_tasks first to find them. For a repeating task ' +
         'it completes that one occurrence, and the next one stays open with its due date. Only the task’s ' +
-        'status changes; its notes, alerts and list stay as they are. The result reports each id: done, ' +
-        'already done, not found, or refused (a task assigned to the user by someone else); re-running it is ' +
-        'harmless. Mail flagged as a to-do is not a task: to take a message off the to-do list, use ' +
+        'status changes (a repeating task’s dates and fixed-time alerts move on to the next occurrence); its ' +
+        'notes and list stay as they are. The result reports each id: done, already done, not found, or not ' +
+        'changed with the reason, such as an assigned or shared task, which is never changed; re-running it ' +
+        'is harmless. Mail flagged as a to-do is not a task: to take a message off the to-do list, use ' +
         'mark_emails with todo: false. Nobody is notified.',
       inputSchema: completeTasksInput,
       title: 'Complete tasks',

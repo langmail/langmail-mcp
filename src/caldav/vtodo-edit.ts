@@ -14,6 +14,7 @@ const LINE_RE = /\r\n|\r|\n/u
 const BEGIN_RE = /^BEGIN:/iu
 const END_RE = /^END:/iu
 const BEGIN_VCALENDAR_RE = /^BEGIN:VCALENDAR\s*$/iu
+const END_VCALENDAR_RE = /^END:VCALENDAR\s*$/iu
 const CONTINUATION_RE = /^[ \t]/u
 const NAME_RE = /^([^;:]+)/u
 const VALUE_RE = /^(?:[^:"]|"[^"]*")*:/u
@@ -70,7 +71,7 @@ export const parseCalendar = (ical: string): StoredCalendar => {
   let current: { lines: string[]; name: string } | null = null
   let depth = 0
   for (const line of ical.split(LINE_RE)) {
-    if (line === '') {
+    if (line === '' || (!current && line.trim() === '')) {
       continue
     }
     if (current) {
@@ -103,8 +104,11 @@ const componentLines = (c: Component): string[] => [
 ]
 
 export const serializeCalendar = (cal: StoredCalendar): string => {
-  const end = cal.header.at(-1) ?? 'END:VCALENDAR'
-  const lines = [...cal.header.slice(0, -1), ...cal.components.flatMap(componentLines), end]
+  // The components go before END:VCALENDAR; anything a producer wrote after
+  // it (stray whitespace lines) is dropped.
+  const endAt = cal.header.findIndex((l) => END_VCALENDAR_RE.test(l))
+  const head = endAt === -1 ? cal.header : cal.header.slice(0, endAt)
+  const lines = [...head, ...cal.components.flatMap(componentLines), 'END:VCALENDAR']
   return `${lines.join(CRLF)}${CRLF}`
 }
 
