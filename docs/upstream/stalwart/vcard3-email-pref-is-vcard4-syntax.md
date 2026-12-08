@@ -37,6 +37,13 @@ no `PREF` parameter and marks the preferred address with `TYPE=pref`
 (RFC 2426 §3.3.2). The JMAP round trip of `pref: 1` is correct; only the 3.0
 rendering is off.
 
+On 1.2.4 (2026-12-08, the release binary run natively with the dev setup,
+default vCard version 3.0) the upload half works: a 3.0 card with
+`EMAIL;TYPE=INTERNET,pref:d@example.com` reads back over JMAP as `pref: 1`
+(1.2.3: "vCard 3.0 `TYPE=PREF` converts to `pref`"). The download half does
+not: a JMAP card with `pref: 1` still reads back over CardDAV as
+`EMAIL;PREF=1:b@example.com` inside `VERSION:3.0`.
+
 ## Why it matters
 
 `merge_contacts` and `update_contact` (`preferredEmail`) store which address
