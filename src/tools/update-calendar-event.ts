@@ -1285,7 +1285,8 @@ export const registerUpdateCalendarEvent = (
           'value. All-day events stay all-day; pass `start`/`end` as dates or date-times to switch. Set or ' +
           'clear a reminder with `reminderMinutesBefore`. To change one occurrence of a repeating series, ' +
           'pass `recurrenceId`. Returns a confirmation. To put an event on a different calendar, use ' +
-          'move_calendar_events; to remove it, delete_calendar_event.',
+          'move_calendar_events; to remove it, delete_calendar_event. A task in the user’s task or reminders app ' +
+          'is not an event: change it with update_task.',
         inputSchema: updatePersonalEventInput,
         title: 'Update calendar event',
       },
