@@ -393,4 +393,4 @@ regenerates the tools table above. Report bugs in
 
 ## License
 
-[MIT](https://github.com/langmail/langmail-mcp/blob/main/LICENSE)
+MIT OR Apache-2.0, at your option: [LICENSE-MIT](https://github.com/langmail/langmail-mcp/blob/main/LICENSE-MIT) or [LICENSE-APACHE](https://github.com/langmail/langmail-mcp/blob/main/LICENSE-APACHE).
