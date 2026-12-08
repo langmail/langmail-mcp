@@ -26,8 +26,8 @@ const markEmailsShape = {
     .boolean()
     .optional()
     .describe(
-      'true flags the messages as a to-do for the user, false clears the to-do (e.g. once it is done). ' +
-        'Leave out to keep it.'
+      'true puts the messages on the user’s to-do list, false takes them off it (once the user has dealt ' +
+        'with them). Leave out to keep it.'
     ),
 }
 
@@ -88,13 +88,13 @@ export const registerMarkEmails = (server: McpServer, deps: FileEmailsDeps, getT
         'Reading a message with get_email, get_thread or search_emails never changes its read state, so ' +
         'call this when the user wants what you read marked read or says "keep this unread"; set todo when ' +
         'a message needs action from the user ("flag this for me", "add it to my to-dos"), clear it when ' +
-        'the to-do is done ("mark it done"), and set starred for "star this". Several flags go in one call; ' +
-        'a flag you leave out is untouched. To finish a to-do, call this tool with todo: false (plus ' +
-        'read: true if it is still unread), then archive_emails. Takes message ids from search_emails or ' +
+        'the user has dealt with the message ("take it off my to-do list"), and set starred for "star this". ' +
+        'Several flags go in one call; a flag you leave out is untouched. To take a message off the to-do ' +
+        'list, call this tool with todo: false (plus read: true if it is still unread), then archive_emails. Takes message ids from search_emails or ' +
         'get_thread; folders are untouched, and re-running it on the same ids is harmless. To get a ' +
         'message out of the inbox use archive_emails or move_emails instead; to mark something as spam, ' +
         'use move_emails with Junk. The to-do flag is on mail only and creates no task; the tasks in the user’s ' +
-        'task or reminders app are not mail: list_tasks reads them, create_task adds one. Reports how many messages were marked and lists any id the server refused.',
+        'task or reminders app are not mail: list_tasks reads them, create_task adds one, complete_tasks ticks one off. Reports how many messages were marked and lists any id the server refused.',
       inputSchema: z.object(markEmailsShape),
       title: 'Mark emails read, to-do or starred',
     },

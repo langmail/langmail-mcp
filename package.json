@@ -54,6 +54,7 @@
     "readme:tools": "bun run scripts/readme-tools.ts",
     "smoke:agent-apple-mail-draft": "bun run scripts/smoke-agent-apple-mail-draft.ts",
     "smoke:agent-cancel-occurrence": "bun run scripts/smoke-agent-cancel-occurrence.ts",
+    "smoke:agent-complete-tasks": "bun run scripts/smoke-agent-complete-tasks.ts",
     "smoke:agent-contact-from-mail": "bun run scripts/smoke-agent-contact-from-mail.ts",
     "smoke:agent-contact-role": "bun run scripts/smoke-agent-contact-role.ts",
     "smoke:agent-contact-role-record": "bun run scripts/smoke-agent-contact-role-record.ts",
@@ -77,7 +78,7 @@
     "test": "bun test",
     "test:integration": "bun test caldav-integration",
     "test:node": "bun run scripts/test-node.ts",
-    "test:stalwart": "bun test calendar-feed-stalwart stalwart-all-day-event stalwart-update-organizer stalwart-update-calendar stalwart-cancel-occurrence stalwart-move-occurrence stalwart-move-event stalwart-duplicate-uid-itip stalwart-reply-unmodified-instance stalwart-attendee-delta stalwart-series-edit-keeps-partstat stalwart-update-keeps-properties attachments-stalwart mail-rules-stalwart mail-rules-managed-stalwart search-contacts-stalwart contacts-write-stalwart search-emails-stalwart drafts-stalwart draft-attachments-stalwart file-emails-stalwart unsubscribe-stalwart tasks-stalwart",
+    "test:stalwart": "bun test calendar-feed-stalwart stalwart-all-day-event stalwart-update-organizer stalwart-update-calendar stalwart-cancel-occurrence stalwart-move-occurrence stalwart-move-event stalwart-duplicate-uid-itip stalwart-reply-unmodified-instance stalwart-attendee-delta stalwart-series-edit-keeps-partstat stalwart-update-keeps-properties attachments-stalwart mail-rules-stalwart mail-rules-managed-stalwart search-contacts-stalwart contacts-write-stalwart search-emails-stalwart drafts-stalwart draft-attachments-stalwart file-emails-stalwart unsubscribe-stalwart tasks-stalwart complete-tasks-stalwart",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/email-render/viewer"
   },
   "dependencies": {

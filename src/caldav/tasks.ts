@@ -62,7 +62,7 @@ export interface TaskEntry {
 
 export type TaskStatus = 'open' | 'completed'
 
-const isDone = (todo: ParsedTodo): boolean =>
+export const isDone = (todo: ParsedTodo): boolean =>
   todo.status === 'COMPLETED' || todo.completed !== undefined || (todo.percentComplete ?? 0) >= 100
 const isCancelled = (todo: ParsedTodo): boolean => todo.status === 'CANCELLED'
 
@@ -70,14 +70,14 @@ const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/u
 
 // A wall-clock value read as if it were UTC, in epoch ms: the space occurrences
 // are expanded and shifted in. NaN when it is not a date or date-time.
-const wallMs = (value: string): number => {
+export const wallMs = (value: string): number => {
   if (DATE_ONLY_RE.test(value)) {
     return Date.parse(`${value}T00:00:00Z`)
   }
   return Date.parse(value.endsWith('Z') ? value : `${value}Z`)
 }
 
-const wallValue = (ms: number, like: TaskTime): string => {
+export const wallValue = (ms: number, like: TaskTime): string => {
   const iso = new Date(ms).toISOString()
   if (like.allDay) {
     return iso.slice(0, 10)
@@ -106,8 +106,8 @@ export const instantOf = (time: TaskTime, timeZone: string, endOfDay = false): n
 const timeOf = (value: string | undefined, allDay?: true, tzid?: string): TaskTime | undefined =>
   value ? { value, ...(allDay ? { allDay } : {}), ...(tzid ? { tzid } : {}) } : undefined
 
-const dueOf = (todo: ParsedTodo): TaskTime | undefined => timeOf(todo.due, todo.dueAllDay, todo.dueTzid)
-const startOf = (todo: ParsedTodo): TaskTime | undefined => timeOf(todo.start, todo.startAllDay, todo.startTzid)
+export const dueOf = (todo: ParsedTodo): TaskTime | undefined => timeOf(todo.due, todo.dueAllDay, todo.dueTzid)
+export const startOf = (todo: ParsedTodo): TaskTime | undefined => timeOf(todo.start, todo.startAllDay, todo.startTzid)
 
 const fallsDue = (due: TaskTime | undefined, timeZone: string): number | undefined => {
   if (!due) {
@@ -183,7 +183,7 @@ const excludedKey = (value: string, anchor: TaskTime, timeZone: string): number 
 
 // The date an occurrence is addressed by: its original start's date in the
 // series' own zone.
-const occurrenceDate = (key: number, anchor: TaskTime): string => {
+export const occurrenceDate = (key: number, anchor: TaskTime): string => {
   if (anchor.tzid && isValidTimeZone(anchor.tzid)) {
     return toWallClockIso(new Date(key), anchor.tzid).slice(0, 10)
   }
@@ -247,21 +247,25 @@ const walkToOpen = (p: WalkParams): Walk => {
   return { walked, ...(found ? { found } : {}) }
 }
 
-// The next open occurrence of a repeating task: the first one after the latest
-// occurrence ticked off or cancelled, skipping excluded ones and ones an
-// override ticks off. A task app that ticks a repeating task off by moving its
-// dates forward (one VTODO, no overrides) has its next open occurrence first.
-const nextOpenOccurrence = (master: ParsedTodo, overrides: ParsedTodo[], timeZone: string): TaskEntry | undefined => {
+interface SeriesWalk {
+  anchor: TaskTime
+  anchorWall: number
+  byKey: Map<number, ParsedTodo>
+  params: WalkParams
+}
+
+// What walking a repeating task needs, or undefined when its rule, start or
+// zone cannot be read. The walk starts after the latest occurrence ticked off
+// or cancelled, and skips excluded ones and ones an override ticks off.
+const seriesWalk = (master: ParsedTodo, overrides: ParsedTodo[], timeZone: string): SeriesWalk | undefined => {
   const anchor = startOf(master) ?? dueOf(master)
-  const due = dueOf(master)
   const rrule = master.recurrence
-  const stored = (): TaskEntry => ({ ...openEntry(master, timeZone), recurrence: rrule ?? '', unexpanded: true })
   if (!(anchor && rrule)) {
-    return stored()
+    return
   }
   const anchorWall = wallMs(anchor.value)
   if (Number.isNaN(anchorWall) || (anchor.tzid && !isValidTimeZone(anchor.tzid))) {
-    return stored()
+    return
   }
   const byKey = new Map(overrides.map((o) => [Date.parse(o.recurrenceId ?? ''), o]))
   const closed = overrides.filter((o) => isDone(o) || isCancelled(o)).map((o) => Date.parse(o.recurrenceId ?? ''))
@@ -270,16 +274,81 @@ const nextOpenOccurrence = (master: ParsedTodo, overrides: ParsedTodo[], timeZon
     const override = byKey.get(key)
     return !(excluded.has(key) || (override && (isDone(override) || isCancelled(override))))
   }
+  const after = closed.length > 0 ? Math.max(...closed) : Number.NEGATIVE_INFINITY
+  return { anchor, anchorWall, byKey, params: { after, anchor, anchorWall, isOpen, rrule, timeZone } }
+}
+
+// Where a repeating task stands, for complete_tasks: its next open occurrence
+// (the one list_tasks shows), the open one after it, and how many occurrences
+// the rule makes before that one, which a COUNT loses when the series moves
+// there. `unreadable` when its rule, start or zone cannot be read; `closed`
+// when nothing is open.
+export type SeriesStep = { kind: 'closed' } | { kind: 'unreadable' } | OpenStep
+
+export interface OpenStep {
+  anchor: TaskTime
+  anchorWall: number
+  current: { date: string; override?: ParsedTodo; wall: number }
+  following?: { passed: number; wall: number }
+  kind: 'open'
+}
+
+export const seriesStep = (master: ParsedTodo, overrides: ParsedTodo[], timeZone: string): SeriesStep => {
+  if (isDone(master) || isCancelled(master)) {
+    return { kind: 'closed' }
+  }
+  const walk = seriesWalk(master, overrides, timeZone)
+  if (!walk) {
+    return { kind: 'unreadable' }
+  }
+  const { anchor, anchorWall, byKey, params } = walk
+  try {
+    const { found, walked } = walkToOpen(params)
+    if (!found) {
+      return { kind: walked > MAX_WALKED ? 'unreadable' : 'closed' }
+    }
+    const override = byKey.get(found.key)
+    const current = { date: occurrenceDate(found.key, anchor), wall: found.wall, ...(override ? { override } : {}) }
+    const nextWalk = walkToOpen({ ...params, after: found.key })
+    const next = nextWalk.found
+    if (!next && nextWalk.walked > MAX_WALKED) {
+      return { kind: 'unreadable' }
+    }
+    if (!next) {
+      return { anchor, anchorWall, current, kind: 'open' }
+    }
+    const { rule } = splitUtcUntil(params.rrule)
+    const series = seriesRule(`DTSTART:${toIcalWall(anchorWall)}\nRRULE:${rule}`)
+    let passed = 0
+    series.between(new Date(anchorWall), new Date(next.wall), true, (date) => {
+      if (date.getTime() >= next.wall) {
+        return false
+      }
+      passed += 1
+      return true
+    })
+    return { anchor, anchorWall, current, following: { passed, wall: next.wall }, kind: 'open' }
+  } catch {
+    return { kind: 'unreadable' }
+  }
+}
+
+// The next open occurrence of a repeating task: the first one after the latest
+// occurrence ticked off or cancelled, skipping excluded ones and ones an
+// override ticks off. A task app that ticks a repeating task off by moving its
+// dates forward (one VTODO, no overrides) has its next open occurrence first.
+const nextOpenOccurrence = (master: ParsedTodo, overrides: ParsedTodo[], timeZone: string): TaskEntry | undefined => {
+  const due = dueOf(master)
+  const rrule = master.recurrence
+  const stored = (): TaskEntry => ({ ...openEntry(master, timeZone), recurrence: rrule ?? '', unexpanded: true })
+  const series = seriesWalk(master, overrides, timeZone)
+  if (!(series && rrule)) {
+    return stored()
+  }
+  const { anchor, anchorWall, byKey } = series
   let walk: Walk
   try {
-    walk = walkToOpen({
-      after: closed.length > 0 ? Math.max(...closed) : Number.NEGATIVE_INFINITY,
-      anchor,
-      anchorWall,
-      isOpen,
-      rrule,
-      timeZone,
-    })
+    walk = walkToOpen(series.params)
   } catch {
     return stored()
   }

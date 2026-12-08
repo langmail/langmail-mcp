@@ -161,6 +161,7 @@
             "pages": [
               "reference/mcp/list-tasks",
               "reference/mcp/create-task",
+              "reference/mcp/complete-tasks",
               "reference/mcp/update-task-list"
             ]
           },
