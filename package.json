@@ -27,14 +27,16 @@
     "type": "git",
     "url": "git+https://github.com/langmail/langmail-mcp.git"
   },
-  "license": "MIT",
+  "license": "MIT OR Apache-2.0",
   "author": "Dominik Grusemann",
   "type": "module",
   "bin": {
     "langmail-mcp": "dist/langmail-mcp.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE-APACHE",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "tsc --noEmit && tsc --noEmit -p src/email-render/viewer",
