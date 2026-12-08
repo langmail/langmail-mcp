@@ -144,15 +144,19 @@ const loadAccount = (cfg: CalDavConfig, token: string, fetchOptions: RequestInit
     loadCollections: true,
   })
 
-export const fetchCalendarList = async (cfg: CalDavConfig, token: string): Promise<CalendarSummary[]> => {
+// Every collection in the account, calendars and task lists alike: the tools
+// that tell the two apart (update_task_list) filter with holdsEvents and
+// holdsTasks themselves.
+export const fetchCollections = async (cfg: CalDavConfig, token: string): Promise<CalendarSummary[]> => {
   const account = await loadAccount(cfg, token, deadline())
-  return (account.calendars ?? []).map(toSummary).filter(holdsEvents)
+  return (account.calendars ?? []).map(toSummary)
 }
 
-export const fetchTaskLists = async (cfg: CalDavConfig, token: string): Promise<CalendarSummary[]> => {
-  const account = await loadAccount(cfg, token, deadline())
-  return (account.calendars ?? []).map(toSummary).filter(holdsTasks)
-}
+export const fetchCalendarList = async (cfg: CalDavConfig, token: string): Promise<CalendarSummary[]> =>
+  (await fetchCollections(cfg, token)).filter(holdsEvents)
+
+export const fetchTaskLists = async (cfg: CalDavConfig, token: string): Promise<CalendarSummary[]> =>
+  (await fetchCollections(cfg, token)).filter(holdsTasks)
 
 export const discoverAccount = async (cfg: CalDavConfig, token: string): Promise<DiscoveredAccount> => {
   const fetchOptions = deadline()

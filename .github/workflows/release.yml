@@ -237,7 +237,8 @@ jobs:
     needs: release
     if: needs.release.outputs.version
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The publish step's 15-minute window, plus the install.
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write # mcp-publisher login github-oidc
@@ -255,18 +256,40 @@ jobs:
           echo "$MCP_PUBLISHER_SHA256  $RUNNER_TEMP/mcp-publisher.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/mcp-publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
       # The registry checks the npm package's mcpName at this version, which
-      # npm may take a moment to serve after semantic-release published it.
-      # Each attempt logs in again, since the registry's token lasts minutes.
-      # A failed run is redone with "Re-run failed jobs", which keeps the
-      # release job's version; a manual run skips this job.
+      # npm can take minutes to serve after semantic-release published it
+      # ("Your package is being processed and may take a few minutes to
+      # become available"; once over 2 minutes, langmail/langmail-mcp#103).
+      # So while the registry answers that npm has no such version, the step
+      # retries every 30 s for 15 minutes. Any other error fails it by the
+      # fifth attempt. Each attempt logs in again, since the registry's token
+      # lasts minutes. A failed run is redone with "Re-run failed jobs",
+      # which keeps the release job's version; a manual run skips this job.
       - name: Publish server.json
         run: |
-          for attempt in 1 2 3 4 5; do
-            if "$RUNNER_TEMP/mcp-publisher" login github-oidc && "$RUNNER_TEMP/mcp-publisher" publish; then exit 0; fi
-            echo "attempt $attempt failed"
-            if [ "$attempt" -lt 5 ]; then sleep 30; fi
+          deadline=$((SECONDS + 15 * 60))
+          attempt=0
+          while :; do
+            attempt=$((attempt + 1))
+            if out=$("$RUNNER_TEMP/mcp-publisher" login github-oidc 2>&1 && "$RUNNER_TEMP/mcp-publisher" publish 2>&1); then
+              echo "$out"
+              exit 0
+            fi
+            echo "$out"
+            if grep -qE "but version '[^']*' was not found" <<<"$out"; then
+              echo "attempt $attempt failed: npm does not serve this version yet"
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::npm did not serve this version within 15 minutes"
+                exit 1
+              fi
+            else
+              echo "attempt $attempt failed with an error other than npm missing this version (above)"
+              if [ "$attempt" -ge 5 ]; then
+                echo "::error::attempt $attempt failed with an error other than npm missing this version"
+                exit 1
+              fi
+            fi
+            sleep 30
           done
-          exit 1
 
   image:
     name: Hosted image

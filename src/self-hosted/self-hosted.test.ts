@@ -437,8 +437,16 @@ describe('self-hosted without an account', () => {
       for (const setting of ['STALWART_URL', 'STALWART_USERNAME', 'STALWART_PASSWORD']) {
         assert.ok(text.includes(setting), `${name}: ${text}`)
       }
-      assert.ok(text.includes('the base URL of your Stalwart server'), text)
-      assert.ok(text.includes('nothing was read, changed or sent'), text)
+      assert.equal(
+        text,
+        [
+          `${name} did not run: this MCP server has no mail account configured, so nothing was read, changed or sent.`,
+          'The user sets these where the MCP client starts the server (its environment or flags), then restarts it:',
+          '  STALWART_URL (--stalwart-url): the base URL of your Stalwart server, e.g. https://mail.example.com',
+          '  STALWART_USERNAME (--username): the account name you sign in to Stalwart with',
+          '  STALWART_PASSWORD: an app password for that account (environment only, so it stays out of the process list)',
+        ].join('\n')
+      )
       assert.doesNotMatch(text, LANGMAIL_RE)
     }
     assert.deepEqual(outbound, [])
@@ -466,8 +474,18 @@ describe('self-hosted without an account', () => {
         isError?: boolean
       }
       assert.equal(result.isError, true)
-      assert.ok(result.content[0]?.text.includes('nothing was read, changed or sent'))
-      assert.doesNotMatch(result.content[0]?.text ?? '', LANGMAIL_RE)
+      const text = result.content[0]?.text ?? ''
+      assert.ok(text.includes('nothing was read, changed or sent'), text)
+      assert.ok(text.includes('STALWART_URL names mail.example.com, a reserved example domain'), text)
+      assert.ok(text.includes('replaces STALWART_URL'), text)
+      assert.ok(text.includes('base URL of their own Stalwart server'), text)
+      assert.ok(text.includes('restarts it'), text)
+      assert.ok(!text.includes('no mail account configured'), text)
+      // Both credentials are set: neither is asked for.
+      assert.ok(!text.includes('STALWART_USERNAME'), text)
+      assert.ok(!text.includes('STALWART_PASSWORD'), text)
+      assert.ok(!text.includes('<STALWART_PASSWORD>'), text)
+      assert.doesNotMatch(text, LANGMAIL_RE)
       assert.deepEqual(outbound, [])
 
       const lines = notice().trimEnd().split('\n')
@@ -476,6 +494,32 @@ describe('self-hosted without an account', () => {
       assert.ok(lines[0]?.includes("your Stalwart server's URL"), lines[0])
       assert.ok(!lines[0]?.includes('No mail account is configured'), lines[0])
       assert.ok(!notice().includes('<STALWART_PASSWORD>'), notice())
+    }
+  })
+
+  test('STALWART_URL on an example domain with a credential unset also names that one', async () => {
+    for (const [credentials, unset, set] of [
+      [{ STALWART_PASSWORD: 'app-pass' }, ['STALWART_USERNAME'], ['STALWART_PASSWORD']],
+      [{ STALWART_USERNAME: 'alice' }, ['STALWART_PASSWORD'], ['STALWART_USERNAME']],
+      [{}, ['STALWART_USERNAME', 'STALWART_PASSWORD'], []],
+    ] as const) {
+      const { client } = await startUnconfigured([], { ...credentials, STALWART_URL: 'https://mail.example.com' })
+      await client.initialize()
+      const result = (await client.request('tools/call', { arguments: {}, name: 'search_emails' })) as {
+        content: { text: string }[]
+        isError?: boolean
+      }
+      const text = result.content[0]?.text ?? ''
+      assert.equal(result.isError, true)
+      assert.ok(text.includes('replaces STALWART_URL'), text)
+      for (const setting of unset) {
+        assert.ok(text.includes(`  ${setting}`), `${setting}: ${text}`)
+      }
+      for (const setting of set) {
+        assert.ok(!text.includes(setting), `${setting}: ${text}`)
+      }
+      assert.ok(!text.includes('no mail account configured'), text)
+      assert.doesNotMatch(text, LANGMAIL_RE)
     }
   })
 

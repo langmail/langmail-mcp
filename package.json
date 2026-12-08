@@ -1,6 +1,6 @@
 {
   "name": "langmail-mcp",
-  "version": "0.10.2",
+  "version": "0.11.0",
   "description": "JMAP MCP server: gives your AI agent the mail, calendar and contacts of your own mailbox.",
   "keywords": [
     "mcp",
@@ -63,6 +63,7 @@
     "smoke:agent-read-only": "bun run scripts/smoke-agent-read-only.ts",
     "smoke:agent-rule-trash": "bun run scripts/smoke-agent-rule-trash.ts",
     "smoke:agent-self-hosted": "bun run scripts/smoke-agent-self-hosted.ts",
+    "smoke:agent-task-lists": "bun run scripts/smoke-agent-task-lists.ts",
     "smoke:agent-tasks": "bun run scripts/smoke-agent-tasks.ts",
     "smoke:agent-triage-junk": "bun run scripts/smoke-agent-triage-junk.ts",
     "smoke:agent-unconfigured": "bun run scripts/smoke-agent-unconfigured.ts",

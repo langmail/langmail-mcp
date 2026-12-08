@@ -35,9 +35,13 @@ export interface SelfHostedConfig {
 // (unconfigured.ts). Directories start servers this way to list their tools,
 // with no settings (no-account) or with a setup form's example values
 // (example-url: STALWART_URL on a reserved example domain).
-// Why it started without one; exampleHost is the reserved host, for the
-// stderr notice.
-export type UnconfiguredWhy = { exampleHost: string; why: 'example-url' } | { why: 'no-account' }
+// Why it started without one; exampleHost is the reserved host and unset the
+// other account settings left unset, for the tool error and the stderr notice.
+export type UnconfiguredWhy =
+  | { exampleHost: string; unset: AccountCredential[]; why: 'example-url' }
+  | { why: 'no-account' }
+
+export type AccountCredential = 'STALWART_PASSWORD' | 'STALWART_USERNAME'
 
 export type UnconfiguredConfig = UnconfiguredWhy & {
   access: AccessLevel
@@ -265,6 +269,10 @@ const invalidSettings = (raw: Raw): string[] => {
 // started without them.
 export const ACCOUNT_SETTINGS = [STALWART_URL, STALWART_USERNAME, STALWART_PASSWORD].map(describe).join('\n')
 
+// One account credential's line, as ACCOUNT_SETTINGS lists it.
+export const describeCredential = (env: AccountCredential): string =>
+  describe(env === 'STALWART_USERNAME' ? STALWART_USERNAME : STALWART_PASSWORD)
+
 const hasNoAccount = (raw: Raw): boolean => !(raw.stalwartUrl || raw.username || raw.password)
 
 // Domains that are never a real server's (RFC 2606): the Docker MCP Catalog
@@ -292,7 +300,14 @@ const whyUnconfigured = (raw: Raw): UnconfiguredWhy | undefined => {
     return { why: 'no-account' }
   }
   const host = raw.stalwartUrl ? exampleHost(raw.stalwartUrl) : undefined
-  return host ? { exampleHost: host, why: 'example-url' } : undefined
+  if (!host) {
+    return undefined
+  }
+  const unset: AccountCredential[] = [
+    ...(raw.username ? [] : ['STALWART_USERNAME' as const]),
+    ...(raw.password ? [] : ['STALWART_PASSWORD' as const]),
+  ]
+  return { exampleHost: host, unset, why: 'example-url' }
 }
 
 // Over http without a bearer the start still fails: an unauthenticated

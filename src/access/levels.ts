@@ -78,6 +78,7 @@ export const TOOL_ACCESS = {
   update_contact: 'no-send',
   update_draft: 'no-send',
   update_mail_rule: 'no-send',
+  update_task_list: 'no-send',
   upload_attachments: 'no-send',
 
   // everything

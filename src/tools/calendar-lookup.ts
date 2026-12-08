@@ -1,10 +1,10 @@
-// Name-or-URL resolution for the tools that take a `calendar` argument
-// (update_calendar, move_calendar_events). An agent that skipped
-// list_calendars still lands on the right calendar — and when it does not,
-// the error lists every calendar with its URL so the next call can succeed
-// without a separate lookup.
+// Name-or-URL resolution for the tools that take a calendar (update_calendar,
+// move_calendar_events) or a task list (list_tasks, update_task_list). An
+// agent that skipped list_calendars still lands on the right calendar — and
+// when it does not, the error lists every calendar with its URL so the next
+// call can succeed without a separate lookup.
 
-import { withTrailingSlash } from '../caldav/client.ts'
+import { holdsEvents, withTrailingSlash } from '../caldav/client.ts'
 import { type CalendarSummary } from '../caldav/types.ts'
 import { errorResult, type ToolResult } from './result.ts'
 
@@ -49,6 +49,16 @@ export interface ResolveCalendarWording {
   noun?: string
 }
 
+// The calendars a reference names: by URL when it is one, else by name.
+export const matchCalendars = (calendars: CalendarSummary[], ref: string): CalendarSummary[] => {
+  if (!URL_OR_PATH_RE.test(ref)) {
+    return calendars.filter((c) => normalizeCalendarName(c.displayName) === normalizeCalendarName(ref))
+  }
+  // An unparseable reference has no key, so it matches nothing and a miss lists the calendars.
+  const refKey = urlKey(ref)
+  return calendars.filter((c) => refKey !== null && urlKey(c.url) === refKey)
+}
+
 export type ResolvedCalendar = { calendar: CalendarSummary; ok: true } | { error: ToolResult; ok: false }
 
 // Strict resolution: an exact URL (modulo trailing slash) or an exact name
@@ -63,11 +73,7 @@ export const resolveCalendar = (
   const noun = wording.noun ?? 'calendar'
   const none = wording.none ?? 'This account has no calendars; use create_calendar to make one.'
   const isUrl = URL_OR_PATH_RE.test(ref)
-  // An unparseable reference has no key, so it matches nothing and the miss below lists the calendars.
-  const refKey = isUrl ? urlKey(ref) : null
-  const matches = isUrl
-    ? calendars.filter((c) => refKey !== null && urlKey(c.url) === refKey)
-    : calendars.filter((c) => normalizeCalendarName(c.displayName) === normalizeCalendarName(ref))
+  const matches = matchCalendars(calendars, ref)
 
   const [only] = matches
   if (only && matches.length === 1) {
@@ -88,4 +94,23 @@ export const resolveCalendar = (
       ? none
       : `Your ${noun}s:\n${calendarLines(calendars)}\nPass one of these names or URLs as ${argName}.`
   return { error: errorResult(`${miss} ${nothingDone} ${available}`), ok: false }
+}
+
+// A task list by name or URL, for list_tasks, create_task and update_task_list. A calendar
+// can hold tasks too (Stalwart's calendars declare no component set), so a
+// "Work" calendar and a task app's "Work" list are both task lists. Asked for
+// a list, the user means the one that holds only tasks: a name that fits
+// several picks it when it is the only such one.
+export const resolveTaskList = (taskLists: CalendarSummary[], ref: string, nothingDone: string): ResolvedCalendar => {
+  const tasksOnly = matchCalendars(taskLists, ref).filter((c) => !holdsEvents(c))
+  const [only] = tasksOnly
+  if (only && tasksOnly.length === 1) {
+    return { calendar: only, ok: true }
+  }
+  return resolveCalendar(taskLists, ref, {
+    argName: 'list',
+    none: 'This account has no task lists. Task lists come from a task app synced with the account, such as Apple Reminders or Tasks.org.',
+    nothingDone,
+    noun: 'task list',
+  })
 }

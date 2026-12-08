@@ -30,6 +30,8 @@ const TASKS_READ =
   '- Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app. The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.'
 const TASKS =
   '- Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app; create_task adds one ("remind me to pay this invoice by Friday"), also from an email. The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.'
+// Every level that writes renames task lists; read-only does not.
+const TASKS_WRITE = `${TASKS} update_task_list renames or recolors a task list; a task list is not a calendar.`
 
 const HOSTED_INTRO =
   'Langmail is the user’s own email, calendar and contacts account, plus the mail rules that file their incoming mail. Every tool acts on that one account.'
@@ -124,7 +126,7 @@ export const buildInstructions = ({ level, mode, sharing }: InstructionsOptions)
       'Where to start:',
       mail,
       withSharing ? CALENDAR_WITH_SHARING : CALENDAR_WITHOUT_SHARING,
-      TASKS,
+      TASKS_WRITE,
       CONTACTS,
       RULES,
       '',
@@ -178,7 +180,7 @@ export const buildInstructions = ({ level, mode, sharing }: InstructionsOptions)
     'Where to start:',
     mail,
     calendar,
-    TASKS,
+    TASKS_WRITE,
     CONTACTS,
     RULES_NO_SEND,
     '',

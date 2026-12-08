@@ -156,6 +156,13 @@ describe('listTasks', () => {
     expect(titles(text)).toEqual(['Milk'])
   })
 
+  test('a name that fits a task-only list and a calendar holding tasks too reads the list', async () => {
+    const workCalendar: CalendarSummary = { displayName: 'work', url: 'https://m/dav/cal/u/work-cal/' }
+    const fetched: FetchTasksParams[] = []
+    await run({ list: 'Work' }, makeDeps([DEFAULT, workCalendar, WORK], fetched))
+    expect(fetched.map((f) => f.calendarUrl)).toEqual([WORK.url])
+  })
+
   test('an unknown list fails, names the task lists and reads nothing', async () => {
     const fetched: FetchTasksParams[] = []
     const { isError, text } = await run({ list: 'Groceries' }, makeDeps(undefined, fetched))

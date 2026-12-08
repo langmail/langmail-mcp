@@ -116,6 +116,17 @@ describe('createTask', () => {
     expect(text).toContain('added to the list Shopping.')
   })
 
+  test('a task-only list that shares a calendar’s name is the one picked', async () => {
+    const puts: PutEventParams[] = []
+    const workList: CalendarSummary = {
+      components: ['VTODO'],
+      displayName: 'Work',
+      url: 'https://m/dav/cal/u/worklist/',
+    }
+    await run({ list: 'Work' }, makeDeps([DEFAULT, WORK_CAL, workList], puts))
+    expect(puts[0]?.calendarUrl).toBe(workList.url)
+  })
+
   test('a list that does not exist fails, names the task lists and creates nothing', async () => {
     const puts: PutEventParams[] = []
     const { isError, text } = await run({ list: 'Groceries' }, makeDeps([DEFAULT, SHOPPING], puts))

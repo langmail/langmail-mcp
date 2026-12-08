@@ -31,7 +31,7 @@ A task is not a calendar event: something to attend at a time, such as an appoin
 </ParamField>
 
 <ParamField body="list" type="string">
-  The task list to add it to, by its name (any case, e.g. `Shopping`) or the URL an error printed for it. A name that matches no task list fails, lists the task lists with their URLs, and creates nothing: a list is never created. Omit for the default task list: the only list that holds tasks alone, when there is exactly one (as with an Apple Reminders user's one list), and otherwise the default calendar, or the first task list when no list also holds events.
+  The task list to add it to, by its name (any case, e.g. `Shopping`) or the URL an error printed for it. A name a calendar shares with a list that holds only tasks means that list. A name that matches no task list fails, lists the task lists with their URLs, and creates nothing: a list is never created. Omit for the default task list: the only list that holds tasks alone, when there is exactly one (as with an Apple Reminders user's one list), and otherwise the default calendar, or the first task list when no list also holds events.
 </ParamField>
 
 <ParamField body="fromEmail" type="string">

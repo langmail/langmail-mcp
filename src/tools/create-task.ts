@@ -33,7 +33,7 @@ import { type CalendarSummary } from '../caldav/types.ts'
 import { buildTodo, type TodoDue } from '../caldav/vtodo.ts'
 import { bearerAuthorization, type EmailSourceRecord, emailSource, type JmapLive } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
-import { calendarLabel, resolveCalendar } from './calendar-lookup.ts'
+import { calendarLabel, resolveTaskList } from './calendar-lookup.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
 const PRIORITY = { high: 1, low: 9, medium: 5 } as const
@@ -132,12 +132,7 @@ type ListChoice = { list: CalendarSummary; ok: true } | { error: ToolResult; ok:
 // The list the task goes on: the one named, or the default task list.
 const chooseList = (lists: CalendarSummary[], ref: string | undefined): ListChoice => {
   if (ref !== undefined) {
-    const resolved = resolveCalendar(lists, ref, {
-      argName: 'list',
-      noun: 'task list',
-      none: 'This account has no task lists.',
-      nothingDone: NOTHING,
-    })
+    const resolved = resolveTaskList(lists, ref, NOTHING)
     return resolved.ok ? { list: resolved.calendar, ok: true } : resolved
   }
   const list = defaultTaskList(lists)
