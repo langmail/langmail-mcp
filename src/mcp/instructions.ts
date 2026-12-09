@@ -65,7 +65,7 @@ const RULES =
   '- Mail rules: list_mail_rules for what is set up; preview_mail_rule before create_mail_rule to check what a rule would match. A forward action (in create_mail_rule or update_mail_rule) sends a copy of every matching future message to another address, so confirm that address with the user.'
 
 const FILES =
-  '- Files: list_files lists the user’s file storage (saved documents, not mail attachments) or finds files by name; read_file reads one’s text; download_files gives download links.'
+  '- Files: list_files lists the user’s file storage (saved documents, not mail attachments) or finds files by name; read_file reads a file’s text; download_files gives download links.'
 
 const DRAFTS_READ = '- Drafts: list_drafts shows every draft, including ones the user wrote; get_draft reads one.'
 

@@ -14,6 +14,10 @@ import { extractText, getDocumentProxy } from 'unpdf'
 export async function pdfPages(bytes: Uint8Array): Promise<string[]> {
   const pdf = await getDocumentProxy(bytes)
   try {
+    // A small crafted PDF can point its page tree at one page many times.
+    if (pdf.numPages > MAX_PDF_PAGES) {
+      throw new TooLargeError(`it has ${pdf.numPages} pages, more than the ${MAX_PDF_PAGES} read_file reads`)
+    }
     const { text } = await extractText(pdf, { mergePages: false })
     return text
   } finally {
@@ -21,12 +25,25 @@ export async function pdfPages(bytes: Uint8Array): Promise<string[]> {
   }
 }
 
+/** The most pages of a PDF read_file reads. */
+const MAX_PDF_PAGES = 2000
+
 /**
- * The most cells a workbook's sheets may span. read-excel-file fills every
- * sheet out to its furthest cell, so one stray cell at XFD1048576 would take
- * more memory than the process has.
+ * The most cells a workbook's sheets may span together. read-excel-file fills
+ * every sheet out to its furthest cell, so one stray cell at XFD1048576, or
+ * many sheets with a stray cell each, would take more memory than the process
+ * has.
  */
 const MAX_SHEET_CELLS = 2_000_000
+
+/** The most characters of text an OpenDocument workbook may come to. */
+const MAX_SHEET_TEXT = 20_000_000
+
+/**
+ * The most bytes an OpenDocument file's content.xml may inflate to: it is
+ * parsed into a tree several times its size.
+ */
+const MAX_ODS_CONTENT_BYTES = 32 * 1024 * 1024
 
 /**
  * The most bytes a Word or Excel file's zip entries may inflate to, in total.
@@ -190,12 +207,12 @@ const CELL_REF = /<c\b[^>]*?\br="(?<column>[A-Z]{1,3})(?<row>\d+)"/gu
 
 const columnNumber = (letters: string): number => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0)
 
-/** The most cells any sheet of a workbook spans, rows times columns. */
-function largestSheet(bytes: Uint8Array): number {
+/** The cells a workbook's sheets span together, each rows times columns. */
+function workbookCells(bytes: Uint8Array): number {
   const sheets = unzipSync(bytes, {
     filter: ({ name }) => name.startsWith('xl/worksheets/') && name.endsWith('.xml'),
   })
-  let largest = 0
+  let total = 0
   for (const xml of Object.values(sheets)) {
     let rows = 0
     let columns = 0
@@ -203,21 +220,21 @@ function largestSheet(bytes: Uint8Array): number {
       rows = Math.max(rows, Number(groups?.row ?? 0))
       columns = Math.max(columns, columnNumber(groups?.column ?? ''))
     }
-    largest = Math.max(largest, rows * columns)
+    total += rows * columns
   }
-  return largest
+  return total
 }
 
 /**
  * Each sheet of an Excel (.xlsx) workbook as a `# Sheet: name` line and CSV.
  * Throws a TooLargeError rather than inflate past `maxInflated` bytes or
- * build a sheet past MAX_SHEET_CELLS.
+ * build sheets past MAX_SHEET_CELLS together.
  */
 export async function xlsxSheets(bytes: Uint8Array, maxInflated = MAX_INFLATED_BYTES): Promise<string[]> {
   const zip = boundedZip(bytes, maxInflated)
-  const cells = largestSheet(zip)
+  const cells = workbookCells(zip)
   if (cells > MAX_SHEET_CELLS) {
-    throw new TooLargeError(`a sheet spans ${cells} cells, more than the ${MAX_SHEET_CELLS} read_file reads`)
+    throw new TooLargeError(`its sheets span ${cells} cells, more than the ${MAX_SHEET_CELLS} read_file reads`)
   }
   const sheets = await readXlsxFile(Buffer.from(zip))
   return sheets.map(({ data, sheet }) =>
@@ -334,10 +351,11 @@ function odsRows(table: OdsNode): OdsNode[] {
 /**
  * Each sheet of an OpenDocument spreadsheet (.ods) as a `# Sheet: name` line
  * and CSV. Repeated empty rows and cells at the end (which fill a sheet out to
- * its last possible row) are dropped; a sheet that would pass
- * MAX_SHEET_CELLS throws a TooLargeError.
+ * its last possible row) are dropped. Sheets that together pass
+ * MAX_SHEET_CELLS or MAX_SHEET_TEXT, or a content.xml past
+ * MAX_ODS_CONTENT_BYTES, throw a TooLargeError.
  */
-export function odsSheets(bytes: Uint8Array, maxInflated = MAX_INFLATED_BYTES): string[] {
+export function odsSheets(bytes: Uint8Array, maxInflated = MAX_ODS_CONTENT_BYTES): string[] {
   const zip = unzipSync(boundedZip(bytes, maxInflated), {
     filter: ({ name }) => name === 'content.xml',
   })
@@ -352,10 +370,17 @@ export function odsSheets(bytes: Uint8Array, maxInflated = MAX_INFLATED_BYTES): 
   const body = (doc['document-content'] as OdsNode | undefined)?.body as OdsNode | undefined
   const spreadsheet = body?.spreadsheet as OdsNode | undefined
   const tables = (spreadsheet?.table as OdsNode[] | undefined) ?? []
-  return tables.map(odsTable)
+  const budget = { cells: MAX_SHEET_CELLS, text: MAX_SHEET_TEXT }
+  return tables.map((table) => odsTable(table, budget))
 }
 
 const COVERED_CELL_RE = /(<\/?)table:covered-table-cell/gu
+
+const tooManyCells = (): TooLargeError =>
+  new TooLargeError(`its sheets span more than the ${MAX_SHEET_CELLS} cells read_file reads`)
+
+/** How many empty rows or cells in a row a repeat keeps: more only pads. */
+const MAX_EMPTY_REPEAT = 1024
 
 /** A row's values, empty cells at the end dropped. */
 function odsRowValues(row: OdsNode): string[] {
@@ -363,9 +388,12 @@ function odsRowValues(row: OdsNode): string[] {
   for (const cell of (row['table-cell'] as OdsNode[] | undefined) ?? []) {
     const value = odsCellText(cell)
     // A repeat of an empty cell only pads; past the last value it is dropped below.
-    const count = Math.min(repeated(cell, '@number-columns-repeated'), value === '' ? 1024 : MAX_SHEET_CELLS + 1)
+    const count = Math.min(
+      repeated(cell, '@number-columns-repeated'),
+      value === '' ? MAX_EMPTY_REPEAT : MAX_SHEET_CELLS + 1
+    )
     if (values.length + count > MAX_SHEET_CELLS) {
-      throw new TooLargeError(`a sheet spans more than the ${MAX_SHEET_CELLS} cells read_file reads`)
+      throw tooManyCells()
     }
     values.push(...Array.from({ length: count }, () => value))
   }
@@ -375,23 +403,32 @@ function odsRowValues(row: OdsNode): string[] {
   return values
 }
 
-/** One table as a `# Sheet: name` line and CSV, empty rows at the end dropped. */
-function odsTable(table: OdsNode): string {
-  const lines: string[][] = []
-  let cells = 0
+/**
+ * One table as a `# Sheet: name` line and CSV, empty rows at the end dropped.
+ * Takes its cells and characters from `budget`, which every sheet shares.
+ */
+function odsTable(table: OdsNode, budget: { cells: number; text: number }): string {
+  const lines: string[] = []
+  let emptyRun = 0
   for (const row of odsRows(table)) {
     const values = odsRowValues(row)
-    const times = values.length ? repeated(row, '@number-rows-repeated') : 1
-    cells += values.length * times
-    if (cells > MAX_SHEET_CELLS) {
-      throw new TooLargeError(`a sheet spans more than the ${MAX_SHEET_CELLS} cells read_file reads`)
+    const times = repeated(row, '@number-rows-repeated')
+    if (values.length === 0) {
+      // Kept only once a row with values follows them.
+      emptyRun = Math.min(emptyRun + times, MAX_EMPTY_REPEAT)
+      continue
     }
-    for (let n = 0; n < times; n += 1) {
-      lines.push(values)
+    budget.cells -= values.length * times
+    if (budget.cells < 0) {
+      throw tooManyCells()
     }
+    const line = values.map(csvCell).join(',')
+    budget.text -= (line.length + 1) * times + emptyRun
+    if (budget.text < 0) {
+      throw new TooLargeError(`its sheets come to more than the ${MAX_SHEET_TEXT} characters read_file reads`)
+    }
+    lines.push(...Array.from({ length: emptyRun }, () => ''), ...Array.from({ length: times }, () => line))
+    emptyRun = 0
   }
-  while (lines.length && lines.at(-1)?.length === 0) {
-    lines.pop()
-  }
-  return [`# Sheet: ${String(table['@name'] ?? '')}`, ...lines.map((row) => row.map(csvCell).join(','))].join('\n')
+  return [`# Sheet: ${String(table['@name'] ?? '')}`, ...lines].join('\n')
 }

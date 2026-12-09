@@ -36,5 +36,5 @@ Not made (1):
 ## How the URL works
 
 - The URL is a capability for exactly one file: an unguessable 256-bit token bound server-side to the granting user's sign-in and that file. No bearer token is needed (or accepted) to fetch it.
-- It works **once**: the first `GET` streams the file with its `Content-Type` and a `Content-Disposition` filename, and the URL is spent. It also expires after **24 hours**, after a server restart, or once the session's access token lapses. Call the tool again for a fresh one.
+- It works **once**: the first `GET` spends it, and streams the file with its `Content-Type` and a `Content-Disposition` filename. If the mail server fails that request, the URL is spent all the same. It also expires after **24 hours**, after a server restart, or once the session's access token lapses. Call the tool again for a fresh one.
 - The file is read when the URL is fetched, so a file changed in between downloads as it is then.

@@ -27,7 +27,7 @@ import { errorResult, type ToolResult, textResult } from './result.ts'
 /** The most characters of text one result holds. */
 export const MAX_CHARS = 20_000
 /** Larger files are not downloaded to turn them into text. */
-export const MAX_READ_BYTES = 50 * 1024 * 1024
+const MAX_READ_BYTES = 50 * 1024 * 1024
 /** How much of a file of unknown kind is read to tell whether it is text. */
 const SNIFF_BYTES = 4096
 
@@ -105,7 +105,7 @@ const extensionOf = (name: string): string => {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
 }
 
-export const formOf = (entry: FileEntry): Form => {
+const formOf = (entry: FileEntry): Form => {
   const extension = extensionOf(entry.name)
   const byExtension = FORM_BY_EXTENSION[extension]
   if (byExtension) {
@@ -298,7 +298,7 @@ export const registerReadFile = (server: McpServer, deps: ReadFileDeps, getToken
       annotations: READ_ONLY,
       description:
         'Read the text of a file in the user\'s file storage, such as "what does my lease say about the notice period?": ' +
-        'PDFs (page by page), Word documents (.docx), spreadsheets (.xlsx, .ods, .csv, as CSV per sheet) and plain text or Markdown. ' +
+        'PDFs (page by page), Word documents (.docx), spreadsheets (.xlsx and .ods as CSV per sheet), and CSV, plain text or Markdown files. ' +
         `Returns up to ${MAX_CHARS.toLocaleString('en-US')} characters at a time; when more follows, the result gives the offset to read on from. ` +
         'Images, scanned PDFs and other files with no text get an answer saying so: give those to the user with download_files. ' +
         'Find the path with list_files (pass name to search). ' +

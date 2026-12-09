@@ -73,6 +73,40 @@ describe('extract', () => {
     assert.deepEqual(sheets, ['# Sheet: Costs\nItem,Amount\n"Rent, flat",950\nSame\nSame', '# Sheet: Empty'])
   })
 
+  test('empty rows between rows with values are kept', () => {
+    const sheets = odsSheets(
+      ods(
+        '<table:table table:name="Gaps">' +
+          '<table:table-row><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row>' +
+          '<table:table-row table:number-rows-repeated="2"><table:table-cell/></table:table-row>' +
+          '<table:table-row><table:table-cell/><table:table-cell><text:p>b</text:p></table:table-cell></table:table-row>' +
+          '</table:table>'
+      )
+    )
+    assert.deepEqual(sheets, ['# Sheet: Gaps\na\n\n\n,b'])
+  })
+
+  test('the cell cap counts every sheet of a workbook together', async () => {
+    // 1,000 sheets with two far-apart cells each: under the cap one by one.
+    const sheet = new TextEncoder().encode('<worksheet><c r="A1"/><c r="T101"/></worksheet>')
+    const many = zipSync(
+      Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`xl/worksheets/sheet${i}.xml`, sheet]))
+    )
+    await assert.rejects(xlsxSheets(many), TooLargeError)
+    const cell =
+      '<table:table-row><table:table-cell table:number-columns-repeated="1999"><text:p>x</text:p></table:table-cell></table:table-row>'
+    const tables = Array.from({ length: 1001 }, (_, i) => `<table:table table:name="S${i}">${cell}</table:table>`).join(
+      ''
+    )
+    assert.throws(() => odsSheets(ods(tables)), TooLargeError)
+  })
+
+  test('an OpenDocument workbook whose text passes the cap is refused', () => {
+    const long = 'x'.repeat(100_000)
+    const row = `<table:table-row table:number-rows-repeated="201"><table:table-cell><text:p>${long}</text:p></table:table-cell></table:table-row>`
+    assert.throws(() => odsSheets(ods(`<table:table table:name="Big">${row}</table:table>`)), TooLargeError)
+  })
+
   test('an OpenDocument file without content.xml is refused', () => {
     assert.throws(() => odsSheets(zipSync({ 'other.xml': new Uint8Array(1) })), NO_CONTENT_RE)
   })

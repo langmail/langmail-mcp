@@ -123,7 +123,7 @@ live('file tools against live Stalwart, Basic app password', () => {
   const accounts: string[] = []
   let token = ''
   let emptyToken = ''
-  const files = createFilesClient({ serverUrl: ADMIN_URL as string })
+  const files = createFilesClient({ serverUrl: ADMIN_URL ?? '' })
 
   beforeAll(async () => {
     const account = await createAccount(ADMIN_URL as string, localPart)
@@ -216,7 +216,7 @@ oidc('file tools against live Stalwart, hosted bearer through an OIDC directory'
   const localPart = `mcp-e2e-files-oidc-${Date.now()}`
   const token = `${TOKEN_PREFIX}${localPart}`
   let server: ReturnType<typeof Bun.serve> | undefined
-  const files = createFilesClient({ serverUrl: OIDC_URL as string })
+  const files = createFilesClient({ serverUrl: OIDC_URL ?? '' })
 
   beforeAll(async () => {
     const directories = await adminCall(OIDC_URL as string, 'x:Directory/get', { ids: null, properties: ['issuerUrl'] })

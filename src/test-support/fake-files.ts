@@ -4,7 +4,7 @@
 
 import { type FileEntry, type FilesClient, FilesError } from '../files/webdav.ts'
 
-export interface FakeFile {
+interface FakeFile {
   bytes?: Uint8Array | string
   contentType?: string
 }

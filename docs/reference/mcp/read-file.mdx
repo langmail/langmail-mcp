@@ -11,11 +11,12 @@ Returns the text of one file in the user's file storage, so the agent can answer
 | PDF | Page by page, each page under a `--- Page n of m ---` line |
 | Word (`.docx`, `.docm`) | A paragraph per line |
 | Spreadsheets (`.xlsx`, `.xlsm`, `.ods`) | Each sheet under a `# Sheet: <name>` line, as CSV |
-| Plain text, Markdown, CSV and other text files | As they are, decoded from UTF-8, UTF-16 or Windows-1252 |
+| CSV (`.csv`, `.tsv`) | As it is |
+| Plain text, Markdown and other text files | As they are, decoded from UTF-8, UTF-16 or Windows-1252 |
 
 A file whose type the tool does not know is read when it turns out to be text. A result holds up to 20,000 characters of text. When more follows, the result ends with the `offset` to call again with. A file larger than 50 MB is not read.
 
-A file with no text gets an answer saying so, not an error, and points at [`download_files`](/reference/mcp/download-files): images, audio, video, archives, older Office formats (`.doc`, `.xls`), presentations, and scanned PDFs, whose pages are pictures (the tool does not recognize text in pictures).
+A file with no text gets an answer saying so, not an error, and points at [`download_files`](/reference/mcp/download-files): images, audio, video, archives, older Office formats (`.doc`, `.xls`), OpenDocument and Apple text documents (`.odt`, `.pages`, `.numbers`), presentations, and scanned PDFs, whose pages are pictures (the tool does not recognize text in pictures).
 
 The path comes from [`list_files`](/reference/mcp/list-files) and does not need the right case. A miss lists what the nearest folder holds.
 

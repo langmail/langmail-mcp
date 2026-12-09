@@ -10,7 +10,7 @@ Each line gives an entry's full path from the top of the storage (a folder's end
 
 With `name`, the tool finds files and folders whose name contains that text, ignoring case, anywhere below `path`, and lists their full paths. The mail server has no search across the tree, so the tool walks the folders a level at a time. It stops after 200 folders or 10 seconds; when it stops before the end, it says so and asks for a narrower `path`. It shows at most 100 matches.
 
-A path does not need the right case: each part matches the one name that differs only in case. When a path is not found, the error lists what the nearest folder that exists holds, so the next call can succeed. A path that goes up with `..` is refused.
+A path does not need the right case: each part matches the one name that differs only in case. When a path is not found, the error lists what the nearest folder that exists holds, so the next call can succeed. A path that goes up with `..` is refused. A `path` that is a file gets that file's line back.
 
 To read a file's text, use [`read_file`](/reference/mcp/read-file); to give the user the file itself, [`download_files`](/reference/mcp/download-files).
 
@@ -56,4 +56,4 @@ To read a file's text, use [`read_file`](/reference/mcp/read-file); to give the 
 ## Errors
 
 - `<path> was not found. Nothing named "<name>" is in <folder>. It holds: …` — no such file or folder; the listing names what is there.
-- `"<name>" matches more than one name in <folder>, which differ only in case: … Pass the exact name.`
+- `<path> was not found. "<name>" matches more than one name in <folder>, which differ only in case: … Pass the exact name.`

@@ -17,9 +17,9 @@ import { errorResult, type ToolResult, textResult } from './result.ts'
 /** A name search lists at most this many folders, */
 export const MAX_SEARCH_FOLDERS = 200
 /** and stops after this long. */
-export const MAX_SEARCH_MS = 10_000
+const MAX_SEARCH_MS = 10_000
 /** A name search shows at most this many matches. */
-export const MAX_MATCHES = 100
+const MAX_MATCHES = 100
 /** A folder listing shows at most this many entries. */
 export const MAX_LISTED = 500
 /** Folders a name search lists at once. */
@@ -169,7 +169,7 @@ export const registerListFiles = (server: McpServer, deps: ListFilesDeps, getTok
     {
       annotations: READ_ONLY,
       description:
-        "List a folder of the user's file storage (their saved documents, not mail attachments), or find files by name anywhere below it. " +
+        "List a folder of the user's file storage (their saved documents; for email attachments use search_emails), or find files by name anywhere below it. " +
         'Each line gives the full path, file or folder, size and last change. ' +
         'Pass name to search ("where is my lease?"): it matches part of the name, ignoring case; a search over many folders stops early and says so. ' +
         'Read a file with read_file, or get it as a download link with download_files, using the path shown here.',

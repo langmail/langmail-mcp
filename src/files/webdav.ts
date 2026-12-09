@@ -44,7 +44,7 @@ export const notSetUpError = (status?: number): FilesError => new FilesError(NOT
 export const NOT_SET_UP =
   'File storage is not set up for this account: the mail server has no files for it. Nothing was read.'
 
-export interface FileRoot {
+interface FileRoot {
   /** The root's path on the server, such as /dav/file/ada%40example.com/. */
   path: string
   /** Absolute, ending in a slash. */
@@ -66,7 +66,7 @@ export interface FilesClient {
   root: (authorization: string) => Promise<FileRoot>
 }
 
-export interface FilesConfig {
+interface FilesConfig {
   /** Stalwart's base URL, such as https://mail.langmail.me. */
   serverUrl: string
 }

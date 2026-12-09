@@ -16,7 +16,7 @@ import { READ_ONLY } from './annotations.ts'
 import { formatSize, shellSafeFilename } from './format.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
-export const MAX_DOWNLOADS = 10
+const MAX_DOWNLOADS = 10
 
 const downloadFilesShape = {
   paths: z
