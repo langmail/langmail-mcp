@@ -1,0 +1,43 @@
+---
+title: "replace_file"
+description: "Replace a file in the user's file storage with new text or a file from the agent's disk, refused when the file changed since it was read."
+keywords: ["replace_file", "files", "file storage", "overwrite", "update", "etag", "webdav", "mcp tool"]
+---
+
+Replaces a file in the user's file storage with new contents: text the agent wrote, or a file from the agent's own disk through a single-use upload URL. The previous contents are gone, so this is the one file tool marked destructive; the agent uses it only when the user asked for that file to be updated or overwritten.
+
+The tool reads the file's version (its ETag) and writes only over that version (`If-Match`). A file that changed in between, by the user or another app, is refused rather than overwritten. An upload URL carries the version it was issued for, so a file changed before the upload is refused too.
+
+To add a file, use [`save_file`](/reference/mcp/save-file) or [`upload_files`](/reference/mcp/upload-files), which never replace anything. [`list_files`](/reference/mcp/list-files) finds the path.
+
+## Parameters
+
+<ParamField body="path" type="string" required>
+  The file to replace, such as `/Projects/Alpha/notes.md`. Case does not need to match. A folder is refused.
+</ParamField>
+
+<ParamField body="text" type="string">
+  The new contents of a text file, such as notes, Markdown or CSV, up to 25 MB as UTF-8. A PDF, image or other binary file needs `localFile`. Pass this or `localFile`, not both.
+</ParamField>
+
+<ParamField body="localFile" type="object">
+  Replace the file with one from the agent's disk: the result is an upload URL to `PUT` it to, which works as [`upload_files`](/reference/mcp/upload-files)' URLs do. Pass this or `text`, not both.
+
+  - `sizeBytes` (integer): the new file's size, if known. Over 25 MB is refused before the upload, and so is a file the storage has no room for.
+</ParamField>
+
+## Example
+
+```json Call
+{ "path": "/projects/alpha/notes.md", "text": "# Kick-off\n\n- Budget agreed\n- Start in May\n" }
+```
+
+```text Result
+Replaced /Projects/Alpha/notes.md (42 B, text/markdown). The previous contents are gone.
+```
+
+## Errors
+
+- `/Projects/Alpha/notes.md changed or was removed since it was read. Nothing was replaced. Tell the user; replace it only if they still want to, after reading the current version with read_file.`
+- `The user's file storage is full (507). Nothing was replaced; the file is as it was. …`
+- A path that is not found lists what the nearest folder holds, and names `save_file` and `upload_files` for a new file.

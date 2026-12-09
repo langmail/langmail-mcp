@@ -5,7 +5,8 @@
 //   read-only    reads the account: search, get, preview, download, list,
 //                read files.
 //   no-send      also changes the account itself: filing, flags, trash, drafts
-//                (a staged reply or forward included), uploads, calendars,
+//                (a staged reply or forward included), uploads, saved and
+//                replaced files, folders, calendars,
 //                personal events (ones nobody else is on), moving events,
 //                contacts, mail rules without a forward action, ending a share.
 //                Nothing leaves the account and nobody else is told.
@@ -68,6 +69,7 @@ export const TOOL_ACCESS = {
   create_calendar_event: 'no-send',
   create_contact: 'no-send',
   create_draft: 'no-send',
+  create_folder: 'no-send',
   create_mail_rule: 'no-send',
   create_task: 'no-send',
   delete_calendar_event: 'no-send',
@@ -79,6 +81,8 @@ export const TOOL_ACCESS = {
   move_calendar_events: 'no-send',
   move_emails: 'no-send',
   remove_email_addresses: 'no-send',
+  replace_file: 'no-send',
+  save_file: 'no-send',
   set_default_from: 'no-send',
   stop_sharing_calendar: 'no-send',
   trash_emails: 'no-send',
@@ -90,6 +94,7 @@ export const TOOL_ACCESS = {
   update_task: 'no-send',
   update_task_list: 'no-send',
   upload_attachments: 'no-send',
+  upload_files: 'no-send',
 
   // everything
   forward_message: 'everything',

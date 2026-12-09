@@ -1,0 +1,40 @@
+---
+title: "save_file"
+description: "Save text the agent wrote as a new file in a folder of the user's file storage. Never replaces a file."
+keywords: ["save_file", "files", "file storage", "save", "write", "webdav", "mcp tool"]
+---
+
+Saves text the agent wrote, such as notes, a summary or a CSV, as a new file in a folder of the user's file storage. The file's type comes from the name's extension (`notes.md` is `text/markdown`, an unknown extension is `text/plain`), stored as UTF-8.
+
+It never replaces a file. When the name is taken, nothing is saved and the result says so; the agent then asks the user and uses [`replace_file`](/reference/mcp/replace-file) only if they want the old file replaced. The folder must exist: make it with [`create_folder`](/reference/mcp/create-folder). For a file on the agent's own disk, such as a PDF or a scan, use [`upload_files`](/reference/mcp/upload-files), so its bytes never pass through the conversation.
+
+## Parameters
+
+<ParamField body="folder" type="string" default="/">
+  The folder to save into, such as `/Projects/Alpha`, from the top of the user's files. Case does not need to match. Omit for the top.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  The new file's name with its extension, such as `notes.md`. One name: no slashes, not `.` or `..`, no control characters, at most 255 characters.
+</ParamField>
+
+<ParamField body="text" type="string" required>
+  The file's contents, up to 25 MB as UTF-8.
+</ParamField>
+
+## Example
+
+```json Call
+{ "folder": "projects/alpha", "name": "notes.md", "text": "# Kick-off\n\n- Budget agreed\n" }
+```
+
+```text Result
+Saved /Projects/Alpha/notes.md (28 B, text/markdown).
+```
+
+## Errors
+
+- `/Projects/Alpha/notes.md already exists. Nothing was saved. Save under another name, or ask the user whether to replace it, then use replace_file.`
+- `/Projects/Beta was not found. Nothing named "Beta" is in /Projects. It holds: Alpha/. Make a new folder with create_folder. Nothing was saved.`
+- `The user's file storage is full (507). Nothing was saved. Tell the user: they need to make room in their files first.` The mail server stores a file whole or not at all, so no partial file is left.
+- A name with a slash, or text over 25 MB, is refused before anything is sent.

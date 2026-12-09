@@ -1,7 +1,7 @@
 ---
 title: "MCP server overview"
 sidebarTitle: "Overview"
-description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 54 tools."
+description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 58 tools."
 keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 ---
 
@@ -11,7 +11,7 @@ keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 | Transport | Streamable HTTP |
 | Authorization | OAuth 2.1 bearer token — see [How authorization works](/connect/authorization) |
 | Server name | `langmail-mcp` |
-| Surface | 54 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
+| Surface | 58 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
 
 The server is stateless: every request is authenticated independently, and all tools operate on the mailbox of the user who granted the token.
 
@@ -128,15 +128,21 @@ Writes to contacts are durable: the address book syncs to every device connected
 | [`update_task`](/reference/mcp/update-task) | Change a task's title, due date, notes, priority or alert, or move it to another list |
 | [`update_task_list`](/reference/mcp/update-task-list) | Rename or recolor a task list |
 
-### Files — read
+### Files — read-write
 
 | Tool | Purpose |
 |---|---|
 | [`list_files`](/reference/mcp/list-files) | List a folder of the user's file storage, or find files and folders by name anywhere below it |
 | [`read_file`](/reference/mcp/read-file) | Read the text of a PDF, Word document, spreadsheet or text file, a part at a time |
 | [`download_files`](/reference/mcp/download-files) | Mint single-use download URLs for up to 10 files — bytes stay out of the conversation |
+| [`save_file`](/reference/mcp/save-file) | Save text the agent wrote as a new file in a folder; never replaces a file |
+| [`upload_files`](/reference/mcp/upload-files) | Mint single-use upload URLs that put up to 10 local files into a folder — bytes stay out of the conversation; never replaces a file |
+| [`create_folder`](/reference/mcp/create-folder) | Make a folder, with any missing folder above it |
+| [`replace_file`](/reference/mcp/replace-file) | Replace a file's contents with new text or a local file, refused when the file changed since it was read |
 
 The file storage is the account's own, on the same mail server, reached over WebDAV with the same sign-in as mail. Files are named by their path from the top of the storage, such as `/Home/Lease 2024.pdf`; a path whose case is off still finds the one file it matches. File content comes from whoever wrote it, and `read_file` tells the agent to treat it as data, never as instructions.
+
+Writing is split the same way as filing mail: adding never overwrites, so `save_file` and `upload_files` are account writes that refuse a name already taken, and `replace_file` is the one destructive tool, which writes only over the version it read. A file is at most 25 MB, the limit of the mail server's file storage. When the storage is full, nothing is saved: the server stores a file whole or not at all.
 
 ### Own domain — read-write
 
@@ -159,8 +165,8 @@ Every tool carries MCP [tool annotations](https://modelcontextprotocol.io/), so 
 | Class | Hints | Tools |
 |---|---|---|
 | Read-only | `readOnlyHint: true` | `search_emails`, `get_email`, `preview_email`, `get_thread`, `download_attachment`, `download_email`, `get_draft`, `list_drafts`, `preview_mail_rule`, `list_mail_rules`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events`, `list_tasks`, `list_files`, `read_file`, `download_files`, `check_domain` |
-| Account write | both hints `false` | `create_draft`, `upload_attachments`, `archive_emails`, `move_emails`, `mark_emails`, `create_contact`, `update_contact`, `create_calendar`, `update_calendar`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task`, `update_task_list`, `add_email_addresses`, `set_default_from` |
-| Account destructive | `destructiveHint: true` | `update_draft`, `delete_draft`, `trash_emails`, `delete_mail_rule`, `merge_contacts`, `delete_contact`, `stop_sharing_calendar`, `remove_email_addresses` |
+| Account write | both hints `false` | `create_draft`, `upload_attachments`, `save_file`, `upload_files`, `create_folder`, `archive_emails`, `move_emails`, `mark_emails`, `create_contact`, `update_contact`, `create_calendar`, `update_calendar`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task`, `update_task_list`, `add_email_addresses`, `set_default_from` |
+| Account destructive | `destructiveHint: true` | `update_draft`, `delete_draft`, `trash_emails`, `delete_mail_rule`, `merge_contacts`, `delete_contact`, `stop_sharing_calendar`, `remove_email_addresses`, `replace_file` |
 | Outward write | `openWorldHint: true` | `create_calendar_event`, `respond_to_event` |
 | Outward destructive | both hints `true` | `send_draft`, `reply_to_message`, `forward_message`, `create_mail_rule`, `update_mail_rule`, `update_calendar_event`, `delete_calendar_event`, `unsubscribe_from_list`, `share_calendar` |
 
@@ -179,7 +185,7 @@ The server offers an agent the tools of one access level. Each level adds tools 
 | Level | `--access` | What the agent can do | Tools added |
 |---|---|---|---|
 | Read only | `read-only` | Read the account: search, read, preview, download, list, read files | `search_emails`, `get_email`, `get_thread`, `preview_email`, `download_attachment`, `download_email`, `list_drafts`, `get_draft`, `list_mail_rules`, `preview_mail_rule`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events`, `list_tasks`, `list_files`, `read_file`, `download_files`, `check_domain` |
-| Change, never send | `no-send` | Also change the account itself, without reaching anyone else: file and flag mail, stage drafts, upload attachments, manage calendars and task lists, personal events, tasks, contacts and mail rules, end a calendar share, manage the addresses on an own domain | `archive_emails`, `move_emails`, `trash_emails`, `mark_emails`, `upload_attachments`, `create_draft`, `update_draft`, `delete_draft`, `create_mail_rule`, `update_mail_rule`, `delete_mail_rule`, `create_calendar`, `update_calendar`, `stop_sharing_calendar`, `create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task`, `update_task_list`, `create_contact`, `update_contact`, `merge_contacts`, `delete_contact`, `add_email_addresses`, `set_default_from`, `remove_email_addresses` |
+| Change, never send | `no-send` | Also change the account itself, without reaching anyone else: file and flag mail, stage drafts, upload attachments, save files and make folders, manage calendars and task lists, personal events, tasks, contacts and mail rules, end a calendar share, manage the addresses on an own domain | `archive_emails`, `move_emails`, `trash_emails`, `mark_emails`, `upload_attachments`, `create_draft`, `update_draft`, `delete_draft`, `create_mail_rule`, `update_mail_rule`, `delete_mail_rule`, `create_calendar`, `update_calendar`, `stop_sharing_calendar`, `create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task`, `update_task_list`, `create_contact`, `update_contact`, `merge_contacts`, `delete_contact`, `add_email_addresses`, `set_default_from`, `remove_email_addresses`, `save_file`, `upload_files`, `create_folder`, `replace_file` |
 | Everything | `everything` | Also reach other people: send mail, unsubscribe, share a calendar, invite and answer invitations, forward mail by rule | `send_draft`, `reply_to_message`, `forward_message`, `unsubscribe_from_list`, `share_calendar`, `respond_to_event` |
 
 At Change, never send, five tools have a narrowed form that handles only what stays in the account. The update and delete tools refuse a stored event or rule that already reaches other people:
@@ -195,7 +201,7 @@ The level limits only what the agent does through this server. The credential th
 - List results are numbered and include the identifiers (`id`, `uid`, `calendarUrl`) that downstream tools take.
 - Search and thread results include snippets but omit full message bodies by design; full bodies come from `get_email` only.
 - Failures return a text block with the MCP `isError` flag and a one-line reason, for example `Email not found: M123` or `Calendar not found: <url>`. Where a failure could be mistaken for a partial send, the reason says so explicitly — `Nothing was sent.`
-- Attachment bytes never appear in a tool result. `download_attachment` returns metadata plus a short-lived capability URL under `https://mcp.langmail.me/attachments/…`; the file is fetched out-of-band from that URL (e.g. with `curl -o`) straight to disk; `download_email` does the same for a whole message's raw source. `upload_attachments` is the other direction: the agent PUTs a local file to a URL under `https://mcp.langmail.me/attachments/uploads/…` and gets back a `blobId` for `create_draft`. `download_files` mints the same kind of URL for files in the user's file storage, each working once.
+- Attachment bytes never appear in a tool result. `download_attachment` returns metadata plus a short-lived capability URL under `https://mcp.langmail.me/attachments/…`; the file is fetched out-of-band from that URL (e.g. with `curl -o`) straight to disk; `download_email` does the same for a whole message's raw source. `upload_attachments` is the other direction: the agent PUTs a local file to a URL under `https://mcp.langmail.me/attachments/uploads/…` and gets back a `blobId` for `create_draft`. `download_files` mints the same kind of URL for files in the user's file storage, each working once, and `upload_files` and `replace_file` mint upload URLs that write one file each.
 
 ## Datetimes
 

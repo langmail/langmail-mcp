@@ -16,8 +16,8 @@ import { z } from 'zod'
 
 import { attachEntry, UNREFERENCED_BLOB_TTL_MINUTES } from '../attachments/upload.ts'
 import {
+  type AttachmentTicketInput,
   UPLOAD_TICKET_TTL_MINUTES,
-  type UploadTicketInput,
   type UploadTicketStore,
 } from '../attachments/upload-tickets.ts'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, mimeTypeFor } from '../drafts/attachments.ts'
@@ -65,7 +65,7 @@ export const uploadAttachmentsInput = z.object(uploadAttachmentsShape)
 export type UploadAttachmentsArgs = z.infer<typeof uploadAttachmentsInput>
 
 export interface UploadAttachmentsDeps {
-  mintUploadTicket: (input: UploadTicketInput) => { expiresAt: number; token: string }
+  mintUploadTicket: (input: AttachmentTicketInput) => { expiresAt: number; token: string }
   // Base URL minted links live under, e.g. https://mcp.langmail.me.
   publicUrl: string
   resolveAccountId: (authorization: string) => Promise<string>
@@ -151,8 +151,9 @@ export const registerUploadAttachments = (
       description:
         'Get short-lived upload URLs for files on your own disk that should go out as email attachments, ' +
         'so their bytes never pass through the conversation. Use it for any local file — a PDF, a scan, a ' +
-        'spreadsheet — instead of reading it as base64 into create_draft’s `content`; use `blobId` ' +
-        'straight away instead when the file is already in the mailbox. The result is one URL and curl ' +
+        'spreadsheet — instead of reading it as base64 into create_draft’s `content`; to put a file into the ' +
+        "user's file storage, use upload_files instead. Use `blobId` " +
+        'straight away when the file is already in the mailbox. The result is one URL and curl ' +
         "command per file: PUT the file to it (`curl -sS -T '<file>' '<url>'`), and the response is JSON " +
         'with a `blobId`. Pass that `blobId` with the `filename` and `mimeType` the result lists in the ' +
         `\`attachments\` of create_draft or update_draft within ${UNREFERENCED_BLOB_TTL_MINUTES} minutes. Up to ` +

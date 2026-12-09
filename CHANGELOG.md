@@ -1,3 +1,10 @@
+## [0.17.1](https://github.com/langmail/langmail-mcp/compare/v0.17.0...v0.17.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **tools:** tell an agent removing addresses without a domain that there is nothing to remove ([#139](https://github.com/langmail/langmail-mcp/issues/139)) ([3c09125](https://github.com/langmail/langmail-mcp/commit/3c091250991f72c74947a99c030db83ae37989ef)), closes [#138](https://github.com/langmail/langmail-mcp/issues/138)
+
 # [0.17.0](https://github.com/langmail/langmail-mcp/compare/v0.16.0...v0.17.0) (2026-12-09)
 
 

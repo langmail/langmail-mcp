@@ -8,13 +8,20 @@
 // the model. Unlike downloads, a ticket is single-use: `take` removes it, so a
 // leaked URL is worth at most one blob, and the TTL is short because the agent
 // uploads straight after asking.
+//
+// upload_files and replace_file mint a file ticket instead: it binds the
+// token to one path in the user's file storage (its WebDAV URL, built at mint
+// time from the user's file root) and to the condition the write must meet,
+// so a PUT to the URL can neither pick another path nor overwrite a file by
+// accident.
 
+import { type WriteCondition } from '../files/webdav.ts'
 import { mintToken } from './tickets.ts'
 
 export const UPLOAD_TICKET_TTL_MINUTES = 15
 const UPLOAD_TICKET_TTL_MS = UPLOAD_TICKET_TTL_MINUTES * 60 * 1000
 
-export interface UploadTicket {
+export interface AttachmentUploadTicket {
   accountId: string
   // Full Authorization header value forwarded to Stalwart on upload.
   authorization: string
@@ -25,7 +32,26 @@ export interface UploadTicket {
   type: string
 }
 
-export type UploadTicketInput = Omit<UploadTicket, 'expiresAt'>
+// One file in the user's file storage, written once.
+export interface FileUploadTicket {
+  authorization: string
+  // `create` for upload_files; `ifMatch` with the ETag replace_file read.
+  condition: WriteCondition
+  expiresAt: number
+  // The file's WebDAV URL on Stalwart.
+  fileUrl: string
+  // The file's path as the agent sees it, such as /Scans/scan.pdf.
+  path: string
+  type: string
+}
+
+export type UploadTicket = AttachmentUploadTicket | FileUploadTicket
+
+export type AttachmentTicketInput = Omit<AttachmentUploadTicket, 'expiresAt'>
+
+export type FileUploadTicketInput = Omit<FileUploadTicket, 'expiresAt'>
+
+export type UploadTicketInput = AttachmentTicketInput | FileUploadTicketInput
 
 export interface UploadTicketStore {
   // The ticket, without spending it — null when unknown, used, or expired.

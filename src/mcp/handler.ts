@@ -44,6 +44,7 @@ import {
 } from '../tools/create-calendar-event.ts'
 import { registerCreateContact } from '../tools/create-contact.ts'
 import { registerCreateDraft } from '../tools/create-draft.ts'
+import { registerCreateFolder } from '../tools/create-folder.ts'
 import { registerCreateMailRule } from '../tools/create-mail-rule.ts'
 import { makeLiveDeps as makeCreateTaskDeps, registerCreateTask } from '../tools/create-task.ts'
 import { defaultSenderFor } from '../tools/custom-domain-common.ts'
@@ -85,8 +86,10 @@ import { makeLiveDeps as makePreviewEmailDeps, registerPreviewEmail } from '../t
 import { registerPreviewMailRule } from '../tools/preview-mail-rule.ts'
 import { registerReadFile } from '../tools/read-file.ts'
 import { registerRemoveEmailAddresses } from '../tools/remove-email-addresses.ts'
+import { registerReplaceFile } from '../tools/replace-file.ts'
 import { registerReplyToMessage } from '../tools/reply-to-message.ts'
 import { makeLiveDeps as makeRespondToEventDeps, registerRespondToEvent } from '../tools/respond-to-event.ts'
+import { registerSaveFile } from '../tools/save-file.ts'
 import { makeLiveDeps as makeSearchContactsDeps, registerSearchContacts } from '../tools/search-contacts.ts'
 import { makeLiveDeps as makeSearchEmailsDeps, registerSearchEmails } from '../tools/search-emails.ts'
 import { registerSendDraft } from '../tools/send-draft.ts'
@@ -106,6 +109,7 @@ import { registerUpdateMailRule } from '../tools/update-mail-rule.ts'
 import { makeLiveDeps as makeUpdateTaskDeps, registerUpdateTask } from '../tools/update-task.ts'
 import { makeLiveDeps as makeUpdateTaskListDeps, registerUpdateTaskList } from '../tools/update-task-list.ts'
 import { makeLiveDeps as makeUploadAttachmentsDeps, registerUploadAttachments } from '../tools/upload-attachments.ts'
+import { registerUploadFiles } from '../tools/upload-files.ts'
 import { buildInstructions } from './instructions.ts'
 import { instrumentToolLogging } from './tool-logging.ts'
 
@@ -222,6 +226,9 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // each credential's file root is looked up once.
   const files = createFilesClient({ serverUrl: cfg.stalwartUrl })
   const downloadFilesDeps = { files, mintTicket: cfg.tickets.mint, publicUrl: cfg.publicUrl }
+  // upload_files and replace_file mint into the same upload ticket store as
+  // upload_attachments; the /attachments/uploads/:token route redeems both.
+  const fileUploadDeps = { files, mintUploadTicket: cfg.uploadTickets.mint, publicUrl: cfg.publicUrl }
 
   const instructionsByLevel = new Map<AccessLevel, string>()
   const instructionsFor = (level: AccessLevel): string => {
@@ -336,6 +343,10 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     registerListFiles(server, { files }, () => ctx.token)
     registerReadFile(server, { files }, () => ctx.token)
     registerDownloadFiles(server, downloadFilesDeps, () => ctx.token)
+    registerSaveFile(server, { files }, () => ctx.token)
+    registerUploadFiles(server, fileUploadDeps, () => ctx.token)
+    registerCreateFolder(server, { files }, () => ctx.token)
+    registerReplaceFile(server, fileUploadDeps, () => ctx.token)
     registerCreateDraft(
       server,
       drafts,

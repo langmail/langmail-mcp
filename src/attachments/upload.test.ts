@@ -1,9 +1,10 @@
 import { describe, expect, mock, test } from 'bun:test'
 
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
+import { MAX_FILE_BYTES } from '../files/webdav.ts'
 import { type JmapLive } from '../jmap/index.ts'
 import { createAttachmentUpload } from './upload.ts'
-import { createUploadTicketStore, type UploadTicketInput } from './upload-tickets.ts'
+import { createUploadTicketStore, type FileUploadTicketInput, type UploadTicketInput } from './upload-tickets.ts'
 
 const STALWART = 'https://mail.example.com'
 const PUBLIC = 'https://mcp.example.com'
@@ -182,5 +183,128 @@ describe('attachment upload', () => {
     const res = await withFetch(f, () => upload(token, put('a')))
     expect(res.status).toBe(502)
     expect(((await res.json()) as { message: string }).message).toContain('nothing was stored')
+  })
+})
+
+describe('file upload', () => {
+  const FILE_URL = `${STALWART}/dav/file/ada%40example.com/Scans/scan.pdf`
+
+  const setupFile = (condition: FileUploadTicketInput['condition'] = { create: true }) => {
+    const tickets = createUploadTicketStore()
+    const upload = createAttachmentUpload(live, tickets)
+    const { token } = tickets.mint({
+      authorization: 'Bearer stalwart-tok',
+      condition,
+      fileUrl: FILE_URL,
+      path: '/Scans/scan.pdf',
+      type: 'application/pdf',
+    })
+    return { token, upload }
+  }
+
+  const stalwartAnswers = (status: number) =>
+    mock((_url: string, _init?: RequestInit) => Promise.resolve(new Response(null, { status })))
+
+  test('a create writes the body to the bound file only when nothing is there', async () => {
+    const { token, upload } = setupFile()
+    const f = stalwartAnswers(201)
+    const bytes = new TextEncoder().encode('%PDF-1.7 scan')
+    const res = await withFetch(f, () => upload(token, put(bytes, { 'content-type': 'text/html' })))
+    expect(res.status).toBe(200)
+    const [url, init] = f.mock.calls[0] ?? []
+    expect(url).toBe(FILE_URL)
+    expect(init?.method).toBe('PUT')
+    const headers = init?.headers as Record<string, string>
+    expect(headers).toMatchObject({
+      authorization: 'Bearer stalwart-tok',
+      'content-type': 'application/pdf',
+      'if-none-match': '*',
+    })
+    expect(new Uint8Array(init?.body as Uint8Array)).toEqual(bytes)
+    const body = (await res.json()) as Record<string, unknown>
+    expect(body).toMatchObject({ saved: '/Scans/scan.pdf', size: bytes.byteLength })
+    expect(JSON.stringify(body)).not.toContain('stalwart-tok')
+  })
+
+  test('a replace sends If-Match with the version it was issued for', async () => {
+    const { token, upload } = setupFile({ ifMatch: '"v1"' })
+    const f = stalwartAnswers(204)
+    const res = await withFetch(f, () => upload(token, put('new')))
+    expect(res.status).toBe(200)
+    const headers = (f.mock.calls[0]?.[1]?.headers ?? {}) as Record<string, string>
+    expect(headers['if-match']).toBe('"v1"')
+    expect(((await res.json()) as Record<string, unknown>).replaced).toBe('/Scans/scan.pdf')
+  })
+
+  test('a file already there, or changed, is a conflict that names the tool for a new URL', async () => {
+    const created = setupFile()
+    const res = await withFetch(stalwartAnswers(412), () => created.upload(created.token, put('a')))
+    expect(res.status).toBe(412)
+    const body = (await res.json()) as { error: string; message: string }
+    expect(body.error).toBe('conflict')
+    expect(body.message).toContain('already exists. Nothing was saved.')
+    expect(body.message).toContain('call upload_files for a new one')
+
+    const replaced = setupFile({ ifMatch: '"v1"' })
+    const changed = await withFetch(stalwartAnswers(412), () => replaced.upload(replaced.token, put('a')))
+    const message = ((await changed.json()) as { message: string }).message
+    expect(message).toContain('changed or was removed since it was read')
+    expect(message).toContain('call replace_file for a new one')
+  })
+
+  test('a missing folder is folder_missing, any other refusal a 502, and redirects are never followed', async () => {
+    const missing = setupFile()
+    const f = stalwartAnswers(409)
+    const res = await withFetch(f, () => missing.upload(missing.token, put('a')))
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { error: string }).error).toBe('folder_missing')
+    expect(f.mock.calls[0]?.[1]?.redirect).toBe('manual')
+
+    const other = setupFile()
+    const failed = await withFetch(stalwartAnswers(500), () => other.upload(other.token, put('a')))
+    expect(failed.status).toBe(502)
+    const body = (await failed.json()) as { error: string; message: string }
+    expect(body.error).toBe('upstream_error')
+    expect(body.message).toContain('Nothing was saved')
+  })
+
+  test('an empty file is a file', async () => {
+    const { token, upload } = setupFile()
+    const f = stalwartAnswers(201)
+    const res = await withFetch(f, () => upload(token, put(null)))
+    expect(res.status).toBe(200)
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  test('full storage is a 507 that says nothing was saved', async () => {
+    const { token, upload } = setupFile()
+    const res = await withFetch(stalwartAnswers(507), () => upload(token, put('a')))
+    expect(res.status).toBe(507)
+    const body = (await res.json()) as { error: string; message: string }
+    expect(body.error).toBe('storage_full')
+    expect(body.message).toContain('Nothing was saved')
+  })
+
+  test('an upload cut off halfway never reaches the mail server', async () => {
+    const { token, upload } = setupFile()
+    const f = stalwartAnswers(201)
+    const stream = new ReadableStream<Uint8Array>({
+      pull: (controller) => {
+        controller.error(new Error('connection reset'))
+      },
+    })
+    const res = await withFetch(f, () => upload(token, put(stream)))
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { message: string }).message).toContain('upload_files')
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  test('a declared oversize body names the file limit and keeps the URL', async () => {
+    const { token, upload } = setupFile()
+    const f = stalwartAnswers(201)
+    const res = await withFetch(f, () => upload(token, put('a', { 'content-length': String(MAX_FILE_BYTES + 1) })))
+    expect(res.status).toBe(413)
+    expect(((await res.json()) as { message: string }).message).toContain("a file in the user's files can be")
+    expect(f).not.toHaveBeenCalled()
   })
 })
