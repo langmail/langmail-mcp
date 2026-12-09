@@ -1,3 +1,10 @@
+# [0.19.0](https://github.com/langmail/langmail-mcp/compare/v0.18.0...v0.19.0) (2026-12-09)
+
+
+### Features
+
+* **files:** move, copy, rename and delete files in the user’s file storage ([#145](https://github.com/langmail/langmail-mcp/issues/145)) ([df02756](https://github.com/langmail/langmail-mcp/commit/df027565eaea0b8bd3f2e014e81e305e72553ce0)), closes [#123](https://github.com/langmail/langmail-mcp/issues/123)
+
 # [0.18.0](https://github.com/langmail/langmail-mcp/compare/v0.17.1...v0.18.0) (2026-12-09)
 
 
