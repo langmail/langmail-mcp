@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { type FilesClient } from '../files/webdav.ts'
 import { numberedName, storedName } from '../files/write.ts'
-import { type BlobReadParams, type EmailDetailRecord } from '../jmap/index.ts'
+import { type BlobReadParams, type EmailDetailRecord, JmapError } from '../jmap/index.ts'
 import { fakeFiles } from '../test-support/fake-files.ts'
 import { type SaveAttachmentsArgs, type SaveAttachmentsDeps, saveAttachments } from './save-attachments.ts'
 
@@ -163,4 +163,51 @@ describe('the names attachments are stored under', () => {
     expect(numberedName('README', 3)).toBe('README (3)')
     expect(numberedName('.env', 2)).toBe('.env (2)')
   })
+})
+
+describe('save_attachments when the mailbox fails', () => {
+  test('an attachment that cannot be read is refused alone, and the result still names what was saved', async () => {
+    const files = tree()
+    const base = deps(files)
+    const result = await saveAttachments(
+      {
+        ...base,
+        blobRead: (p) => (p.blobId === 'Gr2' ? Promise.reject(new JmapError(404, 'gone')) : base.blobRead(p)),
+      },
+      { args: { emails: [{ emailId: 'M1' }, { emailId: 'M2' }], folder: '/Taxes/2025' }, token: TOKEN }
+    )
+    expect(result.isError).toBeUndefined()
+    expect(text(result)).toBe(
+      [
+        'Saved 1 attachment(s) to /Taxes/2025/: /Taxes/2025/receipt.pdf.',
+        'Not saved (1): invoice.pdf (could not be read from the mailbox (HTTP 404); try this one again).',
+      ].join('\n')
+    )
+  })
+
+  test('an email list the mail server refuses saves nothing and says to try again', async () => {
+    const result = await saveAttachments(
+      { ...deps(tree()), emailGetDetail: () => Promise.reject(new JmapError(503, 'down')) },
+      { args: { emails: [{ emailId: 'M1' }], folder: '/Taxes/2025' }, token: TOKEN }
+    )
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('HTTP 503. Nothing was saved')
+  })
+
+  test('an email with only inline images says how to save one', async () => {
+    const files = fakeFiles({ Logos: null })
+    const result = await saveAttachments(
+      {
+        ...deps(files),
+        emailGetDetail: () =>
+          Promise.resolve([{ ...EMAILS[0], attachments: EMAILS[0]?.attachments?.slice(1) }] as EmailDetailRecord[]),
+      },
+      { args: { emails: [{ emailId: 'M1' }], folder: '/Logos' }, token: TOKEN }
+    )
+    expect(text(result)).toContain('it has only inline images; name one by blobId to save it')
+  })
+})
+
+test('a hidden right-to-left override in a sender\'s name becomes "_"', () => {
+  expect(storedName('invoice‮fdp.exe')).toBe('invoice_fdp.exe')
 })

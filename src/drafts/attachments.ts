@@ -57,8 +57,8 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 
 export const MAX_ATTACHMENTS = 10
 
-// The most files a folder given as `path` may hold, at any depth, before it is
-// refused rather than zipped.
+// The most files and folders a folder given as `path` may hold, at any depth,
+// before it is refused rather than zipped.
 export const MAX_ZIPPED_FILES = 500
 
 const DEFAULT_MIME_TYPE = 'application/octet-stream'
@@ -201,9 +201,9 @@ const overBudget = (): string =>
 // leaves nothing uploaded. `budget` is what the 25 MB upload cap leaves.
 type StoredRead = { bytes: Uint8Array; name: string; type: string | undefined } | { error: string }
 
-const missingPath = (path: string, message: string): string =>
+const missingPath = (message: string): string =>
   `${message} Nothing was staged. \`path\` names a file in the user's file storage, not on your disk: ` +
-  `find it with list_files, or upload a file from your disk with upload_attachments. (${path})`
+  'find it with list_files, or upload a file from your disk with upload_attachments.'
 
 // Every file under `folder`, at any depth, with its path inside the folder.
 const walkFolder = async (
@@ -213,18 +213,21 @@ const walkFolder = async (
 ): Promise<{ entries: { entry: FileEntry; inside: string }[] } | { error: string }> => {
   const found: { entry: FileEntry; inside: string }[] = []
   const queue: FileEntry[] = [folder]
+  let walked = 0
   for (let next = queue.shift(); next; next = queue.shift()) {
     const { children } = await files.list(authorization, next.segments)
     for (const child of children) {
+      walked += 1
       if (child.folder) {
         queue.push(child)
-        continue
+      } else {
+        found.push({ entry: child, inside: child.segments.slice(folder.segments.length).join('/') })
       }
-      found.push({ entry: child, inside: child.segments.slice(folder.segments.length).join('/') })
-      if (found.length > MAX_ZIPPED_FILES) {
+      // Folders count too: each one costs a listing.
+      if (walked > MAX_ZIPPED_FILES) {
         return {
           error:
-            `${displayPath(folder.segments)} holds more than ${MAX_ZIPPED_FILES} files, too many to attach as one ` +
+            `${displayPath(folder.segments)} holds more than ${MAX_ZIPPED_FILES} files and folders, too many to attach as one ` +
             '.zip, so nothing was staged. Attach a smaller folder or the files that matter.',
         }
       }
@@ -241,7 +244,7 @@ const readStored = async (
 ): Promise<StoredRead> => {
   const resolved = await resolvePath(files, authorization, path)
   if (!resolved.ok) {
-    return { error: missingPath(path, resolved.message) }
+    return { error: missingPath(resolved.message) }
   }
   const { entry } = resolved
   if (!entry.folder) {
@@ -281,13 +284,27 @@ const readStored = async (
     read += got.bytes.length
     zipped[inside] = got.bytes
   }
-  return { bytes: zipSync(zipped), name: `${entry.name}.zip`, type: 'application/zip' }
+  // Stored, not deflated: the documents a folder holds (PDFs, scans, photos)
+  // are compressed already, and deflating up to 25 MB synchronously would
+  // stall every other request on the server.
+  const bytes = zipSync(zipped, { level: 0 })
+  // The zip's headers come on top of the files' bytes.
+  if (bytes.length > budget) {
+    return { error: overBudget() }
+  }
+  return { bytes, name: `${entry.name}.zip`, type: 'application/zip' }
 }
 
 // A stored path's refusal, or a files error the agent can act on.
 const storedFailure = (error: unknown): { error: string } => {
   if (error instanceof FilesError || error instanceof PathError) {
     return { error: `${error.message} Nothing was staged.` }
+  }
+  // The WebDAV request's own deadline, which also bounds reading the body.
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return {
+      error: "The mail server's file storage did not answer in time, so nothing was staged. Try again.",
+    }
   }
   throw error
 }

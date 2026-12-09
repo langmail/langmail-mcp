@@ -11,7 +11,7 @@ import { type FileEntry, type FilesClient } from './webdav.ts'
 const MAX_NAME_LENGTH = 255
 const CONTROL_RE = /\p{Cc}/u
 const SEPARATOR_RE = /[/\\]/u
-const UNSAFE_RE = /[/\\\p{Cc}]/gu
+const UNSAFE_RE = /[/\\\p{Cc}\p{Cf}]/gu
 const EXTENSION_RE = /(?<=.)\.[^.\s]{1,10}$/u
 
 /**
@@ -86,7 +86,8 @@ export const quotaProblem = async (
 
 /**
  * A name from elsewhere (an attachment's) made into one a file can have:
- * slashes and control characters become "_", outer spaces go, and a name too
+ * slashes, control and format characters (a right-to-left override that
+ * disguises an extension) become "_", outer spaces go, and a name too
  * long is cut, keeping its extension. With no name left, "attachment" with
  * the extension of its media type.
  */

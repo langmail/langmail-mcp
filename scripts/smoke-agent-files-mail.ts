@@ -106,6 +106,15 @@ const label = new Map<string, string>([
   [OLD, 'invoice 2024'],
 ])
 
+/** What is at the top of the storage, files and folders (encoded segments). */
+const topEntries = async (files: Files): Promise<string[]> => {
+  const res = await filesRequest(files, 'PROPFIND', '')
+  const rootPath = new URL(files.root).pathname
+  return [...(await res.text()).matchAll(HREF_RE)]
+    .map(([, href]) => new URL(href ?? '', files.root).pathname.slice(rootPath.length))
+    .filter((child) => child !== '')
+}
+
 /** Every file under the root: its path (encoded segments) and bytes. */
 const walk = async (files: Files, path = ''): Promise<{ bytes: Uint8Array; path: string }[]> => {
   const res = await filesRequest(files, 'PROPFIND', path)
@@ -187,8 +196,8 @@ const draftContents = async (session: Session): Promise<Set<string>> => {
 const main = async () => {
   const session = await openSession()
   const files = await openFiles()
-  if ((await walk(files)).length > 0) {
-    fail('the account already has files; use a throwaway account with empty file storage (docs/evals.md)')
+  if ((await topEntries(files)).length > 0) {
+    fail('the account already has files or folders; use a throwaway account with empty file storage (docs/evals.md)')
   }
   const contacts = await openContacts(session)
   const before = new Set((await allCards(contacts)).map((c) => c.id))
@@ -237,13 +246,8 @@ const main = async () => {
     await destroy(session, [...seeded, ...(await mailTo(session, ADVISOR))])
     const added = (await allCards(contacts)).map((c) => c.id).filter((id) => !before.has(id))
     await destroyCards(contacts, [...new Set([...cardIds, ...added])])
-    const top = await filesRequest(files, 'PROPFIND', '')
-    const rootPath = new URL(files.root).pathname
-    for (const [, href] of (await top.text()).matchAll(HREF_RE)) {
-      const child = new URL(href ?? '', files.root).pathname.slice(rootPath.length)
-      if (child !== '') {
-        await filesRequest(files, 'DELETE', child, undefined, () => true)
-      }
+    for (const child of await topEntries(files)) {
+      await filesRequest(files, 'DELETE', child, undefined, () => true)
     }
   }
 }

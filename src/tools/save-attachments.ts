@@ -24,16 +24,19 @@ import {
   type EmailDetailRecord,
   type EmailGetDetailParams,
   emailGetDetail,
+  JmapError,
   type JmapLive,
 } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
 import { formatSize, isInlinePart } from './format.ts'
-import { type ToolResult } from './result.ts'
+import { errorResult, type ToolResult } from './result.ts'
 
 /** The most emails one call takes. */
 const MAX_EMAILS = 50
 /** The most numbered names tried for one attachment before giving up. */
 const MAX_SUFFIX = 99
+/** The most attachments one call saves; the rest are named as not tried. */
+const MAX_SAVED = 100
 // Only the attachment metadata is needed; the detail call always resolves
 // text bodies, so cap them to almost nothing.
 const METADATA_BODY_VALUE_BYTES = 16
@@ -47,7 +50,7 @@ const saveAttachmentsShape = {
           .min(1)
           .optional()
           .describe(
-            'Only these attachments of the email, by the blobIds search_emails, get_thread or get_email listed. Leave out to save all of its attachments.'
+            'Only these attachments of the email, by the blobIds search_emails, get_thread or get_email listed. Leave out to save all of its attachments except inline images (a logo in a signature); name one of those here to save it.'
           ),
         emailId: z.string().min(1).describe('The email, by the id search_emails or get_thread returned.'),
       })
@@ -111,7 +114,11 @@ const pickAttachments = (
         })
       : parts.filter((p) => !isInlinePart(p))
     if (chosen.length === 0 && !wanted.blobIds) {
-      refused.push({ path: `email ${wanted.emailId}`, reason: 'it has no attachments' })
+      refused.push({
+        path: `email ${wanted.emailId}`,
+        reason:
+          parts.length === 0 ? 'it has no attachments' : 'it has only inline images; name one by blobId to save it',
+      })
     }
     for (const part of chosen) {
       // The same attachment named twice is saved once.
@@ -165,14 +172,23 @@ const saveOne = async (
 ): Promise<string | (Refused & { full?: boolean })> => {
   const { part } = p
   const name = storedName(part.name, part.type)
-  const { bytes, more } = await deps.blobRead({
-    accountId: p.accountId,
-    authorization: p.authorization,
-    blobId: part.blobId,
-    limit: MAX_FILE_BYTES,
-    name,
-    type: part.type ?? 'application/octet-stream',
-  })
+  let read: { bytes: Uint8Array; more: boolean }
+  try {
+    read = await deps.blobRead({
+      accountId: p.accountId,
+      authorization: p.authorization,
+      blobId: part.blobId,
+      limit: MAX_FILE_BYTES,
+      name,
+      type: part.type ?? 'application/octet-stream',
+    })
+  } catch (error) {
+    // One unreadable attachment (gone, or too slow) is refused alone, so the
+    // result still names what was saved and a retry makes no duplicates.
+    const status = error instanceof JmapError ? ` (HTTP ${error.status})` : ''
+    return { path: name, reason: `could not be read from the mailbox${status}; try this one again` }
+  }
+  const { bytes, more } = read
   if (more) {
     return { path: name, reason: `over the ${MAX_FILE_MB} MB a file can be` }
   }
@@ -190,11 +206,13 @@ const saveOne = async (
     return { path: name, reason: `the folder already holds ${name} and ${MAX_SUFFIX - 1} numbered copies` }
   }
   const path = displayPath([...p.folder.segments, saved])
-  const original = part.name ?? '(unnamed)'
-  if (saved === original) {
-    return path
+  if (saved !== name) {
+    return `${path} (${name} was taken)`
   }
-  return saved === name ? `${path} (named "${original}" in the email)` : `${path} (${name} was taken)`
+  if (!part.name) {
+    return `${path} (unnamed in the email)`
+  }
+  return saved === part.name ? path : `${path} (named "${part.name}" in the email)`
 }
 
 export const saveAttachments = async (
@@ -216,12 +234,18 @@ export const saveAttachments = async (
       maxBodyValueBytes: METADATA_BODY_VALUE_BYTES,
     })
     const { picks, refused } = pickAttachments(ctx.args, emails)
-    const fitting = picks.filter((pick) => {
+    for (const rest of picks.slice(MAX_SAVED)) {
+      refused.push({
+        path: storedName(rest.part.name, rest.part.type),
+        reason: `not tried: one call saves at most ${MAX_SAVED}; call again for the rest`,
+      })
+    }
+    const fitting = picks.slice(0, MAX_SAVED).filter((pick) => {
       if ((pick.part.size ?? 0) <= MAX_FILE_BYTES) {
         return true
       }
       refused.push({
-        path: pick.part.name ?? pick.part.blobId,
+        path: storedName(pick.part.name, pick.part.type),
         reason: `${formatSize(pick.part.size ?? 0)}, over the ${MAX_FILE_MB} MB a file can be`,
       })
       return false
@@ -263,6 +287,11 @@ export const saveAttachments = async (
     }
     return batchResult({ done, head: `Saved ${done.length} attachment(s) to ${into}`, notDone: 'Not saved', refused })
   } catch (error) {
+    if (error instanceof JmapError) {
+      return errorResult(
+        `The mail server answered reading the emails with HTTP ${error.status}. Nothing was saved; try again.`
+      )
+    }
     return filesFailure(error)
   }
 }
@@ -285,7 +314,7 @@ export const registerSaveAttachments = (server: McpServer, deps: SaveAttachments
       annotations: ACCOUNT_WRITE,
       description:
         "Save email attachments into a folder of the user's file storage, from up to " +
-        `${MAX_EMAILS} emails in one call: all attachments of each email, or the ones you name by blobId. ` +
+        `${MAX_EMAILS} emails and ${MAX_SAVED} attachments in one call: all attachments of each email, or the ones you name by blobId. ` +
         'Use it when the user wants attachments kept in their files ("put my 2025 invoices in a Taxes folder"): pass every email at once, by the ids search_emails returned. ' +
         'The files go from the mailbox to the files directly and never pass through the conversation. The folder must already exist; make a new one with create_folder first. ' +
         'Each file keeps its name; it never replaces a file, and a name the folder already has gets a number, such as "invoice (2).pdf". ' +

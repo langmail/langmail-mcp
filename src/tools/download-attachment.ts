@@ -117,7 +117,8 @@ export const registerDownloadAttachment = (
         "out-of-band, e.g. `curl -sS -o '<filename>' '<url>'`; do not fetch " +
         'the URL into the conversation, the file may be large. The URL ' +
         `expires after ${TICKET_TTL_HOURS} hours — re-call this tool for a fresh one. ` +
-        'For the whole message as an .eml file use download_email instead.',
+        'For the whole message as an .eml file use download_email instead; to keep attachments in the ' +
+        "user's file storage use save_attachments.",
       inputSchema: z.object(downloadAttachmentShape),
       title: 'Download attachment',
     },

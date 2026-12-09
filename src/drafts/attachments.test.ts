@@ -259,3 +259,17 @@ describe("resolveAttachments with a path in the user's files", () => {
     expect('error' in out && out.error).toContain('Nothing was staged')
   })
 })
+
+describe('the zip of a folder', () => {
+  test('is refused when its headers take it over the cap, before anything is uploaded', async () => {
+    const uploads: BlobUploadParams[] = []
+    const files = fakeFiles({ 'Scans/a.bin': { bytes: new Uint8Array(MAX_ATTACHMENT_BYTES - 10) } })
+    const out = await resolveAttachments(deps(uploads, files), {
+      accountId: 'acct',
+      authorization: 'Bearer tok',
+      entries: attachmentsSchema.parse([{ path: '/Scans' }]),
+    })
+    expect('error' in out && out.error).toContain('25 MB')
+    expect(uploads).toEqual([])
+  })
+})
