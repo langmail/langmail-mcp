@@ -66,6 +66,20 @@ the rule moved forward by whole 400-year cycles, so that the walk covers one
 cycle before 9999. For the others it reads the day filters from rrule.js as a
 YEARLY probe over one cycle and works out the days the interval reaches; for
 the sub-daily rules rrule.js steps its own way, it mirrors rrule.js's counter.
+
+WEEKLY rules with BYWEEKNO need one correction to the probe. rrule.js judges a
+weekly period's days by the year the period starts in (`wdayset` in
+`dist/esm/iterinfo/index.js` indexes them into that year's masks), so the
+January days of a week that starts in December take the previous year's week
+numbers (`wnomask` in `dist/esm/iterinfo/yearinfo.js`), while the YEARLY probe
+takes their own year's. `FREQ=WEEKLY;BYWEEKNO=-53` therefore never occurs, and
+`FREQ=WEEKLY;BYWEEKNO=52;BYMONTH=1` occurs only on such January days. That
+mask marks a week whole or not at all, so the check takes the week number
+answer for such a January day from its week's first day in December, from a
+probe of BYWEEKNO alone over December, and the other filters' answer from a
+probe without BYWEEKNO over January. DTSTART's own period starts on DTSTART, so
+when DTSTART is such a January day, that period's days keep their own year's
+week numbers.
 `src/caldav/rule-occurs.test.ts` checks the answers against rrule.js itself.
 
 ## Upstream
