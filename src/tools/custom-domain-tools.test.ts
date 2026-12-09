@@ -237,6 +237,24 @@ describe('remove_email_addresses', () => {
     expect(s.state.domain).toBeNull()
   })
 
+  test('on an account without an own domain says there is nothing to remove, not to add one', async () => {
+    const s = fakeDomainStore()
+    const result = await removeEmailAddresses(s, { args: { addresses: ['billing@example.com'] }, userId })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toBe('This account has no own domain. Nothing was removed.')
+    expect(s.calls.filter((c) => c.startsWith('remove'))).toEqual([])
+  })
+
+  test('when the domain goes away part way, the address refused says the account has no own domain', async () => {
+    const s = store()
+    s.removeAddress = () => Promise.resolve({ refused: 'no_domain' as const })
+    const result = await removeEmailAddresses(s, { args: { addresses: ['billing@example.com'] }, userId })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toBe(
+      'Not removed: billing@example.com (This account has no own domain.). Nothing was removed.'
+    )
+  })
+
   test('refuses both or neither of addresses and domain', async () => {
     for (const args of [{}, { addresses: ['hello@example.com'], domain: 'example.com' }]) {
       const result = await removeEmailAddresses(store(), { args, userId })

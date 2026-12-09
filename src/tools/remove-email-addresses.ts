@@ -7,7 +7,7 @@
 import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
-import { type DomainAddresses, isRefused } from '../custom-domains/store.ts'
+import { type AddressRefusal, type DomainAddresses, isRefused } from '../custom-domains/store.ts'
 import { ACCOUNT_DESTRUCTIVE } from './annotations.ts'
 import {
   addressRefusalWords,
@@ -18,7 +18,13 @@ import {
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
 const NOTHING_REMOVED = 'Nothing was removed.'
+// Not the shared NO_DOMAIN, which points at add_email_addresses: a request to
+// remove addresses has nothing to remove, and adding a domain is not the answer.
+const NO_OWN_DOMAIN = 'This account has no own domain.'
 const TRAILING_DOT_RE = /\.$/u
+
+const refusalWords = (reason: AddressRefusal, domain?: string): string =>
+  reason === 'no_domain' ? NO_OWN_DOMAIN : addressRefusalWords(reason, domain)
 
 const removeEmailAddressesShape = {
   addresses: z
@@ -50,13 +56,13 @@ export type RemoveEmailAddressesArgs = z.infer<typeof removeEmailAddressesInput>
 const removeDomain = async (deps: CustomDomainToolDeps, userId: string, domain: string): Promise<ToolResult> => {
   const view = await deps.get(userId)
   if (!view) {
-    return errorResult(`This account has no own domain. ${NOTHING_REMOVED}`)
+    return errorResult(`${NO_OWN_DOMAIN} ${NOTHING_REMOVED}`)
   }
   if (view.name !== domain.toLowerCase().replace(TRAILING_DOT_RE, '')) {
     return errorResult(`This account’s domain is ${view.name}, not ${domain}. ${NOTHING_REMOVED}`)
   }
   if (!(await deps.remove(userId))) {
-    return errorResult(`This account has no own domain. ${NOTHING_REMOVED}`)
+    return errorResult(`${NO_OWN_DOMAIN} ${NOTHING_REMOVED}`)
   }
   return textResult(
     `Removed ${view.name} and every address on it from the account. Mail to those addresses bounces from now on, ` +
@@ -80,7 +86,7 @@ export const removeEmailAddresses = async (
   const wanted = [...new Set((addresses ?? []).map((a) => splitAddress(a)?.address ?? a.trim().toLowerCase()))]
   const current = await deps.addresses(ctx.userId)
   if (isRefused(current)) {
-    return errorResult(`${addressRefusalWords(current.refused)} ${NOTHING_REMOVED}`)
+    return errorResult(`${refusalWords(current.refused)} ${NOTHING_REMOVED}`)
   }
   const held = new Set(current.addresses.map((a) => a.address))
   const unknown = wanted.filter((a) => !held.has(a))
@@ -110,7 +116,7 @@ export const removeEmailAddresses = async (
       break
     }
     if (isRefused(answer)) {
-      failed.push(`${address} (${addressRefusalWords(answer.refused, current.domain)})`)
+      failed.push(`${address} (${refusalWords(answer.refused, current.domain)})`)
     } else {
       removed.push(address)
       after = answer
