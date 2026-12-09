@@ -87,6 +87,11 @@ export interface DraftToolDeps {
   // Stages attachment bytes as a blob so `Email/set` can reference the handle —
   // see drafts/attachments.ts for why bytes never reach Email/set directly.
   blobUpload: (p: BlobUploadParams) => Promise<string>
+  // The address the user chose to send from when no sender is named
+  // (set_default_from), or null for the login address. Set per request on the
+  // hosted server with Auth's internal endpoints (mcp/handler.ts); absent
+  // elsewhere, where the login address is the default.
+  defaultSender?: () => Promise<string | null>
   draftCreate: (p: DraftCreateParams) => Promise<DraftCreateResult>
   draftDestroy: (p: DraftDestroyParams) => Promise<DraftDestroyResult>
   // The current revision of an edited draft, by its stable id — see
@@ -243,7 +248,8 @@ export interface IdentityResolution {
   accountId: string
   authorization: string
   // Caller-supplied sending address, bare or `Name <address>`. Omitted means
-  // the authenticated account's own address.
+  // the default sending address (`DraftToolDeps.defaultSender`), else the
+  // authenticated account's own address.
   from?: string
   principal: string
 }
@@ -288,6 +294,13 @@ export const resolveIdentity = async (
     }
     wanted = parsed.email
     requestedName = parsed.name ?? undefined
+  } else if (identities.length > 1 && deps.defaultSender) {
+    // Only an account with aliases can have another default; asking Auth
+    // costs a live DNS check, so a single-identity account skips it.
+    const chosen = await deps.defaultSender()
+    if (chosen && identities.some((identity) => sameAddress(identity.email, chosen))) {
+      wanted = chosen
+    }
   }
 
   const hit = identities.find((identity) => sameAddress(identity.email, wanted))

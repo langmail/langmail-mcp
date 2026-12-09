@@ -15,6 +15,7 @@ import { createUploadTicketStore } from './attachments/upload-tickets.ts'
 import { internalAuthFromEnv } from './auth-internal.ts'
 import { calendarFeedFromEnv } from './calendar-feeds/live-deps.ts'
 import { makeCalendarShareStore } from './calendar-feeds/shares.ts'
+import { makeCustomDomainStore } from './custom-domains/store.ts'
 import { createImageProxy, createImageProxyStore } from './email-render/image-proxy.ts'
 import { createRoutes } from './handler.ts'
 import { makeJmapLive } from './jmap/index.ts'
@@ -50,8 +51,8 @@ const jmapLive = makeJmapLive(STALWART_URL)
 const tickets = createTicketStore()
 const uploadTickets = createUploadTicketStore()
 const imageTokens = createImageProxyStore()
-// Auth's internal endpoints: calendar sharing, the share feeds and the
-// agent-activity record, and what runs without them (auth-internal.ts).
+// Auth's internal endpoints: calendar sharing, the share feeds, the user's own
+// domain and the agent-activity record, and what runs without them (auth-internal.ts).
 const internalAuth = internalAuthFromEnv({
   authInternalToken: process.env.AUTH_INTERNAL_TOKEN,
   authServiceUrl: (process.env.AUTH_SERVICE_URL ?? AUTH_URL).replace(TRAILING_SLASHES_RE, ''),
@@ -66,7 +67,9 @@ const routes = createRoutes({
   calendarFeed: calendarFeedFromEnv(internalAuth, STALWART_URL),
   imageProxy: createImageProxy(imageTokens),
   mcpHandler: createMcpHandler({
-    ...(internalAuth ? { calendarShares: makeCalendarShareStore(internalAuth) } : {}),
+    ...(internalAuth
+      ? { calendarShares: makeCalendarShareStore(internalAuth), customDomains: makeCustomDomainStore(internalAuth) }
+      : {}),
     imageTokens,
     live: jmapLive,
     publicUrl: PUBLIC_URL,

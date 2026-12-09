@@ -1,0 +1,44 @@
+---
+title: "check_domain"
+description: "Check the user's own domain against DNS: which records are missing or wrong, the stage, the addresses and the default sending address."
+keywords: ["check_domain", "custom domain", "dns records", "spf", "dkim", "dmarc", "mx", "mcp tool"]
+---
+
+Checks the user's own domain against DNS right now and reports how it stands. Hosted server only.
+
+- **Stage:** ownership not proven, ownership proven with sending not ready, sending ready, or sending and receiving ready.
+- **Records:** every DNS record the domain needs (ownership TXT, MX, SPF, DKIM, DMARC), each on its own line with its exact value and whether DNS has it right. A wrong record also shows what DNS holds there now. SPF and DMARC values keep what the domain already publishes, so the user edits one record instead of adding a second.
+- **Addresses:** each address on the domain, with whether it can send and whether mail from outside reaches it, and the default sending address.
+- **Who receives the domain's mail today**, when that is another provider, with what changing MX means.
+
+Reading is also what proves ownership: the first check that finds the ownership record right completes it, after which [`add_email_addresses`](/reference/mcp/add-email-addresses) can add the addresses.
+
+## Parameters
+
+None.
+
+## Example
+
+```json Call
+{}
+```
+
+```text Result
+Domain example.com: sending ready, receiving not set up. The addresses can send; mail to them reaches Langmail once MX points here.
+
+DNS records (add each one not marked right at the domain’s DNS provider, with exactly this value; SPF and DMARC replace the record of that kind the domain has now):
+- [right] ownership: TXT _langmail.example.com value: langmail-verification=abc123
+- [MISSING] mx: MX example.com priority 10 value: mail.langmail.me
+- [right] spf: TXT example.com value: v=spf1 include:_spf.google.com include:langmail.me ~all
+- [right] dkim: TXT langmail._domainkey.example.com value: v=DKIM1; k=rsa; p=MIIBIjAN
+- [right] dmarc: TXT _dmarc.example.com value: v=DMARC1; p=quarantine
+
+Addresses on example.com:
+- hello@example.com: can send yes, receives mail from outside no
+- billing@example.com: can send yes, receives mail from outside no
+Default sending address (used when no sender is named): ana@langmail.me. The Langmail address ana@langmail.me always works too.
+
+Mail for example.com goes to aspmx.l.google.com today. Changing the MX record to Langmail moves all of the domain's incoming mail to Langmail, and mail to any address on the domain that is not added here then bounces. Ask the user before telling them to change MX; sending works without it.
+```
+
+An account without a domain gets `This account has no own domain. Add one with add_email_addresses.`

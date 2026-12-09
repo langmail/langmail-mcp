@@ -9,6 +9,7 @@ import { createImageProxyStore } from '../email-render/image-proxy.ts'
 import { makeJmapLive } from '../jmap/index.ts'
 import { createMcpServerFactory } from '../mcp/handler.ts'
 import { fakeShareStore } from '../tools/calendar-share-test-fixtures.ts'
+import { fakeDomainStore } from '../tools/custom-domain-test-fixtures.ts'
 import {
   ACCESS_LEVEL_NAMES,
   ACCESS_LEVELS,
@@ -22,6 +23,7 @@ import { restrictToAccess } from './restrict.ts'
 
 const build = createMcpServerFactory({
   calendarShares: fakeShareStore(),
+  customDomains: fakeDomainStore(),
   imageTokens: createImageProxyStore(),
   live: makeJmapLive('https://mail.example.com'),
   publicUrl: 'https://mcp.example.com',

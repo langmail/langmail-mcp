@@ -1,0 +1,39 @@
+---
+title: "remove_email_addresses"
+description: "Remove addresses from the user's own domain, or the whole domain; mail to them bounces from then on."
+keywords: ["remove_email_addresses", "custom domain", "remove address", "mcp tool"]
+---
+
+Removes addresses from the user's own domain, or with `domain` the whole domain and every address on it. Mail sent to a removed address bounces from then on, so agents are told to say so and get the user's yes first. If the default sending address was removed, mail goes out from the Langmail address again. Nothing is sent. Hosted server only.
+
+## Parameters
+
+Pass `addresses` or `domain`, not both.
+
+<ParamField body="addresses" type="string[]">
+  Full addresses on the user's own domain, as [`check_domain`](/reference/mcp/check-domain) lists them. 1–10.
+</ParamField>
+
+<ParamField body="domain" type="string">
+  The user's own domain, to remove it with every address on it. Its DNS records can then be deleted; adding it again with [`add_email_addresses`](/reference/mcp/add-email-addresses) gives new ones.
+</ParamField>
+
+## Example
+
+```json Call
+{ "addresses": ["billing@example.com"] }
+```
+
+```text Result
+Removed: billing@example.com. Mail to it bounces from now on.
+Addresses left on example.com: hello@example.com.
+Default sending address: hello@example.com.
+```
+
+## Errors
+
+Every error removes nothing.
+
+- `Not addresses on this account: …` — the error lists the account's addresses.
+- `This account’s domain is …, not …` — `domain` named another domain.
+- `This account has no own domain.`

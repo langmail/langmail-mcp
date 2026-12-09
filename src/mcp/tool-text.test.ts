@@ -12,6 +12,7 @@ import { createUploadTicketStore } from '../attachments/upload-tickets.ts'
 import { createImageProxyStore } from '../email-render/image-proxy.ts'
 import { makeJmapLive } from '../jmap/index.ts'
 import { fakeShareStore } from '../tools/calendar-share-test-fixtures.ts'
+import { fakeDomainStore } from '../tools/custom-domain-test-fixtures.ts'
 import { createMcpHandler } from './handler.ts'
 
 interface JsonSchema {
@@ -32,6 +33,7 @@ interface Tool {
 const listTools = async (access: AccessLevel, selfHosted: boolean): Promise<Tool[]> => {
   const handler = createMcpHandler({
     calendarShares: fakeShareStore(),
+    customDomains: fakeDomainStore(),
     ...(selfHosted ? { mode: 'self-hosted' as const } : {}),
     imageTokens: createImageProxyStore(),
     live: makeJmapLive('https://mail.example.com'),
