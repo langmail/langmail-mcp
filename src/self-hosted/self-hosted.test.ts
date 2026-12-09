@@ -36,7 +36,12 @@ let stalwartUrl: string
 
 // --- outbound recording ----------------------------------------------------
 
-const SELF_HOSTED_INSTRUCTIONS = buildInstructions({ level: 'everything', mode: 'self-hosted', sharing: false })
+const SELF_HOSTED_INSTRUCTIONS = buildInstructions({
+  domains: false,
+  level: 'everything',
+  mode: 'self-hosted',
+  sharing: false,
+})
 
 const originalFetch = globalThis.fetch
 const outbound: string[] = []
@@ -233,7 +238,10 @@ describe('self-hosted over http', () => {
     const { listenUrl } = await startHttp(['--access', 'read-only'])
 
     const { tools } = (await rpc(listenUrl, 'tools/list', {})) as { tools: ListedTool[] }
-    const expected = (Object.keys(TOOL_ACCESS) as ToolName[]).filter((tool) => allows('read-only', tool)).sort()
+    // check_domain is read-only but hosted only: it needs Langmail's Auth service.
+    const expected = (Object.keys(TOOL_ACCESS) as ToolName[])
+      .filter((tool) => allows('read-only', tool) && tool !== 'check_domain')
+      .sort()
     assert.deepEqual(tools.map((tool) => tool.name).sort(), expected)
 
     // A client that cached the tool list at a higher level may still call it.

@@ -167,6 +167,15 @@
             ]
           },
           {
+            "group": "Own domain tools",
+            "pages": [
+              "reference/mcp/add-email-addresses",
+              "reference/mcp/check-domain",
+              "reference/mcp/set-default-from",
+              "reference/mcp/remove-email-addresses"
+            ]
+          },
+          {
             "group": "Open protocols",
             "pages": ["reference/protocols"]
           }

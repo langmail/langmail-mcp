@@ -1,0 +1,53 @@
+---
+title: "add_email_addresses"
+description: "Set up the user's own domain in Langmail with the addresses they want on it, and get the DNS records it needs."
+keywords: ["add_email_addresses", "custom domain", "own domain", "email address", "dns records", "mcp tool"]
+---
+
+Adds the user's own domain to their Langmail account if it has none, then the addresses they want on it, such as `hello@example.com`. Each address delivers to the user's one Langmail inbox and can send once the domain's DNS is right. The result is the same report [`check_domain`](/reference/mcp/check-domain) gives: every DNS record the domain needs with its exact value and whether DNS has it right, the stage, the addresses and the default sending address. Hosted server only.
+
+Langmail adds an address only once DNS proves the account owns the domain. On a new domain the first call therefore adds the domain and gives the records, and the addresses wait: run the tool again with them once the ownership record is in. Re-running it changes nothing that is already there.
+
+An account has one domain and at most 10 addresses on it. Every address is named; a catch-all is not offered.
+
+## Parameters
+
+<ParamField body="addresses" type="string[]" required>
+  Full addresses on the user's own domain, all on one domain. 1–10 per call.
+</ParamField>
+
+## Example
+
+```json Call
+{ "addresses": ["hello@example.com", "billing@example.com"] }
+```
+
+```text Result
+Added the domain example.com to the account.
+Not added yet: hello@example.com, billing@example.com. Addresses go on once DNS proves the account owns example.com: once the user has the ownership record in, run add_email_addresses again with them. Nothing works on the domain until then.
+
+Domain example.com: ownership not proven yet. Nothing on the domain works until the ownership record below is right.
+
+DNS records (add each one not marked right at the domain’s DNS provider, with exactly this value; SPF and DMARC replace the record of that kind the domain has now):
+- [MISSING] ownership: TXT _langmail.example.com value: langmail-verification=abc123
+- [MISSING] mx: MX example.com priority 10 value: mail.langmail.me (only once the user agrees, see below)
+- [MISSING] spf: TXT example.com value: v=spf1 include:_spf.google.com include:langmail.me ~all
+- [MISSING] dkim: TXT langmail._domainkey.example.com value: v=DKIM1; k=rsa; p=MIIBIjAN
+- [MISSING] dmarc: TXT _dmarc.example.com value: v=DMARC1; p=quarantine
+
+No addresses on example.com yet; they can be added once ownership is proven.
+Default sending address (used when no sender is named): ana@langmail.me. The Langmail address ana@langmail.me always works too.
+
+Mail for example.com goes to aspmx.l.google.com today. Changing the MX record to Langmail moves all of the domain's incoming mail to Langmail, and mail to any address on the domain that is not added here then bounces. Ask the user before telling them to change MX; sending works without it.
+```
+
+Once ownership is proven, the first lines say which addresses were added, which were already on the account, and which were not added and why, such as an address another account holds.
+
+## Errors
+
+Each of these adds nothing:
+
+- A catch-all (`*@example.com`), something that is not an address, or addresses on more than one domain.
+- A domain other than the account's: an account has one domain. Remove it with [`remove_email_addresses`](/reference/mcp/remove-email-addresses) first.
+- More than 10 addresses on the domain in total.
+- Langmail's own domain, a domain another Langmail account has proven it owns, or a name that is not a domain.

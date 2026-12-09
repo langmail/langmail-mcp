@@ -73,7 +73,7 @@ The message is in Sent — read it back with get_email using the messageId above
 ## Notes
 
 - A body too long to include in full is shortened in the forward, and the whole original is then attached as an `.eml` file (`message/rfc822`, by its own blobId). The result says so.
-- The forward always goes out from the account's own address. To forward from an alias, use [`create_draft`](/reference/mcp/create-draft) with `forwardOf` and `from`, then [`send_draft`](/reference/mcp/send-draft).
+- The forward goes out from the user's default sending address: the account's own address, unless the user chose another with [`set_default_from`](/reference/mcp/set-default-from) on the hosted server. To forward from another of their addresses, use [`create_draft`](/reference/mcp/create-draft) with `forwardOf` and `from`, then [`send_draft`](/reference/mcp/send-draft).
 - Files cannot be added here. To forward with an extra file, use [`create_draft`](/reference/mcp/create-draft) with `forwardOf` and `attachments`.
 - To answer the sender, use [`reply_to_message`](/reference/mcp/reply-to-message).
 - The forward is written into Drafts before it is submitted, so a submission that fails leaves a recoverable draft. The error names its id.
