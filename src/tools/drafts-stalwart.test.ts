@@ -53,6 +53,7 @@ import {
   threadMessageFind,
 } from '../jmap/index.ts'
 import { untilIndexed } from '../search-index-test-wait.ts'
+import { fakeFiles } from '../test-support/fake-files.ts'
 import { createDraft, createDraftInput } from './create-draft.ts'
 import { deleteDraft, deleteDraftInput } from './delete-draft.ts'
 import { type DraftToolDeps } from './draft-common.ts'
@@ -253,6 +254,8 @@ live('composition tools against live Stalwart — draft, edit, send, reply', () 
     // Live deps with the Basic credential pinned in place of a Bearer token.
     deps = {
       blobUpload: (p) => blobUpload({ ...p, authorization, uploadUrl: session.uploadUrl }),
+      // No attachment here is given by path.
+      files: fakeFiles({}),
       draftCreate: (p) => draftCreate({ ...p, apiUrl, authorization }),
       draftDestroy: (p) => draftDestroy({ ...p, apiUrl, authorization }),
       draftIdResolve: (p) => draftIdResolve({ ...p, apiUrl, authorization }),

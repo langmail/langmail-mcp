@@ -37,12 +37,13 @@ To draft a reply, pass `inReplyTo`. The recipients, the `Re:` subject, and the `
 </ParamField>
 
 <ParamField body="attachments" type="object[]">
-  Files to attach, up to 10. Each entry names its file **either** by `blobId` **or** by base64 `content` — giving both is an error. `filename` is the name the recipient sees; `mimeType` is guessed from its extension when omitted, defaulting to `application/octet-stream`.
+  Files to attach, up to 10. Each entry names its file in **one** way: by `blobId`, by `path` or by base64 `content` — giving more than one is an error. `filename` is the name the recipient sees; `mimeType` is guessed from its extension when omitted, defaulting to `application/octet-stream`.
 
   - `blobId` — a file already in the mailbox, as reported by [`search_emails`](/reference/mcp/search-emails), [`get_email`](/reference/mcp/get-email), or [`get_draft`](/reference/mcp/get-draft), or a local file uploaded with [`upload_attachments`](/reference/mcp/upload-attachments). Nothing is transferred: the new message re-references the blob the server already holds, which is how an attachment is forwarded without downloading it. **`filename` is required here** — a blob carries bytes and nothing else, so without it the forwarded file would arrive unnamed and as an unrecognised download. Whatever listed the blobId printed the filename on the same line.
-  - `content` — base64 bytes of a small file you generated. These travel through the conversation, so they are capped at 25 MB across all `content` entries in one call; `blobId` entries are not counted against it.
+  - `path` — a file or folder in the user's file storage, as [`list_files`](/reference/mcp/list-files) shows it, such as `/Taxes/2025/receipt.pdf`; case does not need to match. The server reads the file and uploads it, so nothing passes through the conversation. A folder is attached as one `.zip` of every file in it, at any depth, up to 500 files. `filename` defaults to the file's own name, or the folder's name plus `.zip`.
+  - `content` — base64 bytes of a small file you generated. These travel through the conversation. `path` and `content` entries are capped at 25 MB between them in one call; `blobId` entries are not counted against it.
 
-  There is no `path`: the MCP server runs elsewhere and cannot read the agent's filesystem. Upload a local file with [`upload_attachments`](/reference/mcp/upload-attachments) and pass the `blobId` it returns.
+  `path` is never a path on the agent's disk: the MCP server runs elsewhere and cannot read the agent's filesystem. Upload a local file with [`upload_attachments`](/reference/mcp/upload-attachments) and pass the `blobId` it returns.
 </ParamField>
 
 <ParamField body="forwardOf" type="string">
@@ -95,8 +96,8 @@ The body line is a flattened preview of the first 500 characters. The draft itse
 
 - **A reply quotes the original below your text**, the way a mail client does: write only the new part in `text`/`html`. The plain-text part gets `>`-prefixed lines and the HTML part a `<blockquote type="cite">`; a long original is cut and marked `[… quoted message shortened]`. When the default leaves the quote off because a recipient was not on the original, the result ends with `The original was not quoted: <address> was not on it, and quoting would forward it to them…`.
 - A staged forward carries the original's body and files by itself. If the original is too long to include in full, or carries a file that cannot be forwarded by reference, the whole message is also attached as an `.eml` file and the result says so.
-- **Files are attached with `attachments`.** Each entry names its file either by `blobId` — one already in the mailbox, as [`search_emails`](/reference/mcp/search-emails), [`get_email`](/reference/mcp/get-email), or [`get_draft`](/reference/mcp/get-draft) reports it — or by base64 `content` for a file you generated. Prefer `blobId` whenever the file is already there: it transfers nothing, which is what makes forwarding an attachment free. At most 10 files, and the `content` entries may come to at most 25 MB between them. `filename` is always worth setting; `mimeType` is guessed from its extension when omitted.
-- **A file path cannot be used.** The MCP server runs on a different machine from the agent and cannot read its filesystem, so there is no `path` parameter — upload the file with [`upload_attachments`](/reference/mcp/upload-attachments) and pass the `blobId` it returns.
+- **Files are attached with `attachments`.** Each entry names its file by `blobId` — one already in the mailbox, as [`search_emails`](/reference/mcp/search-emails), [`get_email`](/reference/mcp/get-email), or [`get_draft`](/reference/mcp/get-draft) reports it — by `path` for a file or folder in the user's file storage, or by base64 `content` for a file you generated. Prefer `blobId` whenever the file is already in the mailbox: it transfers nothing, which is what makes forwarding an attachment free. At most 10 files, and the `path` and `content` entries may come to at most 25 MB between them. `filename` is always worth setting; `mimeType` is guessed from its extension when omitted.
+- **A path on the agent's disk cannot be used.** `path` names the user's file storage. The MCP server runs on a different machine from the agent and cannot read its filesystem — upload a local file with [`upload_attachments`](/reference/mcp/upload-attachments) and pass the `blobId` it returns. To put an email's attachments into the user's files, use [`save_attachments`](/reference/mcp/save-attachments).
 - Explicit `to`/`cc`/`bcc` override the recipients derived from `inReplyTo`; an empty array is an explicit "nobody". Combining them with `replyAll` is rejected rather than resolved — "reply to everyone, but only these people" has no defensible reading, and per-field precedence would silently drop the person being answered.
 - Every address the account can send as is excluded from a derived reply, not just the one it is going out as. A message addressed to one of the user's aliases does not put that alias on the reply.
 - Replying to the user's own message leaves no recipient (every address on it is theirs) and is refused; pass `to` explicitly for a follow-up.
@@ -116,8 +117,10 @@ The body line is a flattened preview of the first 500 characters. The draft itse
 - `Cannot stage a reply to <id>: it leaves no recipient.` — replying to the user's own mail.
 - `This account cannot send as …`, or `Could not tell which address to send as…` when the signed-in address is not one of several sending identities.
 - `This account has no Drafts folder, so a draft cannot be staged.`
-- `Attachment <n> names no file.` — an entry gave neither `blobId` nor `content`. A file path is not accepted; upload the file with `upload_attachments` and pass its `blobId`.
-- ``<file> gives both `blobId` and `content`, so it is ambiguous which file was meant…``
+- `Attachment <n> names no file.` — an entry gave none of `blobId`, `path` and `content`. For a file on the agent's disk, upload it with `upload_attachments` and pass its `blobId`.
+- ``<file> gives `blobId` and `content`, so it is ambiguous which file was meant…`` — and likewise for any two of `blobId`, `path` and `content`.
+- `<path> was not found. …` — `path` matched nothing in the user's file storage; the refusal lists what the nearest folder holds. It also says a path on the agent's disk is not one.
+- `<folder> holds no files, so there is nothing to attach.` and `<folder> holds more than 500 files, too many to attach as one .zip`.
 - ``Attachment <n> gives a `blobId` but no `filename`, so nothing was staged…`` — a blob carries no name of its own; pass the filename listed beside it.
 - ``The `content` of <file> is not valid base64, so nothing was staged…`` — encode the file's raw bytes, not its text and not a `data:` URL.
 - ``The `content` of <file> is empty, so nothing was staged…`` — the payload decoded to zero bytes, so the file was never written or was read back empty.

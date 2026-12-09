@@ -309,6 +309,7 @@ mail app.
 | `replace_file` | No | `no-send` |
 | `move_files` | No | `no-send` |
 | `copy_files` | No | `no-send` |
+| `save_attachments` | No | `no-send` |
 | `rename_file` | No | `no-send` |
 | `delete_files` | No | `no-send` |
 | `create_draft` | No | `no-send` |

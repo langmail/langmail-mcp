@@ -1,35 +1,41 @@
 // Attachment resolution for the composition tools: turn what a caller can
 // name into the JMAP blobIds `Email/set` wants.
 //
-// Two ways to name a file, and the order matters because the first one is the
-// one we want callers to reach for:
+// Three ways to name a file, and the order matters because the first one is
+// the one we want callers to reach for:
 //
 //   - `blobId` — a blob that is already on the server, which is what
 //     search_emails/get_email hand back for every attachment they list.
 //     Forwarding a contract to a lawyer moves no bytes at all: the handle is
 //     re-referenced by a new message and the blob is never downloaded, never
 //     re-uploaded, and never enters the conversation.
+//   - `path` — a file or folder in the user's file storage (src/files/), as
+//     list_files shows it. The server reads it over WebDAV and uploads it as a
+//     blob, so the bytes never enter the conversation either. A folder goes as
+//     one .zip, because a year of receipts is more files than a message
+//     carries (MAX_ATTACHMENTS).
 //   - `content` — base64 bytes, for a file the agent has just produced. These
 //     do pass through the model's context, which is why the cap is small and
-//     the tool descriptions say to prefer `blobId`.
+//     the tool descriptions say to prefer the other two.
 //
 // A file on the agent's own disk reaches the first form too: upload_attachments
 // hands out a URL the agent PUTs the file to, and the upload answers with a
 // blobId (attachments/upload.ts), so a 10 MB PDF never passes through the model.
-//
-// There is deliberately no `path`. The MCP server is a remote HTTP service
-// (src/index.ts — there is no stdio transport), so the agent's
-// filesystem and the server's are different machines and a path would either
-// name nothing or, worse, name one of the server's own files. `unnamedEntry`
-// says so in as many words rather than letting the call fail as a shrug, and
-// names the upload tool as the remedy.
+// The agent's filesystem and the server's are different machines, so `path`
+// means the user's file storage and never a path on either disk; the
+// `.describe()` text and `unnamedEntry` say so, and name the upload tool for a
+// file on the agent's disk.
 //
 // Inline parts (`cid`) are not exposed here yet. src/jmap models them
 // (`DraftAttachment.cid`), so an HTML body referencing a generated chart is a
 // schema addition rather than a redesign; nothing needs one today.
 
+import { zipSync } from 'fflate'
 import { z } from 'zod'
 
+import { displayPath, PathError } from '../files/paths.ts'
+import { resolvePath } from '../files/resolve.ts'
+import { type FileEntry, type FilesClient, FilesError } from '../files/webdav.ts'
 import { type BlobUploadParams, type DraftAttachment } from '../jmap/index.ts'
 
 // Ceiling on the bytes one call *uploads*, checked before anything is sent.
@@ -37,6 +43,8 @@ import { type BlobUploadParams, type DraftAttachment } from '../jmap/index.ts'
 // attachment API documents), so the refusal lands here — where the message
 // names the number and nothing has been staged — rather than at submission
 // time, where the draft already exists and the error is Stalwart's.
+//
+// A `path` entry's bytes count toward it like `content`'s: both are uploaded.
 //
 // Deliberately not a whole-message ceiling: a `blobId` entry is not weighed,
 // because its size is not in the request and finding it out would cost a
@@ -48,6 +56,10 @@ import { type BlobUploadParams, type DraftAttachment } from '../jmap/index.ts'
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 
 export const MAX_ATTACHMENTS = 10
+
+// The most files a folder given as `path` may hold, at any depth, before it is
+// refused rather than zipped.
+export const MAX_ZIPPED_FILES = 500
 
 const DEFAULT_MIME_TYPE = 'application/octet-stream'
 
@@ -68,7 +80,7 @@ const EXTENSION_RE = /\.([a-z0-9]+)$/iu
 // as application/octet-stream is one the recipient's client offers as an opaque
 // download instead of previewing. Anything not listed falls back to
 // octet-stream, which is correct-but-dull rather than wrong.
-const MIME_TYPES_BY_EXTENSION: Record<string, string> = {
+export const MIME_TYPES_BY_EXTENSION: Record<string, string> = {
   csv: 'text/csv',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   gif: 'image/gif',
@@ -106,6 +118,15 @@ const attachmentEntrySchema = z.object({
       'Base64-encoded bytes of a small file you generated. The bytes pass through the conversation, so ' +
         'for a file on disk use upload_attachments and pass the `blobId` it returns instead.'
     ),
+  path: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      "Attach a file from the user's file storage (not from your own disk), by its path as list_files shows it, " +
+        'such as "/Taxes/2025/receipt.pdf"; case does not need to match. A folder, such as "/Taxes/2025", is ' +
+        'attached as one .zip of everything in it. Nothing passes through the conversation.'
+    ),
   filename: z
     .string()
     .min(1)
@@ -114,7 +135,8 @@ const attachmentEntrySchema = z.object({
     .describe(
       'Name the recipient sees, e.g. "invoice-2026-006.pdf". Required with `blobId` — pass the filename ' +
         'listed beside it (or the one you uploaded it as), or the file arrives unnamed. Always worth ' +
-        'setting with `content` too.'
+        "setting with `content` too. With `path` it defaults to the file's own name, or the folder's name " +
+        'plus .zip.'
     ),
   mimeType: z
     .string()
@@ -130,15 +152,18 @@ export const attachmentsSchema = z
   .array(attachmentEntrySchema)
   .max(MAX_ATTACHMENTS)
   .describe(
-    `Files to attach, at most ${MAX_ATTACHMENTS}. Each entry names its file either by \`blobId\` (already in ` +
-      'the mailbox, or uploaded with upload_attachments — nothing passes through the conversation) ' +
-      'or by base64 `content` (a small file you just generated); the `content` entries may come to at most ' +
-      `${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB between them. A file path cannot be used: this server runs ` +
-      'elsewhere and cannot read your disk — upload a local file with upload_attachments instead.'
+    `Files to attach, at most ${MAX_ATTACHMENTS}. Each entry names its file in one way: by \`blobId\` (already ` +
+      "in the mailbox, or uploaded with upload_attachments), by `path` (a file or folder in the user's file " +
+      'storage, as list_files shows it) — with neither does anything pass through the conversation — or by base64 ' +
+      '`content` (a small file you just generated). The `path` and `content` entries may come to at most ' +
+      `${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB between them. This server runs elsewhere and cannot read your ` +
+      'disk: upload a file from your disk with upload_attachments instead.'
   )
 
 export interface AttachmentUploadDeps {
   blobUpload: (p: BlobUploadParams) => Promise<string>
+  // The user's file storage, which `path` entries are read from.
+  files: FilesClient
 }
 
 export interface AttachmentResolution {
@@ -161,10 +186,111 @@ const label = (entry: AttachmentEntry, index: number): string =>
   entry.filename ? `"${entry.filename}"` : `attachment ${index + 1}`
 
 const unnamedEntry = (index: number): string =>
-  `Attachment ${index + 1} names no file. Give it either \`blobId\` (for a file already in the mailbox — ` +
-  'the blobId that search_emails or get_email listed) or `content` (base64 bytes). A file path is not ' +
-  'accepted: this MCP server runs on a different machine from you and cannot read your filesystem, so ' +
-  'upload the file with upload_attachments and pass the `blobId` it returns.'
+  `Attachment ${index + 1} names no file. Give it \`blobId\` (for a file already in the mailbox — ` +
+  "the blobId that search_emails or get_email listed), `path` (a file or folder in the user's file storage, " +
+  'as list_files shows it) or `content` (base64 bytes). This MCP server runs on a different machine from you ' +
+  'and cannot read your filesystem, so upload a file from your disk with upload_attachments and pass the ' +
+  '`blobId` it returns.'
+
+const overBudget = (): string =>
+  `These attachments come to more than the ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB of new files a ` +
+  'message can carry, so nothing was staged. Send fewer or smaller files, attach one already in the ' +
+  'mailbox by `blobId` instead of re-uploading it, or link to the large one.'
+
+// A stored file's or folder's bytes, read in the validation pass so a refusal
+// leaves nothing uploaded. `budget` is what the 25 MB upload cap leaves.
+type StoredRead = { bytes: Uint8Array; name: string; type: string | undefined } | { error: string }
+
+const missingPath = (path: string, message: string): string =>
+  `${message} Nothing was staged. \`path\` names a file in the user's file storage, not on your disk: ` +
+  `find it with list_files, or upload a file from your disk with upload_attachments. (${path})`
+
+// Every file under `folder`, at any depth, with its path inside the folder.
+const walkFolder = async (
+  files: FilesClient,
+  authorization: string,
+  folder: FileEntry
+): Promise<{ entries: { entry: FileEntry; inside: string }[] } | { error: string }> => {
+  const found: { entry: FileEntry; inside: string }[] = []
+  const queue: FileEntry[] = [folder]
+  for (let next = queue.shift(); next; next = queue.shift()) {
+    const { children } = await files.list(authorization, next.segments)
+    for (const child of children) {
+      if (child.folder) {
+        queue.push(child)
+        continue
+      }
+      found.push({ entry: child, inside: child.segments.slice(folder.segments.length).join('/') })
+      if (found.length > MAX_ZIPPED_FILES) {
+        return {
+          error:
+            `${displayPath(folder.segments)} holds more than ${MAX_ZIPPED_FILES} files, too many to attach as one ` +
+            '.zip, so nothing was staged. Attach a smaller folder or the files that matter.',
+        }
+      }
+    }
+  }
+  return { entries: found }
+}
+
+const readStored = async (
+  files: FilesClient,
+  authorization: string,
+  path: string,
+  budget: number
+): Promise<StoredRead> => {
+  const resolved = await resolvePath(files, authorization, path)
+  if (!resolved.ok) {
+    return { error: missingPath(path, resolved.message) }
+  }
+  const { entry } = resolved
+  if (!entry.folder) {
+    if ((entry.size ?? 0) > budget) {
+      return { error: overBudget() }
+    }
+    const read = await files.read(authorization, entry.segments, budget)
+    if (read.more) {
+      return { error: overBudget() }
+    }
+    return { bytes: read.bytes, name: entry.name, type: entry.contentType ?? read.contentType }
+  }
+  if (entry.segments.length === 0) {
+    return {
+      error: "The top of the user's files cannot be attached as a whole. Nothing was staged. Name a folder in it.",
+    }
+  }
+  const walked = await walkFolder(files, authorization, entry)
+  if ('error' in walked) {
+    return walked
+  }
+  if (walked.entries.length === 0) {
+    return {
+      error: `${displayPath(entry.segments)} holds no files, so there is nothing to attach. Nothing was staged.`,
+    }
+  }
+  if (walked.entries.reduce((sum, e) => sum + (e.entry.size ?? 0), 0) > budget) {
+    return { error: overBudget() }
+  }
+  const zipped: Record<string, Uint8Array> = {}
+  let read = 0
+  for (const { entry: file, inside } of walked.entries) {
+    const got = await files.read(authorization, file.segments, budget - read)
+    if (got.more) {
+      return { error: overBudget() }
+    }
+    read += got.bytes.length
+    zipped[inside] = got.bytes
+  }
+  return { bytes: zipSync(zipped), name: `${entry.name}.zip`, type: 'application/zip' }
+}
+
+// A stored path's refusal, or a files error the agent can act on.
+const storedFailure = (error: unknown): { error: string } => {
+  if (error instanceof FilesError || error instanceof PathError) {
+    return { error: `${error.message} Nothing was staged.` }
+  }
+  throw error
+}
 
 // Decode one base64 payload, or say why it isn't one. Whitespace is stripped
 // first because a wrapped payload is the normal case, not a malformed one.
@@ -206,6 +332,101 @@ export const decodedByteLength = (cleaned: string): number => {
   return (cleaned.length / 4) * 3 - padding
 }
 
+// A `path` entry's bytes, with the name and media type it is attached under:
+// the caller's, else the stored file's name and the type its name suggests,
+// else the type the storage holds it as.
+const storedUpload = async (
+  files: FilesClient,
+  authorization: string,
+  entry: AttachmentEntry & { path: string },
+  budget: number
+): Promise<{ bytes: Uint8Array; name: string; type: string } | { error: string }> => {
+  let stored: StoredRead
+  try {
+    stored = await readStored(files, authorization, entry.path, budget)
+  } catch (error) {
+    return storedFailure(error)
+  }
+  if ('error' in stored) {
+    return stored
+  }
+  const name = entry.filename ?? stored.name
+  const guessed = mimeTypeFor({ ...entry, filename: name })
+  const type =
+    entry.mimeType === undefined && guessed === DEFAULT_MIME_TYPE && stored.type
+      ? stored.type.split(';')[0]?.trim() || guessed
+      : guessed
+  return { bytes: stored.bytes, name, type }
+}
+
+// One entry: an attachment that references a blob already on the server, or
+// one whose bytes still need uploading (its blobId is a placeholder until the
+// upload runs, so the resolved list keeps the caller's ordering rather than
+// putting uploads last). `budget` is what the upload cap leaves.
+const resolveEntry = async (
+  deps: AttachmentUploadDeps,
+  authorization: string,
+  entry: AttachmentEntry,
+  index: number,
+  budget: number
+): Promise<{ attachment: DraftAttachment; bytes?: Uint8Array } | { error: string }> => {
+  const given = (['blobId', 'path', 'content'] as const).filter((key) => entry[key] !== undefined)
+  if (given.length > 1) {
+    return {
+      error:
+        `${label(entry, index)} gives ${given.map((key) => `\`${key}\``).join(' and ')}, so it is ambiguous ` +
+        'which file was meant and nothing was staged. Pass only one of them.',
+    }
+  }
+  if (entry.path !== undefined) {
+    const stored = await storedUpload(deps.files, authorization, { ...entry, path: entry.path }, budget)
+    if ('error' in stored) {
+      return stored
+    }
+    return { attachment: { blobId: '', name: stored.name, type: stored.type }, bytes: stored.bytes }
+  }
+  const type = mimeTypeFor(entry)
+  if (entry.blobId) {
+    // A blobId carries bytes and nothing else — no name, no media type. Those
+    // live on the *part* of the message the blob was read from, and this call
+    // has no way back to it, so an entry that omits `filename` would forward
+    // the file as an unnamed application/octet-stream: the recipient gets an
+    // opaque download of a document that had a perfectly good name one
+    // message ago. Refusing costs the caller nothing, because whatever listed
+    // the blobId (get_email, search_emails, get_draft) printed the filename on
+    // the very same line — and naming it also settles the media type, which
+    // `mimeTypeFor` reads off the extension.
+    if (entry.filename === undefined) {
+      return {
+        error:
+          `Attachment ${index + 1} gives a \`blobId\` but no \`filename\`, so nothing was staged. Pass the ` +
+          'filename listed beside that blobId — without it the file would arrive unnamed, as an ' +
+          'unrecognised download.',
+      }
+    }
+    return { attachment: { blobId: entry.blobId, name: entry.filename, type } }
+  }
+  if (!entry.content) {
+    return { error: unnamedEntry(index) }
+  }
+  const base64 = cleanBase64(entry.content, label(entry, index))
+  if ('error' in base64) {
+    return base64
+  }
+  // Weighed before it is decoded — see `decodedByteLength`.
+  if (decodedByteLength(base64.cleaned) > budget) {
+    return { error: overBudget() }
+  }
+  return {
+    attachment: { blobId: '', type, ...(entry.filename === undefined ? {} : { name: entry.filename }) },
+    // The Buffer is handed on as-is: it already *is* a Uint8Array, so wrapping
+    // it in one would allocate and copy the whole payload a second time and
+    // hold both until the uploads run — up to another 25 MB per request, on top
+    // of the JSON and the cleaned base64 string already in memory.
+    bytes: Buffer.from(base64.cleaned, 'base64'),
+  }
+}
+
 // Resolve every entry to a blobId, uploading the ones that arrived as bytes.
 //
 // The whole list is validated — and the combined size checked — before a single
@@ -220,60 +441,15 @@ export const resolveAttachments = async (
   let totalBytes = 0
 
   for (const [index, entry] of p.entries.entries()) {
-    if (entry.blobId && entry.content) {
-      return {
-        error:
-          `${label(entry, index)} gives both \`blobId\` and \`content\`, so it is ambiguous which file was ` +
-          'meant and nothing was staged. Pass one or the other.',
-      }
+    const one = await resolveEntry(deps, p.authorization, entry, index, MAX_ATTACHMENT_BYTES - totalBytes)
+    if ('error' in one) {
+      return one
     }
-    const type = mimeTypeFor(entry)
-    if (entry.blobId) {
-      // A blobId carries bytes and nothing else — no name, no media type. Those
-      // live on the *part* of the message the blob was read from, and this call
-      // has no way back to it, so an entry that omits `filename` would forward
-      // the file as an unnamed application/octet-stream: the recipient gets an
-      // opaque download of a document that had a perfectly good name one
-      // message ago. Refusing costs the caller nothing, because whatever listed
-      // the blobId (get_email, search_emails, get_draft) printed the filename on
-      // the very same line — and naming it also settles the media type, which
-      // `mimeTypeFor` reads off the extension.
-      if (entry.filename === undefined) {
-        return {
-          error:
-            `Attachment ${index + 1} gives a \`blobId\` but no \`filename\`, so nothing was staged. Pass the ` +
-            'filename listed beside that blobId — without it the file would arrive unnamed, as an ' +
-            'unrecognised download.',
-        }
-      }
-      resolved.push({ blobId: entry.blobId, name: entry.filename, type })
-      continue
+    resolved.push(one.attachment)
+    if (one.bytes) {
+      totalBytes += one.bytes.length
+      uploads.push({ bytes: one.bytes, index: resolved.length - 1, type: one.attachment.type ?? DEFAULT_MIME_TYPE })
     }
-    if (!entry.content) {
-      return { error: unnamedEntry(index) }
-    }
-    const base64 = cleanBase64(entry.content, label(entry, index))
-    if ('error' in base64) {
-      return base64
-    }
-    // Weighed before it is decoded — see `decodedByteLength`.
-    totalBytes += decodedByteLength(base64.cleaned)
-    if (totalBytes > MAX_ATTACHMENT_BYTES) {
-      return {
-        error:
-          `These attachments come to more than the ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB of new files a ` +
-          'message can carry, so nothing was staged. Send fewer or smaller files, attach one already in the ' +
-          'mailbox by `blobId` instead of re-uploading it, or link to the large one.',
-      }
-    }
-    // Placeholder: the blobId lands here once the upload runs, so the resolved
-    // list keeps the caller's ordering rather than putting uploads last.
-    resolved.push({ blobId: '', type, ...(entry.filename === undefined ? {} : { name: entry.filename }) })
-    // The Buffer is handed on as-is: it already *is* a Uint8Array, so wrapping
-    // it in one would allocate and copy the whole payload a second time and
-    // hold both until the uploads run — up to another 25 MB per request, on top
-    // of the JSON and the cleaned base64 string already in memory.
-    uploads.push({ bytes: Buffer.from(base64.cleaned, 'base64'), index: resolved.length - 1, type })
   }
 
   for (const upload of uploads) {

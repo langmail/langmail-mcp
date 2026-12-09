@@ -2,7 +2,7 @@
 // replace_file) share: the rules for a new name, the folder a file goes
 // into, a file's media type, and the quota check before an upload.
 
-import { mimeTypeFor } from '../drafts/attachments.ts'
+import { MIME_TYPES_BY_EXTENSION, mimeTypeFor } from '../drafts/attachments.ts'
 import { formatSize } from '../tools/format.ts'
 import { displayPath } from './paths.ts'
 import { resolvePath } from './resolve.ts'
@@ -11,6 +11,8 @@ import { type FileEntry, type FilesClient } from './webdav.ts'
 const MAX_NAME_LENGTH = 255
 const CONTROL_RE = /\p{Cc}/u
 const SEPARATOR_RE = /[/\\]/u
+const UNSAFE_RE = /[/\\\p{Cc}]/gu
+const EXTENSION_RE = /(?<=.)\.[^.\s]{1,10}$/u
 
 /**
  * Why `name` cannot name a new file or folder, or undefined when it can. A
@@ -80,4 +82,39 @@ export const quotaProblem = async (
     `The user's file storage is too full: ${formatSize(available)} free, ${formatSize(bytes)} needed. ` +
     'Tell the user: they need to make room in their files first.'
   )
+}
+
+/**
+ * A name from elsewhere (an attachment's) made into one a file can have:
+ * slashes and control characters become "_", outer spaces go, and a name too
+ * long is cut, keeping its extension. With no name left, "attachment" with
+ * the extension of its media type.
+ */
+export const storedName = (name: string | null | undefined, type?: string | null): string => {
+  let cleaned = (name ?? '').replaceAll(UNSAFE_RE, '_').trim()
+  if (cleaned === '.' || cleaned === '..') {
+    cleaned = ''
+  }
+  if (cleaned.length > MAX_NAME_LENGTH) {
+    const extension = EXTENSION_RE.exec(cleaned)?.[0] ?? ''
+    cleaned = `${cleaned.slice(0, MAX_NAME_LENGTH - extension.length).trimEnd()}${extension}`
+  }
+  if (cleaned !== '') {
+    return cleaned
+  }
+  const extension = Object.entries(MIME_TYPES_BY_EXTENSION).find(([, t]) => t === type?.split(';')[0]?.trim())?.[0]
+  return extension ? `attachment.${extension}` : 'attachment'
+}
+
+/** `name` for n = 1, else "invoice (2).pdf": the number goes before the extension. */
+export const numberedName = (name: string, n: number): string => {
+  if (n <= 1) {
+    return name
+  }
+  const extension = EXTENSION_RE.exec(name)?.[0] ?? ''
+  const suffix = ` (${n})`
+  const stem = name
+    .slice(0, name.length - extension.length)
+    .slice(0, MAX_NAME_LENGTH - extension.length - suffix.length)
+  return `${stem}${suffix}${extension}`
 }

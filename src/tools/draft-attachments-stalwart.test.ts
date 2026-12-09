@@ -32,14 +32,17 @@
 //   STALWART_ADMIN_URL=http://127.0.0.1:9090 bun test draft-attachments-stalwart
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { unzipSync } from 'fflate'
 
 import { createAttachmentUpload } from '../attachments/upload.ts'
 import { createUploadTicketStore } from '../attachments/upload-tickets.ts'
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
 import { createIdempotencyStore } from '../drafts/idempotency.ts'
 import { createSendGuard } from '../drafts/send-guard.ts'
+import { createFilesClient, type FilesClient } from '../files/webdav.ts'
 import {
   blobDownload,
+  blobRead,
   blobUpload,
   draftCreate,
   draftDestroy,
@@ -63,6 +66,7 @@ import { attachmentsFromRecord, type DraftToolDeps } from './draft-common.ts'
 import { forwardMessage, forwardMessageInput } from './forward-message.ts'
 import { getDraft, getDraftInput } from './get-draft.ts'
 import { type GetEmailDeps, getEmail, getEmailInput } from './get-email.ts'
+import { saveAttachments, saveAttachmentsInput } from './save-attachments.ts'
 import { sendDraft, sendDraftInput } from './send-draft.ts'
 import { updateDraft, updateDraftInput } from './update-draft.ts'
 
@@ -73,6 +77,16 @@ const DOMAIN = 'langmail.me'
 const TOKEN = 'e2e-basic-auth' // ignored — the deps pin Basic auth (see header)
 
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail']
+
+// A files client that sends `authorization` whatever the tool passes, as the
+// other deps here pin Basic auth.
+const pinnedFiles = (client: FilesClient, authorization: string): FilesClient =>
+  Object.fromEntries(
+    Object.entries(client).map(([key, fn]) => [
+      key,
+      (_ignored: string, ...rest: unknown[]) => (fn as (...a: unknown[]) => unknown)(authorization, ...rest),
+    ])
+  ) as unknown as FilesClient
 
 // An invented correspondent at a reserved domain (WORKFLOW.md: no real people,
 // and the address provably cannot resolve).
@@ -133,6 +147,7 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
   let draftsId: string
   let sentId: string
   let deps: DraftToolDeps
+  let files: FilesClient
   let getEmailDeps: GetEmailDeps
   // The contract that arrives by mail — the "forward that to the lawyer" case.
   let contractBytes: Uint8Array<ArrayBuffer>
@@ -320,8 +335,11 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
     contractMessageId = await importEmail(contractMime(base64Lines(contractBytes)))
 
     // Live deps with the Basic credential pinned in place of a Bearer token.
+    // The file storage over WebDAV, with the same pinned credential.
+    files = pinnedFiles(createFilesClient({ serverUrl: ADMIN_URL as string }), authorization)
     deps = {
       blobUpload: (p) => blobUpload({ ...p, authorization, uploadUrl }),
+      files,
       draftCreate: (p) => draftCreate({ ...p, apiUrl, authorization }),
       draftDestroy: (p) => draftDestroy({ ...p, apiUrl, authorization }),
       draftIdResolve: (p) => draftIdResolve({ ...p, apiUrl, authorization }),
@@ -725,5 +743,74 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
     expect(text).toContain('Nothing was staged')
     // And what must not happen: a draft staged that silently lost its file.
     expect(await idsIn(draftsId)).toEqual(before)
+  })
+
+  // --- issue #124: between the mail and the user's files ---------------------
+
+  test('save_attachments copies an attachment into a folder, and a clash gets a numbered name', async () => {
+    await files.mkcol(authorization, ['Contracts'])
+    const save = () =>
+      saveAttachments(
+        {
+          blobRead: (p) => blobRead({ ...p, authorization, downloadUrl }),
+          emailGetDetail: (p) => emailGetDetail({ ...p, apiUrl, authorization }),
+          files,
+          resolveAccountId: () => Promise.resolve(accountId),
+        },
+        {
+          args: saveAttachmentsInput.parse({ emails: [{ emailId: contractMessageId }], folder: 'contracts' }),
+          token: TOKEN,
+        }
+      )
+    const first = await save()
+    expect(first.isError).toBeUndefined()
+    expect(first.content[0]?.text).toBe('Saved 1 attachment(s) to /Contracts/: /Contracts/contract.pdf.')
+    const second = await save()
+    expect(second.content[0]?.text).toBe(
+      'Saved 1 attachment(s) to /Contracts/: /Contracts/contract (2).pdf (contract.pdf was taken).'
+    )
+    const stored = await files.read(authorization, ['Contracts', 'contract.pdf'], MAX_ATTACHMENT_BYTES)
+    expect(stored.bytes).toEqual(contractBytes)
+    expect((await files.read(authorization, ['Contracts', 'contract (2).pdf'], MAX_ATTACHMENT_BYTES)).bytes).toEqual(
+      contractBytes
+    )
+  })
+
+  test('a stored file and a stored folder attach by path, the folder as one zip', async () => {
+    await files.mkcol(authorization, ['Receipts'])
+    await files.write(authorization, ['Receipts', 'a.pdf'], invoiceBytes, {
+      condition: { create: true },
+      contentType: 'application/pdf',
+    })
+    await files.write(authorization, ['Receipts', 'b.txt'], new TextEncoder().encode('receipt b'), {
+      condition: { create: true },
+      contentType: 'text/plain',
+    })
+    const { emailId, text } = await stage({
+      attachments: [{ path: '/receipts/A.pdf' }, { path: '/Receipts' }],
+      subject: 'Receipts',
+      text: 'Attached.',
+      to: [CORRESPONDENT],
+    })
+    expect(text).toContain('a.pdf')
+    expect(text).toContain('Receipts.zip')
+    const record = await emailComposeGet({ ...ctx(), id: emailId, maxBodyValueBytes: 10_000 })
+    const parts = attachmentsFromRecord(record as EmailComposeRecord)
+    expect(parts.map((p) => [p.name, p.type])).toEqual([
+      ['a.pdf', 'application/pdf'],
+      ['Receipts.zip', 'application/zip'],
+    ])
+    const zipPart = parts[1]
+    const res = await blobDownload({
+      accountId,
+      authorization,
+      blobId: zipPart?.blobId ?? '',
+      downloadUrl,
+      name: 'Receipts.zip',
+      type: 'application/zip',
+    })
+    const unzipped = unzipSync(new Uint8Array(await res.arrayBuffer()))
+    expect(Object.keys(unzipped).sort()).toEqual(['a.pdf', 'b.txt'])
+    expect(unzipped['a.pdf']).toEqual(invoiceBytes)
   })
 })

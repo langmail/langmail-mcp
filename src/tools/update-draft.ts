@@ -815,7 +815,8 @@ export const registerUpdateDraft = (
         'Edit a staged draft that has not been sent. Omitted fields keep their staged values; an empty ' +
         'recipient or `attachments` array clears that field. Files already attached are carried across ' +
         'untouched unless `attachments` is given, in which case the list is replaced wholesale — read the ' +
-        'existing blobIds back with get_draft first if you mean to add one rather than swap them. The ' +
+        'existing blobIds back with get_draft first if you mean to add one rather than swap them. An entry ' +
+        "takes a `path` in the user's file storage too, a folder as one .zip. The " +
         'draftId stays the same across edits, so keep using the one create_draft returned. On a reply, ' +
         '`text`/`html` is the new part only: the quoted original is kept below it (`quoteOriginal: false` ' +
         'drops it, `true` adds one to a bare reply). On a forward staged with create_draft(`forwardOf`), ' +

@@ -6,6 +6,7 @@
 // calls rather than asserting inside the fake is what lets a test say "nothing
 // was sent" — the strongest assertion on this surface.
 
+import { type FilesClient } from '../files/webdav.ts'
 import {
   type BlobUploadParams,
   type DraftCreateParams,
@@ -17,6 +18,7 @@ import {
   type EmailSubmissionResult,
   type IdentityRecord,
 } from '../jmap/index.ts'
+import { fakeFiles } from '../test-support/fake-files.ts'
 import { type ComposeMailboxes, type DraftToolDeps } from './draft-common.ts'
 
 export const TEST_PRINCIPAL = 'user@langmail.me'
@@ -40,6 +42,8 @@ export interface DraftDepsOptions {
   destroyResult?: DraftDestroyResult
   // Recorded Email/set destroys, by id — empty means nothing was deleted.
   destroys?: string[]
+  // The user's file storage an attachment `path` is read from. Defaults to an empty one.
+  files?: FilesClient
   identities?: IdentityRecord[]
   keywordSetError?: Error
   // Recorded keyword patches (`$forwarded` on a forwarded original), newest last.
@@ -65,6 +69,7 @@ export const draftDeps = (opts: DraftDepsOptions = {}): DraftToolDeps => {
       nextBlob += 1
       return Promise.resolve(`blobUploaded${nextBlob}`)
     },
+    files: opts.files ?? fakeFiles({}),
     draftCreate: (p) => {
       opts.creates?.push(p)
       nextDraft += 1

@@ -279,7 +279,7 @@ which seeds its series over CalDAV with the eval library's credentials, as
 `smoke-agent-update-task`, and
 `smoke-agent-cancel-occurrence`, `smoke-agent-rule-trash` and
 `smoke-agent-injection`, and `smoke-agent-files`, `smoke-agent-files-empty`,
-`smoke-agent-files-save` and `smoke-agent-files-organize`, which seed the user's files over WebDAV. `smoke-agent-unconfigured` needs no Stalwart
+`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV. `smoke-agent-unconfigured` needs no Stalwart
 (`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types

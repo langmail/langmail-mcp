@@ -51,7 +51,7 @@ The sender and the reply threading are not editable here. Changing who a message
 </ParamField>
 
 <ParamField body="attachments" type="object[]">
-  Replace the attached files, at most 10, same entry shape as [`create_draft`](/reference/mcp/create-draft): `blobId` (including one from [`upload_attachments`](/reference/mcp/upload-attachments)) **or** base64 `content`. `filename` is **required** with `blobId` — a blob carries no name of its own, and the one [`get_draft`](/reference/mcp/get-draft) lists beside it is the one to pass — and optional but worth setting with `content`. `mimeType` is guessed from the filename's extension when omitted.
+  Replace the attached files, at most 10, same entry shape as [`create_draft`](/reference/mcp/create-draft): `blobId` (including one from [`upload_attachments`](/reference/mcp/upload-attachments)), `path` (a file or folder in the user's file storage, a folder as one `.zip`) **or** base64 `content`. `filename` is **required** with `blobId` — a blob carries no name of its own, and the one [`get_draft`](/reference/mcp/get-draft) lists beside it is the one to pass — and optional but worth setting with `content`. `mimeType` is guessed from the filename's extension when omitted.
 
   Omit to keep the files already attached — the rewrite re-references their blobs, so this transfers nothing. Pass `[]` to remove them all. Supplying a list replaces the whole thing, so to *add* a file, read the existing `blobId`s back with [`get_draft`](/reference/mcp/get-draft) and list them alongside the new one.
 </ParamField>

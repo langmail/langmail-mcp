@@ -1,0 +1,50 @@
+---
+title: "save_attachments"
+description: "Save the attachments of up to 50 emails into a folder of the user's file storage, without the bytes passing through the conversation, never replacing a file."
+keywords: ["save_attachments", "attachments", "files", "file storage", "save", "invoice", "receipt", "folder", "webdav", "mcp tool"]
+---
+
+Saves the attachments of up to 50 emails into a folder of the user's file storage: all attachments of each email, or the ones named by `blobId`. The agent uses it when the user wants attachments kept in their files, such as "put my 2025 invoices in the Taxes folder".
+
+The server copies each file itself, from the mailbox to the file storage, so the bytes never pass through the conversation. Each file keeps the name it has in the email. A name with a slash or a control character gets `_` in its place, and an unnamed attachment is saved as `attachment` with the extension of its type; the result then names the file it was saved as.
+
+Saving never replaces a file. When the folder already holds the name, the file gets a number before its extension, such as `invoice (2).pdf`, so two invoices both named `invoice.pdf` are both kept. The server is also asked not to overwrite (`If-None-Match: *`).
+
+The folder must exist: make a new one with [`create_folder`](/reference/mcp/create-folder) first. When it does not, nothing is saved, and the result lists the folders that are in the nearest folder that does exist. Inline images, such as a logo in a signature, are left out when all of an email's attachments are saved; name one by `blobId` to save it.
+
+To attach a stored file to an email, pass its `path` in the `attachments` of [`create_draft`](/reference/mcp/create-draft) or [`update_draft`](/reference/mcp/update-draft). To get an attachment onto the agent's own disk, use [`download_attachment`](/reference/mcp/download-attachment). To copy files that are already in the storage, use [`copy_files`](/reference/mcp/copy-files).
+
+## Parameters
+
+<ParamField body="emails" type="object[]" required>
+  The emails whose attachments to save, 1 to 50. An email given twice is saved once.
+
+  - `emailId` (string, required) — the email, by the id [`search_emails`](/reference/mcp/search-emails) or [`get_thread`](/reference/mcp/get-thread) returned.
+  - `blobIds` (string[]) — only these attachments of the email, by the blobIds [`search_emails`](/reference/mcp/search-emails), [`get_thread`](/reference/mcp/get-thread) or [`get_email`](/reference/mcp/get-email) listed. Leave out to save all of them.
+</ParamField>
+
+<ParamField body="folder" type="string" required>
+  The folder to save into, such as `/Taxes/2025`. It must exist; case does not need to match.
+</ParamField>
+
+## Example
+
+```json Call
+{
+  "emails": [{ "emailId": "Ma1" }, { "emailId": "Mb2" }, { "emailId": "Mc3", "blobIds": ["Gc3-2"] }],
+  "folder": "/Taxes/2025"
+}
+```
+
+```text Result
+Saved 3 attachment(s) to /Taxes/2025/: /Taxes/2025/receipt.pdf, /Taxes/2025/invoice.pdf, /Taxes/2025/invoice (2).pdf (invoice.pdf was taken).
+```
+
+The result is an error only when nothing was saved.
+
+## Errors
+
+- `The target folder does not exist, so nothing was saved. …` with the folders that exist.
+- `The user's file storage is too full: … free, … needed.` — checked before anything is saved.
+- Per item: `email <id> (not found; look it up with search_emails)`, `email <id> has no attachment with that blobId`, `it has no attachments`, `over the 25 MB a file can be`, or the mail server's refusal, such as a full storage. A full storage stops the rest of the batch, and each file not tried is named.
+- `File storage is not set up for this account …` — the mail server has no files for the account.

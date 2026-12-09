@@ -13,6 +13,7 @@
 
 import { XMLParser } from 'fast-xml-parser'
 
+import { readBounded } from '../jmap/blob.ts'
 import { displayPath, segmentsOfHref, urlOf } from './paths.ts'
 
 export interface FileEntry {
@@ -441,27 +442,7 @@ export const createFilesClient = (cfg: FilesConfig, fetchImpl: typeof fetch = fe
         method: 'GET',
       })
       const contentType = res.headers.get('content-type') ?? undefined
-      const reader = res.body?.getReader()
-      if (!reader) {
-        return { bytes: new Uint8Array(), more: false, ...(contentType && { contentType }) }
-      }
-      const chunks: Uint8Array[] = []
-      let total = 0
-      while (total <= limit) {
-        const { done, value } = await reader.read()
-        if (done) {
-          break
-        }
-        chunks.push(value)
-        total += value.length
-      }
-      // Stops a body that goes on past the limit.
-      await reader.cancel()
-      return {
-        bytes: Buffer.concat(chunks).subarray(0, limit),
-        more: total > limit,
-        ...(contentType && { contentType }),
-      }
+      return { ...(await readBounded(res, limit)), ...(contentType && { contentType }) }
     },
     mkcol: async (authorization, segments) => {
       const r = await root(authorization)

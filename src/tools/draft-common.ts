@@ -12,6 +12,7 @@
 //     threading is computed server-side from the message being replied to and
 //     never assembled by the agent.
 
+import { type FilesClient } from '../files/webdav.ts'
 import {
   accountIdForMail,
   accountIdForSubmission,
@@ -103,6 +104,8 @@ export interface DraftToolDeps {
   // Patch keywords on one message — how a forwarded original gets `$forwarded`.
   emailKeywordsSet: (p: EmailSetParams) => Promise<void>
   emailSubmissionCreate: (p: EmailSubmissionCreateParams) => Promise<EmailSubmissionResult>
+  // The user's file storage, which an attachment given by `path` is read from.
+  files: FilesClient
   identityGet: (p: IdentityGetParams) => Promise<IdentityRecord[]>
   resolveAccountId: (authorization: string) => Promise<string>
   resolveComposeMailboxes: (authorization: string) => Promise<ComposeMailboxes>
@@ -781,13 +784,14 @@ const attachmentLines = (attachments: DraftAttachment[], unreferencable: string[
 
 // `live` is shared across the JMAP tools (built once in the handler) so a
 // bearer's session is resolved once per request cycle, not once per tool.
-export const makeLiveDeps = (live: JmapLive): DraftToolDeps => ({
+export const makeLiveDeps = (live: JmapLive, files: FilesClient): DraftToolDeps => ({
   blobUpload: async (p) => blobUpload({ ...p, uploadUrl: (await live.getSession(p.authorization)).uploadUrl }),
   draftCreate: async (p) => draftCreate({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   draftDestroy: async (p) => draftDestroy({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   draftIdResolve: async (p) => draftIdResolve({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   draftList: async (p) => draftList({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   emailComposeGet: async (p) => emailComposeGet({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
+  files,
   emailKeywordsSet: async (p) => emailSet({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   emailSubmissionCreate: async (p) =>
     emailSubmissionCreate({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
