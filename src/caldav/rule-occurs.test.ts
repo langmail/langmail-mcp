@@ -26,7 +26,8 @@ const NEVER = [
   'FREQ=DAILY;BYSETPOS=2',
   'FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=29',
   // rrule.js judges the January days of a week that starts in December by the
-  // previous year's week numbers, so week -53 never comes up weekly.
+  // previous year's week numbers, so week -53 comes up weekly only in DTSTART's
+  // own week (not from this DTSTART).
   'FREQ=WEEKLY;BYWEEKNO=-53',
   'FREQ=WEEKLY;BYWEEKNO=54',
   'FREQ=WEEKLY;BYWEEKNO=1;BYMONTH=6',
@@ -84,7 +85,8 @@ describe('ruleCanOccur', () => {
       expect([rule, canOccur(rule)]).toEqual([rule, true])
     }
     // From DTSTART on such a January day, its own period takes its own year's
-    // week numbers; later ones take the previous year's.
+    // week numbers; later ones take the previous year's. A December DTSTART in
+    // such a week takes its own year's for the whole week.
     for (const start of ['99960101T090000', '99971231T090000', '99990104T090000']) {
       for (const rule of [
         'FREQ=WEEKLY;BYWEEKNO=1;BYMONTH=1',
