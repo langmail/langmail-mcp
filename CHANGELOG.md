@@ -1,3 +1,10 @@
+# [0.20.0](https://github.com/langmail/langmail-mcp/compare/v0.19.0...v0.20.0) (2026-12-09)
+
+
+### Features
+
+* **files:** save email attachments to the user's files and attach stored files to drafts ([#147](https://github.com/langmail/langmail-mcp/issues/147)) ([2ad0e49](https://github.com/langmail/langmail-mcp/commit/2ad0e498044c8c4e20c1482d6c313404f8b7f465)), closes [#124](https://github.com/langmail/langmail-mcp/issues/124)
+
 # [0.19.0](https://github.com/langmail/langmail-mcp/compare/v0.18.0...v0.19.0) (2026-12-09)
 
 
