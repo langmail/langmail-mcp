@@ -37,7 +37,8 @@ output.
 | `bun run docs:validate`, `bun run docs:links` | The docs site in `docs/` (`docs/AGENTS.md`) |
 
 CI runs all of them on every pull request, the docs checks only when `docs/`
-changes.
+changes, and scans each of the pull request's commits for secrets with
+gitleaks (`.github/workflows/secrets.yml`).
 
 A change to a tool's name, description, schema or result also needs an
 agent eval before and after (`docs/evals.md`), because unit tests do not show
