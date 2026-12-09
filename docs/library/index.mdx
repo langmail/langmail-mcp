@@ -28,7 +28,7 @@ langmail removes it in two steps. `preprocess()` parses the raw email and strips
 
 - **HTML to Markdown:** converts HTML email bodies to clean Markdown, keeping their semantic structure and stripping tracking pixels.
 - **Reply detection:** identifies and removes quoted content from Gmail, Outlook, Apple Mail and non-standard clients.
-- **Signature stripping:** removes email signatures with heuristic pattern matching, without machine learning or training data.
+- **Signature stripping:** removes email signatures and trailing footer boilerplate (unsubscribe links, "You are receiving this", the sender's address) with heuristic pattern matching, without machine learning or training data.
 - **CTA extraction:** finds the primary call to action by its position and structure, and returns it as structured data your model can act on.
 
 ## Quick install
