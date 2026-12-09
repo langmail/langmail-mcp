@@ -167,6 +167,14 @@
             ]
           },
           {
+            "group": "File tools",
+            "pages": [
+              "reference/mcp/list-files",
+              "reference/mcp/read-file",
+              "reference/mcp/download-files"
+            ]
+          },
+          {
             "group": "Own domain tools",
             "pages": [
               "reference/mcp/add-email-addresses",

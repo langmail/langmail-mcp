@@ -33,7 +33,9 @@
 // step when Stalwart's setup changes.
 
 const ADMIN_URL = process.env.STALWART_ADMIN_URL ?? 'http://127.0.0.1:9090'
-const CONTAINER = 'stalwart-dev'
+// STALWART_CONTAINER names another container, such as a second Stalwart
+// (src/files/files-stalwart.test.ts).
+const CONTAINER = process.env.STALWART_CONTAINER ?? 'stalwart-dev'
 // Deterministic from STALWART_RECOVERY_ADMIN in docker-compose.yml.
 const AUTHORIZATION = `Basic ${Buffer.from('admin:devpassword').toString('base64')}`
 const DOMAIN = 'langmail.me'
