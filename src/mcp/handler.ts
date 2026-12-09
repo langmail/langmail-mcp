@@ -94,6 +94,7 @@ import { registerRenameFile } from '../tools/rename-file.ts'
 import { registerReplaceFile } from '../tools/replace-file.ts'
 import { registerReplyToMessage } from '../tools/reply-to-message.ts'
 import { makeLiveDeps as makeRespondToEventDeps, registerRespondToEvent } from '../tools/respond-to-event.ts'
+import { makeLiveDeps as makeSaveAttachmentsDeps, registerSaveAttachments } from '../tools/save-attachments.ts'
 import { registerSaveFile } from '../tools/save-file.ts'
 import { makeLiveDeps as makeSearchContactsDeps, registerSearchContacts } from '../tools/search-contacts.ts'
 import { makeLiveDeps as makeSearchEmailsDeps, registerSearchEmails } from '../tools/search-emails.ts'
@@ -222,7 +223,6 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // every seam), plus one process-lifetime replay cache so a client that
   // retries a send whose response it never saw gets the first answer back
   // instead of a second delivery.
-  const draftDeps = makeDraftDeps(jmapLive)
   const composeReplays = createIdempotencyStore<string>()
   // Reserves a draft while its send is in flight, so a client that retries
   // before the first call answers can't deliver a second copy.
@@ -230,6 +230,9 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // The user's file storage over WebDAV on the same Stalwart; one client, so
   // each credential's file root is looked up once.
   const files = createFilesClient({ serverUrl: cfg.stalwartUrl })
+  // The draft tools read an attachment given by `path` from the same storage.
+  const draftDeps = makeDraftDeps(jmapLive, files)
+  const saveAttachmentsDeps = makeSaveAttachmentsDeps(jmapLive, files)
   const downloadFilesDeps = { files, mintTicket: cfg.tickets.mint, publicUrl: cfg.publicUrl }
   // upload_files and replace_file mint into the same upload ticket store as
   // upload_attachments; the /attachments/uploads/:token route redeems both.
@@ -357,6 +360,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     registerReplaceFile(server, fileUploadDeps, () => ctx.token)
     registerMoveFiles(server, { files }, () => ctx.token)
     registerCopyFiles(server, { files }, () => ctx.token)
+    registerSaveAttachments(server, saveAttachmentsDeps, () => ctx.token)
     registerRenameFile(server, { files }, () => ctx.token)
     registerDeleteFiles(server, deleteFilesDeps, () => ({ principal: ctx.principal, token: ctx.token }))
     registerCreateDraft(

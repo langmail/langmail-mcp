@@ -129,6 +129,7 @@ if (evalMcpUrl && !(isLocal(evalMcpUrl) && isLocal(stalwart()))) {
 export interface Session {
   accountId: string
   apiUrl: string
+  downloadUrl: string
   uploadUrl: string
   // The authenticated principal (RFC 8620 §2). The fixtures are addressed to
   // it, so the seeded mail names the mailbox it actually lands in rather than
@@ -162,15 +163,36 @@ export const openSession = async (): Promise<Session> => {
   }
   const body = (await res.json()) as {
     apiUrl?: string
+    downloadUrl?: string
     primaryAccounts?: Record<string, string>
     uploadUrl?: string
     username?: string
   }
   const accountId = body.primaryAccounts?.['urn:ietf:params:jmap:mail']
-  if (!(body.apiUrl && body.uploadUrl && body.username && accountId)) {
-    throw new Error('jmap session missing apiUrl / uploadUrl / username / mail account')
+  if (!(body.apiUrl && body.downloadUrl && body.uploadUrl && body.username && accountId)) {
+    throw new Error('jmap session missing apiUrl / downloadUrl / uploadUrl / username / mail account')
   }
-  return { accountId, apiUrl: body.apiUrl, username: body.username, uploadUrl: body.uploadUrl }
+  return {
+    accountId,
+    apiUrl: body.apiUrl,
+    downloadUrl: body.downloadUrl,
+    username: body.username,
+    uploadUrl: body.uploadUrl,
+  }
+}
+
+// A blob's bytes, such as a draft's attachment.
+export const blobBytes = async (session: Session, blobId: string): Promise<Uint8Array> => {
+  const url = session.downloadUrl
+    .replace('{accountId}', encodeURIComponent(session.accountId))
+    .replace('{blobId}', encodeURIComponent(blobId))
+    .replace('{name}', 'file')
+    .replace('{type}', encodeURIComponent('application/octet-stream'))
+  const res = await fetch(url, { headers: { authorization: auth().stalwart } })
+  if (!res.ok) {
+    throw new Error(`blob download failed: HTTP ${res.status}`)
+  }
+  return new Uint8Array(await res.arrayBuffer())
 }
 
 export const inboxId = (session: Session): Promise<string> => mailboxIdByRole(session, 'inbox')

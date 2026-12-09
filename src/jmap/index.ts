@@ -1,7 +1,10 @@
 export {
+  type BlobReadParams,
   type BlobUploadParams,
   blobDownload,
+  blobRead,
   blobUpload,
+  readBounded,
 } from './blob.ts'
 export {
   addressBookCreate,

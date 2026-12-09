@@ -74,9 +74,9 @@ const RULES =
   '- Mail rules: list_mail_rules for what is set up; preview_mail_rule before create_mail_rule to check what a rule would match. A forward action (create_mail_rule, update_mail_rule) copies every matching future message to another address: confirm that address with the user.'
 
 const FILES =
-  '- Files: list_files lists or searches the user’s files (saved documents, not mail attachments); read_file reads one; download_files gives links.'
+  '- Files: list_files lists or searches the user’s stored files (not mail); read_file reads one; download_files gives links.'
 // Every level that writes adds files; read-only does not.
-const FILES_WRITE = `${FILES} save_file, upload_files and create_folder never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.`
+const FILES_WRITE = `${FILES} save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.`
 
 const DRAFTS_READ = '- Drafts: list_drafts shows every draft, including ones the user wrote; get_draft reads one.'
 

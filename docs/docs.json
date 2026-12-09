@@ -178,6 +178,7 @@
               "reference/mcp/replace-file",
               "reference/mcp/move-files",
               "reference/mcp/copy-files",
+              "reference/mcp/save-attachments",
               "reference/mcp/rename-file",
               "reference/mcp/delete-files"
             ]

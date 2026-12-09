@@ -4,7 +4,7 @@ description: "Mint a short-lived download URL for one email attachment — the b
 keywords: ["download_attachment", "attachments", "capability url", "invoice", "mcp tool"]
 ---
 
-Returns a short-lived HTTPS download URL for a single attachment, identified by the message id plus the `blobId` listed by [`search_emails`](/reference/mcp/search-emails), [`get_thread`](/reference/mcp/get-thread), or [`get_email`](/reference/mcp/get-email). The tool result is ~100 tokens of metadata and a URL — **never the file content**; the agent saves the file out-of-band, e.g. with `curl -o`. For the whole message as an `.eml` file, use [`download_email`](/reference/mcp/download-email).
+Returns a short-lived HTTPS download URL for a single attachment, identified by the message id plus the `blobId` listed by [`search_emails`](/reference/mcp/search-emails), [`get_thread`](/reference/mcp/get-thread), or [`get_email`](/reference/mcp/get-email). The tool result is ~100 tokens of metadata and a URL — **never the file content**; the agent saves the file out-of-band, e.g. with `curl -o`. For the whole message as an `.eml` file, use [`download_email`](/reference/mcp/download-email). To keep attachments in the user's file storage, use [`save_attachments`](/reference/mcp/save-attachments).
 
 ## Parameters
 

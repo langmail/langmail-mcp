@@ -5,7 +5,8 @@
 //   read-only    reads the account: search, get, preview, download, list,
 //                read files.
 //   no-send      also changes the account itself: filing, flags, trash, drafts
-//                (a staged reply or forward included), uploads, saved,
+//                (a staged reply or forward included), uploads, saved
+//                attachments, saved,
 //                replaced, moved, copied, renamed and deleted files, folders,
 //                calendars,
 //                personal events (ones nobody else is on), moving events,
@@ -87,6 +88,7 @@ export const TOOL_ACCESS = {
   remove_email_addresses: 'no-send',
   rename_file: 'no-send',
   replace_file: 'no-send',
+  save_attachments: 'no-send',
   save_file: 'no-send',
   set_default_from: 'no-send',
   stop_sharing_calendar: 'no-send',
