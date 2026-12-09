@@ -1,3 +1,10 @@
+# [0.18.0](https://github.com/langmail/langmail-mcp/compare/v0.17.1...v0.18.0) (2026-12-09)
+
+
+### Features
+
+* **files:** save, upload and replace files and create folders in the user's file storage ([#143](https://github.com/langmail/langmail-mcp/issues/143)) ([ae06557](https://github.com/langmail/langmail-mcp/commit/ae06557e7a7fb0fb5387bd758cef3799e500fc05)), closes [#122](https://github.com/langmail/langmail-mcp/issues/122)
+
 ## [0.17.1](https://github.com/langmail/langmail-mcp/compare/v0.17.0...v0.17.1) (2026-12-09)
 
 
