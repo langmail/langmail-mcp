@@ -25,6 +25,7 @@ import { createIdempotencyStore } from '../drafts/idempotency.ts'
 import { createSendGuard } from '../drafts/send-guard.ts'
 import { type ImageProxyStore } from '../email-render/image-proxy.ts'
 import { registerEmailViewerResource } from '../email-render/viewer-resource.ts'
+import { createFilesClient } from '../files/webdav.ts'
 import { type JmapLive } from '../jmap/index.ts'
 import { type ServerMode } from '../mode.ts'
 import { makeLiveApplyIo, makeMailRulesApplier } from '../rules/apply.ts'
@@ -55,6 +56,7 @@ import { registerDeleteDraft } from '../tools/delete-draft.ts'
 import { registerDeleteMailRule } from '../tools/delete-mail-rule.ts'
 import { makeLiveDeps as makeDownloadAttachmentDeps, registerDownloadAttachment } from '../tools/download-attachment.ts'
 import { makeLiveDeps as makeDownloadEmailDeps, registerDownloadEmail } from '../tools/download-email.ts'
+import { registerDownloadFiles } from '../tools/download-files.ts'
 import { makeLiveDeps as makeDraftDeps } from '../tools/draft-common.ts'
 import { makeLiveDeps as makeFileEmailsDeps } from '../tools/file-emails-common.ts'
 import { registerForwardMessage } from '../tools/forward-message.ts'
@@ -67,6 +69,7 @@ import {
 } from '../tools/list-calendar-events.ts'
 import { registerListCalendars } from '../tools/list-calendars.ts'
 import { registerListDrafts } from '../tools/list-drafts.ts'
+import { registerListFiles } from '../tools/list-files.ts'
 import { registerListMailRules } from '../tools/list-mail-rules.ts'
 import { makeLiveDeps as makeListTasksDeps, registerListTasks } from '../tools/list-tasks.ts'
 import { registerListUpcomingBirthdays } from '../tools/list-upcoming-birthdays.ts'
@@ -80,6 +83,7 @@ import {
 import { registerMoveEmails } from '../tools/move-emails.ts'
 import { makeLiveDeps as makePreviewEmailDeps, registerPreviewEmail } from '../tools/preview-email.ts'
 import { registerPreviewMailRule } from '../tools/preview-mail-rule.ts'
+import { registerReadFile } from '../tools/read-file.ts'
 import { registerRemoveEmailAddresses } from '../tools/remove-email-addresses.ts'
 import { registerReplyToMessage } from '../tools/reply-to-message.ts'
 import { makeLiveDeps as makeRespondToEventDeps, registerRespondToEvent } from '../tools/respond-to-event.ts'
@@ -125,7 +129,7 @@ export interface McpHandlerConfig {
   // Collected address book, and words search_emails and the contact tools for
   // mail nobody classified (see mode.ts).
   mode?: ServerMode
-  // Base URL the download_attachment tool mints links under.
+  // Base URL the download tools mint links under.
   publicUrl: string
   // Called after each successful tool call, with the caller's user id.
   // Ignored in self-hosted mode, which records no activity.
@@ -214,6 +218,10 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // Reserves a draft while its send is in flight, so a client that retries
   // before the first call answers can't deliver a second copy.
   const sendGuard = createSendGuard()
+  // The user's file storage over WebDAV on the same Stalwart; one client, so
+  // each credential's file root is looked up once.
+  const files = createFilesClient({ serverUrl: cfg.stalwartUrl })
+  const downloadFilesDeps = { files, mintTicket: cfg.tickets.mint, publicUrl: cfg.publicUrl }
 
   const instructionsByLevel = new Map<AccessLevel, string>()
   const instructionsFor = (level: AccessLevel): string => {
@@ -325,6 +333,9 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     // Writes through the write bundle, then renders the result with the read
     // side's subject and title lookups.
     registerMergeContacts(server, { ...searchContactsDeps, ...contactWriteDeps }, () => ctx.token, mode)
+    registerListFiles(server, { files }, () => ctx.token)
+    registerReadFile(server, { files }, () => ctx.token)
+    registerDownloadFiles(server, downloadFilesDeps, () => ctx.token)
     registerCreateDraft(
       server,
       drafts,

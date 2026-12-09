@@ -1,3 +1,10 @@
+# [0.17.0](https://github.com/langmail/langmail-mcp/compare/v0.16.0...v0.17.0) (2026-12-09)
+
+
+### Features
+
+* **files:** find, list, read and download the files in the user's file storage ([#135](https://github.com/langmail/langmail-mcp/issues/135)) ([e205643](https://github.com/langmail/langmail-mcp/commit/e205643047267cc9f7e0d886d864478dc7288f40)), closes [#121](https://github.com/langmail/langmail-mcp/issues/121)
+
 # [0.16.0](https://github.com/langmail/langmail-mcp/compare/v0.15.1...v0.16.0) (2026-12-09)
 
 

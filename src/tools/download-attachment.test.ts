@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { type McpServer } from '@modelcontextprotocol/server'
 
-import { type Ticket, type TicketInput, type TicketStore } from '../attachments/tickets.ts'
+import { type FileTicketInput, type Ticket, type TicketInput, type TicketStore } from '../attachments/tickets.ts'
 import { type EmailDetailRecord, type EmailGetDetailParams, type JmapLive, type JmapSession } from '../jmap/index.ts'
 import { READ_ONLY } from './annotations.ts'
 import {
@@ -265,8 +265,8 @@ interface FetchCall {
   url: string
 }
 
-const ticketStoreStub = (): { minted: TicketInput[]; store: TicketStore } => {
-  const minted: TicketInput[] = []
+const ticketStoreStub = (): { minted: (TicketInput | FileTicketInput)[]; store: TicketStore } => {
+  const minted: (TicketInput | FileTicketInput)[] = []
   return {
     minted,
     store: {

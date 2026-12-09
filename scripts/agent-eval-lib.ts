@@ -434,6 +434,48 @@ const LANGMAIL_TOOL = 'mcp__langmail__'
 const LOCAL_SERVER = 'langmail-eval'
 const LOCAL_TOOL = `mcp__${LOCAL_SERVER}__`
 
+// The account's file storage over WebDAV, as the same account, for evals that
+// seed files. `root` is the file root's URL, ending in a slash.
+export interface Files {
+  authorization: string
+  root: string
+}
+
+const PRINCIPAL_HREF_RE = /<D:href>\/dav\/pal\/([^/<]+)\/?<\/D:href>/iu
+
+export const openFiles = async (): Promise<Files> => {
+  const authorization = auth().stalwart
+  const res = await fetch(`${stalwart()}/dav/file/`, {
+    body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>',
+    headers: { authorization, depth: '0' },
+    method: 'PROPFIND',
+  })
+  const principal = PRINCIPAL_HREF_RE.exec(await res.text())?.[1]
+  if (!(res.ok && principal)) {
+    throw new Error(`file storage discovery failed: HTTP ${res.status}`)
+  }
+  return { authorization, root: `${stalwart()}/dav/file/${principal}/` }
+}
+
+/** Sends `method` to `path` (encoded segments, under the root); throws on a non-2xx. */
+export const filesRequest = async (
+  f: Files,
+  method: string,
+  path: string,
+  body?: Uint8Array | string,
+  ok: (status: number) => boolean = (status) => status < 300
+): Promise<Response> => {
+  const res = await fetch(`${f.root}${path}`, {
+    body: body ?? null,
+    headers: { authorization: f.authorization, ...(method === 'PROPFIND' && { depth: '1' }) },
+    method,
+  })
+  if (!ok(res.status)) {
+    throw new Error(`${method} ${path} returned HTTP ${res.status}`)
+  }
+  return res
+}
+
 export interface ToolUse {
   input: Record<string, unknown>
   name: string

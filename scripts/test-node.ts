@@ -1,5 +1,6 @@
 // Runs the self-hosted mode's tests under Node, as CI does
-// (.github/workflows/release.yml): `bun run test:node`.
+// (.github/workflows/release.yml): `bun run test:node`. The file tools' text
+// extraction runs here too, since its libraries ship in the package.
 //
 // Node cannot run this source as it is (extensionless imports, TypeScript), so
 // the test files are bundled the way the langmail-mcp package is
@@ -14,9 +15,12 @@ import path from 'node:path'
 import { bundleForNode } from './build-package.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
-const TEST_FILES = ['config.test.ts', 'listen.test.ts', 'self-hosted.test.ts'].map((name) =>
-  path.join(ROOT, 'src/self-hosted', name)
-)
+const TEST_FILES = [
+  ...['config.test.ts', 'listen.test.ts', 'self-hosted.test.ts'].map((name) =>
+    path.join(ROOT, 'src/self-hosted', name)
+  ),
+  path.join(ROOT, 'src/files/extract.test.ts'),
+]
 
 const cache = path.join(ROOT, 'node_modules/.cache')
 await mkdir(cache, { recursive: true })
