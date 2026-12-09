@@ -1,3 +1,10 @@
+# [0.16.0](https://github.com/langmail/langmail-mcp/compare/v0.15.1...v0.16.0) (2026-12-09)
+
+
+### Features
+
+* **tools:** let an agent set up the user's own domain and send from it ([#137](https://github.com/langmail/langmail-mcp/issues/137)) ([d5f97ee](https://github.com/langmail/langmail-mcp/commit/d5f97ee8ace129ee13e9a26cc3258c58083ec0d8)), closes [langmail/platform#1622](https://github.com/langmail/platform/issues/1622)
+
 ## [0.15.1](https://github.com/langmail/langmail-mcp/compare/v0.15.0...v0.15.1) (2026-12-09)
 
 
