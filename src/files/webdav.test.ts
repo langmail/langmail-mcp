@@ -192,7 +192,7 @@ describe('files client', () => {
 
   test.each([
     [412, { create: true } as const, 'already exists. Nothing was saved.'],
-    [412, { ifMatch: '"7"' }, 'changed since it was read. Nothing was replaced.'],
+    [412, { ifMatch: '"7"' }, 'changed or was removed since it was read. Nothing was replaced.'],
     [409, { create: true } as const, 'create_folder'],
     [507, { create: true } as const, 'file storage is full'],
   ])('a %i on a write says what happened', async (status, condition, message) => {

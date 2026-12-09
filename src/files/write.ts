@@ -78,6 +78,6 @@ export const quotaProblem = async (
   }
   return (
     `The user's file storage is too full: ${formatSize(available)} free, ${formatSize(bytes)} needed. ` +
-    'Nothing was saved. Tell the user: they need to make room in their files first.'
+    'Tell the user: they need to make room in their files first.'
   )
 }

@@ -61,6 +61,17 @@ const wantedSegments = (path: string): string[] | ToolResult => {
   return problem ? errorResult(`${problem} Nothing was created.`) : wanted
 }
 
+/** What the walk to `at` made: nothing, the folder alone, or it and folders above it. */
+const createdResult = (at: readonly string[], created: string[]): ToolResult => {
+  if (created.length === 0) {
+    return textResult(`${folderPath(at)} already exists. Nothing changed.`)
+  }
+  if (created.length === 1) {
+    return textResult(`Created ${folderPath(at)}.`)
+  }
+  return textResult(`Created ${folderPath(at)}. New folder(s): ${created.join(', ')}.`)
+}
+
 export const createFolder = async (
   deps: CreateFolderDeps,
   ctx: { args: CreateFolderArgs; token: string }
@@ -89,9 +100,13 @@ export const createFolder = async (
         continue
       }
       at = [...at, name]
-      // False: made meanwhile by someone else, which is as good.
       if (await deps.files.mkcol(authorization, at)) {
         created.push(folderPath(at))
+        continue
+      }
+      // Something appeared there meanwhile: as good when it is a folder.
+      if (!(await deps.files.entry(authorization, at)).folder) {
+        return errorResult(`${displayPath(at)} is a file, so no folder can go there. Nothing was created.`)
       }
     }
   } catch (error) {
@@ -101,10 +116,7 @@ export const createFolder = async (
     }
     return errorResult(`Created ${created.join(', ')}, then stopped: ${failed.content[0]?.text ?? ''}`)
   }
-  if (created.length === 0) {
-    return textResult(`${folderPath(at)} already exists. Nothing changed.`)
-  }
-  return textResult(`Created ${folderPath(at)}. New folder(s): ${created.join(', ')}.`)
+  return createdResult(at, created)
 }
 
 export const registerCreateFolder = (server: McpServer, deps: CreateFolderDeps, getToken: () => string): void => {

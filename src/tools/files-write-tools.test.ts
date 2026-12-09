@@ -177,6 +177,8 @@ describe('upload_files', () => {
     expect(text(result)).toContain('Not issued (4):')
     expect(text(result)).toContain('/Projects/Alpha/notes.md already exists')
     expect(text(result)).toContain('/Projects/Alpha/huge.pdf (25.0 MB) is over the 25 MB')
+    expect(text(result)).toContain('a/b.pdf: "a/b.pdf" holds a slash')
+    expect(text(result).match(/\/Projects\/Alpha\/new\.pdf already exists/gu)).toHaveLength(1)
   })
 
   test('nothing fitting is an error with no URL', async () => {
@@ -253,11 +255,24 @@ describe('create_folder', () => {
     expect(text(result)).toContain('differ only in case')
   })
 
-  test('a folder made meanwhile by someone else counts as existing', async () => {
+  test('one new folder is named once', async () => {
+    const result = await createFolder({ files: tree() }, { args: { path: '/Receipts' }, token: TOKEN })
+    expect(text(result)).toBe('Created /Receipts/.')
+  })
+
+  test('a folder made meanwhile by someone else counts as existing; a file does not', async () => {
     const files = tree()
     files.mkcol = () => Promise.resolve(false)
-    const result = await createFolder({ files }, { args: { path: '/Receipts' }, token: TOKEN })
-    expect(text(result)).toBe('/Receipts/ already exists. Nothing changed.')
+    files.entry = (_a, segments) =>
+      Promise.resolve({ folder: true, name: segments.at(-1) ?? '', segments: [...segments] })
+    expect(text(await createFolder({ files }, { args: { path: '/Receipts' }, token: TOKEN }))).toBe(
+      '/Receipts/ already exists. Nothing changed.'
+    )
+    files.entry = (_a, segments) =>
+      Promise.resolve({ folder: false, name: segments.at(-1) ?? '', segments: [...segments] })
+    const file = await createFolder({ files }, { args: { path: '/Receipts' }, token: TOKEN })
+    expect(file.isError).toBe(true)
+    expect(text(file)).toContain('/Receipts is a file')
   })
 })
 
@@ -286,7 +301,8 @@ describe('replace_file', () => {
       { args: { path: '/Projects/Alpha/notes.md', text: '# Mine' }, token: TOKEN }
     )
     expect(result.isError).toBe(true)
-    expect(text(result)).toContain('changed since it was read. Nothing was replaced.')
+    expect(text(result)).toContain('changed or was removed since it was read. Nothing was replaced.')
+    expect(text(result)).toContain('Tell the user')
     expect(files.contents('Projects/Alpha/notes.md')).toBe('# Theirs')
   })
 

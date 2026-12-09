@@ -44,8 +44,11 @@ const replaceFileShape = {
     ),
   text: z
     .string()
+    .max(MAX_FILE_BYTES)
     .optional()
-    .describe(`The new contents, as text you wrote, up to ${MAX_FILE_MB} MB. Pass this or localFile, not both.`),
+    .describe(
+      `The new contents of a text file (notes, Markdown, CSV), as text you wrote, up to ${MAX_FILE_MB} MB. A PDF, image or other binary file needs localFile. Pass this or localFile, not both.`
+    ),
 }
 
 export const replaceFileInput = z.object(replaceFileShape)
@@ -136,7 +139,7 @@ export const registerReplaceFile = (server: McpServer, deps: ReplaceFileDeps, ge
       description:
         "Replace a file in the user's file storage with new contents, when the user asked for that file to be updated or overwritten: the previous contents are gone for good. " +
         'Pass text for contents you wrote, or localFile for a file from your own disk, which returns a single-use upload URL so its bytes never pass through the conversation. ' +
-        'A file that changed since this call read it is refused, not overwritten. ' +
+        'A file that changed since this call read it is refused, not overwritten. The upload URL is a credential: never echo it to the user. ' +
         'To add a new file use save_file or upload_files, which never replace anything; find the path with list_files.',
       inputSchema: z.object(replaceFileShape),
       title: 'Replace file',

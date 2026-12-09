@@ -227,31 +227,43 @@ const statusMessage = (status: number, path: string): string => {
   }
 }
 
-const STORAGE_FULL =
-  "The user's file storage is full (507). Nothing was saved. Tell the user: they need to make room in their files, or save it somewhere else."
+/** What did not happen when a write under `condition` failed. */
+const notDone = (condition: WriteCondition): string =>
+  'create' in condition ? 'Nothing was saved.' : 'Nothing was replaced; the file is as it was.'
+
+/** The headers that make a PUT under `condition` refuse rather than overwrite. */
+export const conditionHeaders = (condition: WriteCondition): Record<string, string> =>
+  'create' in condition ? { 'if-none-match': '*' } : { 'if-match': condition.ifMatch }
 
 /** What the agent can do after a refused write of `path`. */
 export const writeStatusMessage = (status: number, path: string, condition: WriteCondition): string => {
+  const create = 'create' in condition
   switch (status) {
     case 401:
-      return 'The mail server refused the credentials for file storage (401). Nothing was saved.'
+      return `The mail server refused the credentials for file storage (401). ${notDone(condition)}`
     case 403:
-      return `The mail server does not allow writing ${path} (403). Nothing was saved.`
+      return `The mail server does not allow writing ${path} (403). ${notDone(condition)}`
     case 404:
     case 409:
-      return `The folder for ${path} does not exist (${status}). Nothing was saved. Make it with create_folder, or list the folders with list_files.`
+      return create
+        ? `The folder for ${path} does not exist (${status}). Nothing was saved. Make it with create_folder, or list the folders with list_files.`
+        : `${path} is gone: it or its folder was moved or deleted (${status}). Nothing was replaced. Find it with list_files.`
     case 412:
-      return 'create' in condition
+      return create
         ? `${path} already exists. Nothing was saved. Save under another name, or ask the user whether to replace it, then use replace_file.`
-        : `${path} changed since it was read. Nothing was replaced. Call replace_file again to replace the current version.`
+        : `${path} changed or was removed since it was read. Nothing was replaced. Tell the user; replace it only if they still want to, after reading the current version with read_file.`
     case 413:
-      return `The file is over the ${MAX_FILE_MB} MB a file in the user's files can be (413). Nothing was saved.`
+      return `The file is over the ${MAX_FILE_MB} MB a file in the user's files can be (413). ${notDone(condition)}`
     case 507:
-      return STORAGE_FULL
+      return `The user's file storage is full (507). ${notDone(condition)} Tell the user: they need to make room in their files first.`
     default:
-      return `The mail server answered saving ${path} with HTTP ${status}. Nothing was saved; try again.`
+      return `The mail server answered writing ${path} with HTTP ${status}. ${notDone(condition)} Try again.`
   }
 }
+
+/** A write that got no answer may have landed: what the agent should do. */
+export const unansweredWrite = (path: string, reason: string): string =>
+  `The mail server did not answer writing ${path} (${reason}), so it may or may not have been written. Check with list_files before trying again.`
 
 export const createFilesClient = (cfg: FilesConfig, fetchImpl: typeof fetch = fetch): FilesClient => {
   const base = cfg.serverUrl.replace(TRAILING_SLASHES_RE, '')
@@ -261,16 +273,16 @@ export const createFilesClient = (cfg: FilesConfig, fetchImpl: typeof fetch = fe
     url: string,
     path: string,
     init: RequestInit,
-    message: (status: number) => string = (status) => statusMessage(status, path)
+    message: (status: number) => string = (status) => statusMessage(status, path),
+    unreachable: (reason: string) => string = (reason) =>
+      `Could not reach the mail server's file storage: ${reason}. Nothing was read; try again.`
   ): Promise<Response> => {
     let res: Response
     try {
       // Never followed: the credential goes nowhere else.
       res = await fetchImpl(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     } catch (error) {
-      throw new FilesError(
-        `Could not reach the mail server's file storage: ${(error as Error).message}. Nothing was read; try again.`
-      )
+      throw new FilesError(unreachable((error as Error).message))
     }
     if (!res.ok) {
       await res.body?.cancel()
@@ -415,13 +427,16 @@ export const createFilesClient = (cfg: FilesConfig, fetchImpl: typeof fetch = fe
     write: async (authorization, segments, bytes, { condition, contentType }) => {
       const r = await root(authorization)
       const path = displayPath(segments)
-      const conditional: Record<string, string> =
-        'create' in condition ? { 'if-none-match': '*' } : { 'if-match': condition.ifMatch }
       const res = await send(
         urlOf(r.url, segments, false),
         path,
-        { body: bytes, headers: { authorization, 'content-type': contentType, ...conditional }, method: 'PUT' },
-        (status) => writeStatusMessage(status, path, condition)
+        {
+          body: bytes,
+          headers: { authorization, 'content-type': contentType, ...conditionHeaders(condition) },
+          method: 'PUT',
+        },
+        (status) => writeStatusMessage(status, path, condition),
+        (reason) => unansweredWrite(path, reason)
       )
       await res.body?.cancel()
     },

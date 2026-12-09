@@ -74,7 +74,7 @@ const RULES =
   '- Mail rules: list_mail_rules for what is set up; preview_mail_rule before create_mail_rule to check what a rule would match. A forward action (create_mail_rule, update_mail_rule) copies every matching future message to another address: confirm that address with the user.'
 
 const FILES =
-  '- Files: list_files lists or searches the user’s file storage (saved documents, not mail attachments); read_file reads a file’s text; download_files links one.'
+  '- Files: list_files lists or searches the user’s file storage (saved documents, not mail attachments); read_file reads a file’s text; download_files gives links.'
 // Every level that writes adds files; read-only does not.
 const FILES_WRITE = `${FILES} save_file, upload_files and create_folder add, never overwriting; replace_file overwrites, only when asked.`
 
@@ -84,7 +84,7 @@ const WRITING = [
   'Writing and sending mail:',
   '- create_draft only stages a draft in the Drafts folder; nothing is delivered until send_draft. To stage a reply or a forward for the user to review, use create_draft with inReplyTo or forwardOf.',
   '- reply_to_message, forward_message and send_draft deliver mail immediately and cannot be undone. forward_message carries the original’s attachments, formatting and headers along.',
-  '- update_draft revises a staged draft, get_draft reads it back, list_drafts lists all of them.',
+  '- update_draft revises a staged draft, get_draft reads it back, list_drafts lists all, the user’s own too.',
 ]
 const WRITING_NO_SEND = [
   'Writing mail:',

@@ -221,6 +221,8 @@ live('file tools against live Stalwart, Basic app password', () => {
   })
 })
 
+// The tests run in order and build on each other: the folders, notes.md and
+// scan.pdf the first ones write are what the later ones replace and count.
 live('file writes against live Stalwart', () => {
   const localPart = `mcp-e2e-files-write-${Date.now()}`
   let accountId = ''
@@ -286,7 +288,7 @@ live('file writes against live Stalwart', () => {
       new Request(`${PUBLIC_URL}/attachments/uploads/x`, { body: '# Four', method: 'PUT' })
     )
     expect(res.status).toBe(412)
-    expect(((await res.json()) as { message: string }).message).toContain('changed since it was read')
+    expect(((await res.json()) as { message: string }).message).toContain('changed or was removed since it was read')
     expect(await readText(['Projects', 'Alpha', 'notes.md'])).toBe('# Three')
   })
 

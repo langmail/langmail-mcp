@@ -48,8 +48,8 @@ The URLs are credentials: do not show them to the user or paste them anywhere el
 - It takes **one** `PUT`, expires after **15 minutes**, and dies with a server restart.
 - The path and media type are fixed when the URL is issued; nothing in the `PUT` can change them.
 - The body is read whole before anything is written, so an upload cut off halfway leaves no file. A body over **25 MB** is refused with `413`; when the size is declared up front, the URL stays usable for a smaller file.
-- The write is refused with `409` and error `conflict` when a file appeared at the path meanwhile, and with `507` and `storage_full` when the storage is full. Either way nothing is saved and the URL is spent.
+- The write is refused with `412` and error `conflict` when a file appeared at the path meanwhile, with `409` and `folder_missing` when the folder is gone, and with `507` and `storage_full` when the storage is full. Either way nothing is saved and the URL is spent. An empty file is saved as an empty file.
 
 ## Errors
 
-From the tool, per file, under `Not issued`: a name already taken, a name with a slash, or a declared size over 25 MB. The call is an error only when no file gets a URL, or when the folder is not found.
+From the tool, per file, under `Not issued`: a name already taken, a name with a slash, or a declared size over 25 MB. The call is an error, with no URL issued, when no file gets a URL, when the folder is not found, or when the declared sizes together do not fit in the storage's free space.

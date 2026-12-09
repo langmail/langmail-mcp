@@ -248,8 +248,32 @@ describe('file upload', () => {
     const replaced = setupFile({ ifMatch: '"v1"' })
     const changed = await withFetch(stalwartAnswers(412), () => replaced.upload(replaced.token, put('a')))
     const message = ((await changed.json()) as { message: string }).message
-    expect(message).toContain('changed since it was read')
+    expect(message).toContain('changed or was removed since it was read')
     expect(message).toContain('call replace_file for a new one')
+  })
+
+  test('a missing folder is folder_missing, any other refusal a 502, and redirects are never followed', async () => {
+    const missing = setupFile()
+    const f = stalwartAnswers(409)
+    const res = await withFetch(f, () => missing.upload(missing.token, put('a')))
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { error: string }).error).toBe('folder_missing')
+    expect(f.mock.calls[0]?.[1]?.redirect).toBe('manual')
+
+    const other = setupFile()
+    const failed = await withFetch(stalwartAnswers(500), () => other.upload(other.token, put('a')))
+    expect(failed.status).toBe(502)
+    const body = (await failed.json()) as { error: string; message: string }
+    expect(body.error).toBe('upstream_error')
+    expect(body.message).toContain('Nothing was saved')
+  })
+
+  test('an empty file is a file', async () => {
+    const { token, upload } = setupFile()
+    const f = stalwartAnswers(201)
+    const res = await withFetch(f, () => upload(token, put(null)))
+    expect(res.status).toBe(200)
+    expect(f).toHaveBeenCalledTimes(1)
   })
 
   test('full storage is a 507 that says nothing was saved', async () => {

@@ -17,7 +17,7 @@ To add a file, use [`save_file`](/reference/mcp/save-file) or [`upload_files`](/
 </ParamField>
 
 <ParamField body="text" type="string">
-  The new contents, as text, up to 25 MB as UTF-8. Pass this or `localFile`, not both.
+  The new contents of a text file, such as notes, Markdown or CSV, up to 25 MB as UTF-8. A PDF, image or other binary file needs `localFile`. Pass this or `localFile`, not both.
 </ParamField>
 
 <ParamField body="localFile" type="object">
@@ -38,6 +38,6 @@ Replaced /Projects/Alpha/notes.md (42 B, text/markdown). The previous contents a
 
 ## Errors
 
-- `/Projects/Alpha/notes.md changed since it was read. Nothing was replaced. Call replace_file again to replace the current version.`
-- `The user's file storage is full (507). Nothing was saved. …`: the old file stays as it was.
+- `/Projects/Alpha/notes.md changed or was removed since it was read. Nothing was replaced. Tell the user; replace it only if they still want to, after reading the current version with read_file.`
+- `The user's file storage is full (507). Nothing was replaced; the file is as it was. …`
 - A path that is not found lists what the nearest folder holds, and names `save_file` and `upload_files` for a new file.

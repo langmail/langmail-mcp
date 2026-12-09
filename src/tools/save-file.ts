@@ -29,7 +29,11 @@ const saveFileShape = {
     .describe(
       'The new file\'s name with its extension, such as "notes.md" or "budget.csv". One name, no slashes; the extension sets the file type.'
     ),
-  text: z.string().describe(`The file's contents, as text. Up to ${MAX_FILE_MB} MB.`),
+  text: z
+    .string()
+    // Characters, a bound the bytes check below tightens; it keeps a huge argument from being encoded at all.
+    .max(MAX_FILE_BYTES)
+    .describe(`The file's contents, as text. Up to ${MAX_FILE_MB} MB.`),
 }
 
 export const saveFileInput = z.object(saveFileShape)
@@ -73,7 +77,7 @@ export const registerSaveFile = (server: McpServer, deps: SaveFileDeps, getToken
     {
       annotations: ACCOUNT_WRITE,
       description:
-        "Save text you wrote, such as notes, a summary, a reply draft or a CSV, as a new file in a folder of the user's file storage. " +
+        "Save text you wrote, such as notes, a summary or a CSV, as a new file in a folder of the user's file storage. " +
         'It never replaces a file: when the name is taken, nothing is saved and the result says so; then ask the user, and use replace_file only if they want the old file replaced. ' +
         'Make a missing folder with create_folder first. For a file on your own disk (a PDF, a scan, a photo) use upload_files instead, so its bytes never pass through the conversation. ' +
         'The result is the saved path, size and type.',

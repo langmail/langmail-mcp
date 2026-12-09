@@ -14,7 +14,7 @@
 // PII in logs).
 
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
-import { MAX_FILE_BYTES, writeStatusMessage } from '../files/webdav.ts'
+import { conditionHeaders, MAX_FILE_BYTES, unansweredWrite, writeStatusMessage } from '../files/webdav.ts'
 import { blobUpload, type JmapLive } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
 import { describeError } from '../observability/errors.ts'
@@ -102,13 +102,15 @@ const FILE_ERRORS: Record<number, string> = {
 
 // A file ticket's write: one conditional PUT of the whole body to the file.
 const writeFile = async (ticket: FileUploadTicket, bytes: Uint8Array): Promise<Response> => {
-  const conditional: Record<string, string> =
-    'create' in ticket.condition ? { 'if-none-match': '*' } : { 'if-match': ticket.condition.ifMatch }
   let res: Response
   try {
     res = await fetch(ticket.fileUrl, {
       body: bytes,
-      headers: { authorization: ticket.authorization, 'content-type': ticket.type, ...conditional },
+      headers: {
+        authorization: ticket.authorization,
+        'content-type': ticket.type,
+        ...conditionHeaders(ticket.condition),
+      },
       method: 'PUT',
       // Never followed: the credential goes nowhere else.
       redirect: 'manual',
@@ -119,7 +121,7 @@ const writeFile = async (ticket: FileUploadTicket, bytes: Uint8Array): Promise<R
     return json(
       {
         error: 'upstream_error',
-        message: `Could not reach the mail server's file storage, so nothing was saved. ${usedNow(ticket)}`,
+        message: `${unansweredWrite(ticket.path, 'no answer')} ${usedNow(ticket)}`,
       },
       502
     )
@@ -200,7 +202,8 @@ export const createAttachmentUpload = (live: JmapLive, tickets: UploadTicketStor
     if (!bytes) {
       return tooLarge(ticket, true)
     }
-    if (bytes.byteLength === 0) {
+    // An empty attachment is a mistake; an empty file is a file.
+    if (bytes.byteLength === 0 && !('fileUrl' in ticket)) {
       return json(
         {
           error: 'empty',
