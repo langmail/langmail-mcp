@@ -20,6 +20,7 @@ import { type UploadTicketStore } from '../attachments/upload-tickets.ts'
 import { type AuthContext } from '../auth/middleware.ts'
 import { makeAccountTimeZoneResolver } from '../caldav/account-settings.ts'
 import { type CalendarShareStore } from '../calendar-feeds/shares.ts'
+import { type CustomDomainStore } from '../custom-domains/store.ts'
 import { createIdempotencyStore } from '../drafts/idempotency.ts'
 import { createSendGuard } from '../drafts/send-guard.ts'
 import { type ImageProxyStore } from '../email-render/image-proxy.ts'
@@ -29,8 +30,10 @@ import { type JmapLive } from '../jmap/index.ts'
 import { type ServerMode } from '../mode.ts'
 import { makeLiveApplyIo, makeMailRulesApplier } from '../rules/apply.ts'
 import { makeLiveSieveIo, makeMailRulesStore } from '../rules/store.ts'
+import { registerAddEmailAddresses } from '../tools/add-email-addresses.ts'
 import { registerArchiveEmails } from '../tools/archive-emails.ts'
 import { makeLiveCalendarSharingDeps } from '../tools/calendar-share-common.ts'
+import { registerCheckDomain } from '../tools/check-domain.ts'
 import { makeLiveDeps as makeCompleteTasksDeps, registerCompleteTasks } from '../tools/complete-tasks.ts'
 import { makeLiveDeps as makeContactWriteDeps } from '../tools/contact-common.ts'
 import { makeAttendeeWriteThrough } from '../tools/contact-write-through.ts'
@@ -43,6 +46,7 @@ import { registerCreateContact } from '../tools/create-contact.ts'
 import { registerCreateDraft } from '../tools/create-draft.ts'
 import { registerCreateMailRule } from '../tools/create-mail-rule.ts'
 import { makeLiveDeps as makeCreateTaskDeps, registerCreateTask } from '../tools/create-task.ts'
+import { defaultSenderFor } from '../tools/custom-domain-common.ts'
 import {
   makeLiveDeps as makeDeleteCalendarEventDeps,
   registerDeleteCalendarEvent,
@@ -80,11 +84,13 @@ import { registerMoveEmails } from '../tools/move-emails.ts'
 import { makeLiveDeps as makePreviewEmailDeps, registerPreviewEmail } from '../tools/preview-email.ts'
 import { registerPreviewMailRule } from '../tools/preview-mail-rule.ts'
 import { registerReadFile } from '../tools/read-file.ts'
+import { registerRemoveEmailAddresses } from '../tools/remove-email-addresses.ts'
 import { registerReplyToMessage } from '../tools/reply-to-message.ts'
 import { makeLiveDeps as makeRespondToEventDeps, registerRespondToEvent } from '../tools/respond-to-event.ts'
 import { makeLiveDeps as makeSearchContactsDeps, registerSearchContacts } from '../tools/search-contacts.ts'
 import { makeLiveDeps as makeSearchEmailsDeps, registerSearchEmails } from '../tools/search-emails.ts'
 import { registerSendDraft } from '../tools/send-draft.ts'
+import { registerSetDefaultFrom } from '../tools/set-default-from.ts'
 import { registerShareCalendar } from '../tools/share-calendar.ts'
 import { registerStopSharingCalendar } from '../tools/stop-sharing-calendar.ts'
 import { registerTrashEmails } from '../tools/trash-emails.ts'
@@ -108,6 +114,10 @@ export interface McpHandlerConfig {
   // list_calendars work on; undefined without Auth's internal endpoints,
   // which leaves the two sharing tools out.
   calendarShares?: CalendarShareStore
+  // The user's own domain and its addresses (custom-domains/store.ts);
+  // undefined without Auth's internal endpoints, which leaves the four domain
+  // tools out and sends from the login address when no sender is named.
+  customDomains?: CustomDomainStore
   // Shared with the /image-proxy/:token route: preview_email mints, the
   // route redeems.
   imageTokens: ImageProxyStore
@@ -145,6 +155,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const mode = cfg.mode ?? 'hosted'
   const selfHosted = mode === 'self-hosted'
   const calendarShares = selfHosted ? undefined : cfg.calendarShares
+  const customDomains = selfHosted ? undefined : cfg.customDomains
   const recordAgentActivity: RecordAgentActivity = selfHosted ? () => Promise.resolve() : cfg.recordAgentActivity
   const jmapLive = cfg.live
   const searchEmailsDeps = makeSearchEmailsDeps(jmapLive)
@@ -216,13 +227,23 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const instructionsFor = (level: AccessLevel): string => {
     let text = instructionsByLevel.get(level)
     if (text === undefined) {
-      text = buildInstructions({ level, mode, sharing: calendarShares !== undefined })
+      text = buildInstructions({
+        domains: customDomains !== undefined,
+        level,
+        mode,
+        sharing: calendarShares !== undefined,
+      })
       instructionsByLevel.set(level, text)
     }
     return text
   }
 
   return (ctx) => {
+    // The composition tools send from the user's chosen default sending
+    // address when no sender is named.
+    const drafts = customDomains
+      ? { ...draftDeps, defaultSender: () => defaultSenderFor(customDomains, ctx.userId) }
+      : draftDeps
     const server = new McpServer(
       {
         name: 'langmail-mcp',
@@ -266,7 +287,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
       registerShareCalendar(
         server,
         calendarSharingDeps,
-        { drafts: draftDeps, guard: sendGuard },
+        { drafts, guard: sendGuard },
         () => ctx.token,
         () => ctx.userId,
         () => ctx.principal
@@ -277,6 +298,17 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
         () => ctx.token,
         () => ctx.userId
       )
+    }
+    if (customDomains) {
+      registerAddEmailAddresses(server, customDomains, () => ctx.userId)
+      registerCheckDomain(server, customDomains, () => ctx.userId)
+      registerSetDefaultFrom(
+        server,
+        customDomains,
+        () => ctx.userId,
+        () => ctx.principal
+      )
+      registerRemoveEmailAddresses(server, customDomains, () => ctx.userId)
     }
     registerCreateCalendar(server, createCalendarDeps, () => ctx.token)
     registerUpdateCalendar(server, updateCalendarDeps, () => ctx.token)
@@ -306,22 +338,22 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     registerDownloadFiles(server, downloadFilesDeps, () => ctx.token)
     registerCreateDraft(
       server,
-      draftDeps,
+      drafts,
       composeReplays,
       () => ctx.token,
       () => ctx.principal
     )
-    registerGetDraft(server, draftDeps, () => ctx.token)
-    registerListDrafts(server, draftDeps, () => ctx.token)
+    registerGetDraft(server, drafts, () => ctx.token)
+    registerListDrafts(server, drafts, () => ctx.token)
     registerUpdateDraft(
       server,
-      draftDeps,
+      drafts,
       () => ctx.token,
       () => ctx.principal
     )
     registerSendDraft(
       server,
-      draftDeps,
+      drafts,
       composeReplays,
       sendGuard,
       () => ctx.token,
@@ -329,14 +361,14 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     )
     registerDeleteDraft(
       server,
-      draftDeps,
+      drafts,
       sendGuard,
       () => ctx.token,
       () => ctx.principal
     )
     registerReplyToMessage(
       server,
-      draftDeps,
+      drafts,
       composeReplays,
       sendGuard,
       () => ctx.token,
@@ -344,7 +376,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     )
     registerForwardMessage(
       server,
-      draftDeps,
+      drafts,
       composeReplays,
       sendGuard,
       () => ctx.token,

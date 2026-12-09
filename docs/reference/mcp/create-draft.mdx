@@ -62,7 +62,7 @@ To draft a reply, pass `inReplyTo`. The recipients, the `Re:` subject, and the `
 </ParamField>
 
 <ParamField body="from" type="string">
-  Sending address, bare or in the `Name <address>` form. Defaults to the authenticated account's own address. Only an address the account is configured to send as (one of its aliases) is accepted — anything else is an error rather than a silent substitution.
+  Sending address, bare or in the `Name <address>` form. Defaults to the default sending address set with [`set_default_from`](/reference/mcp/set-default-from), else the authenticated account's own address. Only an address the account is configured to send as (one of its aliases) is accepted — anything else is an error rather than a silent substitution.
 </ParamField>
 
 <ParamField body="idempotencyKey" type="string">

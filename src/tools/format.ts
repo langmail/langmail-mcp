@@ -169,9 +169,10 @@ export const formatSize = (bytes: number): string => {
 }
 
 // Characters that could break out of a single-quoted curl example or steer
-// the write path: quotes, backslashes, path separators, controls, and format
+// the write path: quotes (typographic single quotes ‘ ’ ‚ ‛ too, which some
+// shells accept as quotes), backslashes, path separators, controls, and format
 // characters (a right-to-left override or zero-width space disguises a name).
-const SHELL_UNSAFE_RE = /[\p{Cc}\p{Cf}'"\\/]/gu
+const SHELL_UNSAFE_RE = /[\p{Cc}\p{Cf}'‘’‚‛"\\/]/gu
 const LEADING_DOTS_RE = /^\.+/u
 
 // The curl examples in the download tools are text an agent may run

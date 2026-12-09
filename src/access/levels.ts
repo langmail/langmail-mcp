@@ -40,6 +40,7 @@ export const ACCESS_LEVEL_NAMES: Record<AccessLevel, string> = {
 
 export const TOOL_ACCESS = {
   // read-only
+  check_domain: 'read-only',
   download_attachment: 'read-only',
   download_email: 'read-only',
   download_files: 'read-only',
@@ -60,6 +61,7 @@ export const TOOL_ACCESS = {
   search_emails: 'read-only',
 
   // no-send
+  add_email_addresses: 'no-send',
   archive_emails: 'no-send',
   complete_tasks: 'no-send',
   create_calendar: 'no-send',
@@ -76,6 +78,8 @@ export const TOOL_ACCESS = {
   merge_contacts: 'no-send',
   move_calendar_events: 'no-send',
   move_emails: 'no-send',
+  remove_email_addresses: 'no-send',
+  set_default_from: 'no-send',
   stop_sharing_calendar: 'no-send',
   trash_emails: 'no-send',
   update_calendar: 'no-send',

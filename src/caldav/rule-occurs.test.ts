@@ -25,6 +25,12 @@ const NEVER = [
   'FREQ=MONTHLY;BYDAY=MO;BYSETPOS=6',
   'FREQ=DAILY;BYSETPOS=2',
   'FREQ=YEARLY;INTERVAL=4;BYMONTH=2;BYMONTHDAY=29',
+  // rrule.js judges the January days of a week that starts in December by the
+  // previous year's week numbers, so week -53 comes up weekly only in DTSTART's
+  // own week (not from this DTSTART).
+  'FREQ=WEEKLY;BYWEEKNO=-53',
+  'FREQ=WEEKLY;BYWEEKNO=54',
+  'FREQ=WEEKLY;BYWEEKNO=1;BYMONTH=6',
 ]
 
 // Rules that do produce dates, rare ones included.
@@ -65,11 +71,33 @@ describe('ruleCanOccur', () => {
     })
   }
 
-  // rrule.js judges the January days of a week that starts in December by the
-  // previous year's week numbers, so week -53 never comes up weekly. Decided by
-  // walking one 400-year cycle of weeks: correct, but too slow to time here.
+  // Weekly rules whose only dates are January days of a week that starts in
+  // December, which rrule.js judges by the previous year's week numbers.
   test('a weekly rule with BYWEEKNO follows rrule.js across the turn of the year', () => {
-    expect(canOccur('FREQ=WEEKLY;BYWEEKNO=-53')).toBe(false)
+    for (const rule of [
+      'FREQ=WEEKLY;BYWEEKNO=52;BYMONTH=1',
+      'FREQ=WEEKLY;BYWEEKNO=-1;BYYEARDAY=1,2,3;WKST=SU',
+      'FREQ=WEEKLY;BYWEEKNO=53;BYMONTH=1;BYMONTHDAY=1,2,3;WKST=TH',
+    ]) {
+      const dates = rruleLib.rrulestr(`DTSTART:99801201T090000\nRRULE:${rule}`).all()
+      expect(dates.length).toBeGreaterThan(0)
+      expect(dates.every((date) => date.getUTCMonth() === 0 && date.getUTCDate() <= 6)).toBe(true)
+      expect([rule, canOccur(rule)]).toEqual([rule, true])
+    }
+    // From DTSTART on such a January day, its own period takes its own year's
+    // week numbers; later ones take the previous year's. A December DTSTART in
+    // such a week takes its own year's for the whole week.
+    for (const start of ['99960101T090000', '99971231T090000', '99990104T090000']) {
+      for (const rule of [
+        'FREQ=WEEKLY;BYWEEKNO=1;BYMONTH=1',
+        'FREQ=WEEKLY;BYWEEKNO=-53;BYMONTH=1',
+        'FREQ=WEEKLY;BYWEEKNO=-1',
+      ]) {
+        const parsed = rruleLib.rrulestr(`DTSTART:${start}\nRRULE:${rule}`)
+        const rruleFinds = parsed.after(parsed.options.dtstart, true) !== null
+        expect([start, rule, canOccur(rule, start)]).toEqual([start, rule, rruleFinds])
+      }
+    }
   })
 
   // A BYMONTH alone must not let rrule.js fill in DTSTART's day of the month:

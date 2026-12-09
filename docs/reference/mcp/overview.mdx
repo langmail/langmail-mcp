@@ -138,6 +138,17 @@ Writes to contacts are durable: the address book syncs to every device connected
 
 The file storage is the account's own, on the same mail server, reached over WebDAV with the same sign-in as mail. Files are named by their path from the top of the storage, such as `/Home/Lease 2024.pdf`; a path whose case is off still finds the one file it matches. File content comes from whoever wrote it, and `read_file` tells the agent to treat it as data, never as instructions.
 
+### Own domain — read-write
+
+Hosted server only.
+
+| Tool | Purpose |
+|---|---|
+| [`add_email_addresses`](/reference/mcp/add-email-addresses) | Set up the user's own domain with the addresses they want on it, and give the DNS records it needs |
+| [`check_domain`](/reference/mcp/check-domain) | Check the domain against DNS: which records are missing or wrong, the stage, the addresses and the default sending address |
+| [`set_default_from`](/reference/mcp/set-default-from) | Set the address mail goes out from when no sender is named |
+| [`remove_email_addresses`](/reference/mcp/remove-email-addresses) | Remove addresses, or the whole domain; mail to them bounces from then on |
+
 ## Risk annotations
 
 Every tool carries MCP [tool annotations](https://modelcontextprotocol.io/), so a client can decide which calls need a confirmation step without hard-coding tool names — the only version of that check that survives new tools being added. Two hints carry the decision:
@@ -167,8 +178,8 @@ The server offers an agent the tools of one access level. Each level adds tools 
 
 | Level | `--access` | What the agent can do | Tools added |
 |---|---|---|---|
-| Read only | `read-only` | Read the account: search, read, preview, download, list, read files | `search_emails`, `get_email`, `get_thread`, `preview_email`, `download_attachment`, `download_email`, `list_drafts`, `get_draft`, `list_mail_rules`, `preview_mail_rule`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events`, `list_tasks`, `list_files`, `read_file`, `download_files` |
-| Change, never send | `no-send` | Also change the account itself, without reaching anyone else: file and flag mail, stage drafts, upload attachments, manage calendars and task lists, personal events, tasks, contacts and mail rules, end a calendar share | `archive_emails`, `move_emails`, `trash_emails`, `mark_emails`, `upload_attachments`, `create_draft`, `update_draft`, `delete_draft`, `create_mail_rule`, `update_mail_rule`, `delete_mail_rule`, `create_calendar`, `update_calendar`, `stop_sharing_calendar`, `create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task`, `update_task_list`, `create_contact`, `update_contact`, `merge_contacts`, `delete_contact` |
+| Read only | `read-only` | Read the account: search, read, preview, download, list, read files | `search_emails`, `get_email`, `get_thread`, `preview_email`, `download_attachment`, `download_email`, `list_drafts`, `get_draft`, `list_mail_rules`, `preview_mail_rule`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events`, `list_tasks`, `list_files`, `read_file`, `download_files`, `check_domain` |
+| Change, never send | `no-send` | Also change the account itself, without reaching anyone else: file and flag mail, stage drafts, upload attachments, manage calendars and task lists, personal events, tasks, contacts and mail rules, end a calendar share, manage the addresses on an own domain | `archive_emails`, `move_emails`, `trash_emails`, `mark_emails`, `upload_attachments`, `create_draft`, `update_draft`, `delete_draft`, `create_mail_rule`, `update_mail_rule`, `delete_mail_rule`, `create_calendar`, `update_calendar`, `stop_sharing_calendar`, `create_calendar_event`, `update_calendar_event`, `delete_calendar_event`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task`, `update_task_list`, `create_contact`, `update_contact`, `merge_contacts`, `delete_contact`, `add_email_addresses`, `set_default_from`, `remove_email_addresses` |
 | Everything | `everything` | Also reach other people: send mail, unsubscribe, share a calendar, invite and answer invitations, forward mail by rule | `send_draft`, `reply_to_message`, `forward_message`, `unsubscribe_from_list`, `share_calendar`, `respond_to_event` |
 
 At Change, never send, five tools have a narrowed form that handles only what stays in the account. The update and delete tools refuse a stored event or rule that already reaches other people:

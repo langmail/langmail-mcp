@@ -1,3 +1,16 @@
+## [0.15.1](https://github.com/langmail/langmail-mcp/compare/v0.15.0...v0.15.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **downloads:** replace typographic single quotes in suggested file names ([#133](https://github.com/langmail/langmail-mcp/issues/133)) ([dd9c24f](https://github.com/langmail/langmail-mcp/commit/dd9c24f1899f173ab6d31aede59fbf58a00fe6c2))
+* **self-hosted:** name unset credentials in the example-URL stderr notice ([#131](https://github.com/langmail/langmail-mcp/issues/131)) ([c92e9c1](https://github.com/langmail/langmail-mcp/commit/c92e9c1c150ae48250603ba0ddbea06e69496ce1)), closes [#115](https://github.com/langmail/langmail-mcp/issues/115)
+
+
+### Performance Improvements
+
+* **caldav:** decide weekly week-number rules that never occur in milliseconds ([#136](https://github.com/langmail/langmail-mcp/issues/136)) ([42466af](https://github.com/langmail/langmail-mcp/commit/42466aff1280a9698ecf5d8501cb7692d05658aa)), closes [#118](https://github.com/langmail/langmail-mcp/issues/118)
+
 # [0.15.0](https://github.com/langmail/langmail-mcp/compare/v0.14.0...v0.15.0) (2026-12-08)
 
 

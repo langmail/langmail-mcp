@@ -350,6 +350,7 @@ sign-in with OAuth and the features below.
 | Sign-in | OAuth with a Langmail account | Stalwart username and app password |
 | Access level | Per agent, changed without reconnecting | Per process, changed with a restart |
 | Calendar sharing (`share_calendar`, `stop_sharing_calendar`) | Yes | No |
+| Own domain (`add_email_addresses`, `check_domain`, `set_default_from`, `remove_email_addresses`) | Yes | No |
 | Filter mail by classified type | Yes | No; a `todo` flag instead |
 | Address book collected from mail and invitations | Yes | No; `search_contacts` also looks at recent mail headers |
 

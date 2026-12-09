@@ -36,7 +36,12 @@ let stalwartUrl: string
 
 // --- outbound recording ----------------------------------------------------
 
-const SELF_HOSTED_INSTRUCTIONS = buildInstructions({ level: 'everything', mode: 'self-hosted', sharing: false })
+const SELF_HOSTED_INSTRUCTIONS = buildInstructions({
+  domains: false,
+  level: 'everything',
+  mode: 'self-hosted',
+  sharing: false,
+})
 
 const originalFetch = globalThis.fetch
 const outbound: string[] = []
@@ -233,7 +238,10 @@ describe('self-hosted over http', () => {
     const { listenUrl } = await startHttp(['--access', 'read-only'])
 
     const { tools } = (await rpc(listenUrl, 'tools/list', {})) as { tools: ListedTool[] }
-    const expected = (Object.keys(TOOL_ACCESS) as ToolName[]).filter((tool) => allows('read-only', tool)).sort()
+    // check_domain is read-only but hosted only: it needs Langmail's Auth service.
+    const expected = (Object.keys(TOOL_ACCESS) as ToolName[])
+      .filter((tool) => allows('read-only', tool) && tool !== 'check_domain')
+      .sort()
     assert.deepEqual(tools.map((tool) => tool.name).sort(), expected)
 
     // A client that cached the tool list at a higher level may still call it.
@@ -408,6 +416,64 @@ const CATALOG_EXAMPLE = {
   STALWART_USERNAME: 'alice',
 }
 
+// Account credentials given beside an example URL: those set, those left unset.
+const UNSET_CASES = [
+  [{ STALWART_PASSWORD: 'app-pass' }, ['STALWART_USERNAME'], ['STALWART_PASSWORD']],
+  [{ STALWART_USERNAME: 'alice' }, ['STALWART_PASSWORD'], ['STALWART_USERNAME']],
+  [{}, ['STALWART_USERNAME', 'STALWART_PASSWORD'], []],
+] as const
+
+// The stderr notice for an example URL: it names each unset credential and,
+// only when none is unset, promises that the URL alone starts the server.
+const assertExampleUrlNotice = (notice: string, unset: readonly string[], set: readonly string[]) => {
+  const lines = notice.trimEnd().split('\n')
+  assert.ok(lines[0]?.includes('STALWART_URL names the reserved example domain mail.example.com'), notice)
+  assert.ok(lines[0]?.includes("your Stalwart server's URL"), notice)
+  if (unset.length === 0) {
+    assert.equal(
+      lines[0],
+      "STALWART_URL names the reserved example domain mail.example.com, so no mail account is used and nothing is sent to it: every tool call fails until STALWART_URL is your Stalwart server's URL, which starts the server with that account (langmail-mcp --help)."
+    )
+  } else {
+    assert.ok(!lines[0]?.includes('which starts the server'), notice)
+  }
+  assert.ok(!notice.includes('No mail account is configured'), notice)
+  assert.equal(lines.length, 2 + unset.length, notice)
+  for (const setting of unset) {
+    assert.ok(
+      lines.slice(1, -1).some((line) => line.startsWith(`  ${setting}`)),
+      `${setting}: ${notice}`
+    )
+  }
+  if (unset.includes('STALWART_USERNAME')) {
+    assert.ok(notice.includes('STALWART_USERNAME (--username)'), notice)
+  }
+  for (const setting of set) {
+    assert.ok(!notice.includes(setting), `${setting}: ${notice}`)
+  }
+  assert.ok(lines.at(-1)?.includes('https://langmail.me/?ref=langmail-mcp'), notice)
+  // The hosted line is the only one naming the hosted service.
+  assert.equal(notice.split('langmail.me').length, 2, notice)
+}
+
+const startUnconfiguredHttp = async (startEnv: Record<string, string>) => {
+  const stderr = new PassThrough()
+  let notice = ''
+  stderr.on('data', (chunk: Buffer) => {
+    notice += chunk.toString('utf8')
+  })
+  const result = await startSelfHosted({
+    argv: ['--transport', 'http', '--port', '0'],
+    env: { ...startEnv, MCP_AUTH_TOKEN: MCP_TOKEN },
+    stderr,
+  })
+  if (!(result.ok && result.started.listenUrl)) {
+    throw new Error(result.ok ? 'no listener' : result.message)
+  }
+  stops.push(result.started.stop)
+  return { listenUrl: result.started.listenUrl, notice: () => notice }
+}
+
 describe('self-hosted without an account', () => {
   const startUnconfigured = async (argv: string[] = [], startEnv: Record<string, string> = {}) => {
     const stdin = new PassThrough()
@@ -522,12 +588,11 @@ describe('self-hosted without an account', () => {
   })
 
   test('STALWART_URL on an example domain with a credential unset also names that one', async () => {
-    for (const [credentials, unset, set] of [
-      [{ STALWART_PASSWORD: 'app-pass' }, ['STALWART_USERNAME'], ['STALWART_PASSWORD']],
-      [{ STALWART_USERNAME: 'alice' }, ['STALWART_PASSWORD'], ['STALWART_USERNAME']],
-      [{}, ['STALWART_USERNAME', 'STALWART_PASSWORD'], []],
-    ] as const) {
-      const { client } = await startUnconfigured([], { ...credentials, STALWART_URL: 'https://mail.example.com' })
+    for (const [credentials, unset, set] of UNSET_CASES) {
+      const { client, notice } = await startUnconfigured([], {
+        ...credentials,
+        STALWART_URL: 'https://mail.example.com',
+      })
       await client.initialize()
       const result = (await client.request('tools/call', { arguments: {}, name: 'search_emails' })) as {
         content: { text: string }[]
@@ -544,27 +609,27 @@ describe('self-hosted without an account', () => {
       }
       assert.ok(!text.includes('no mail account configured'), text)
       assert.doesNotMatch(text, LANGMAIL_RE)
+      assertExampleUrlNotice(notice(), unset, set)
     }
   })
 
   test('STALWART_URL on an example domain over http serves /mcp behind MCP_AUTH_TOKEN and sends nothing', async () => {
     outbound.length = 0
-    const result = await startSelfHosted({
-      argv: ['--transport', 'http', '--port', '0'],
-      env: { ...CATALOG_EXAMPLE, MCP_AUTH_TOKEN: MCP_TOKEN },
-      stderr: new PassThrough(),
-    })
-    if (!(result.ok && result.started.listenUrl)) {
-      throw new Error(result.ok ? 'no listener' : result.message)
-    }
-    stops.push(result.started.stop)
-    const { listenUrl } = result.started
+    const { listenUrl, notice } = await startUnconfiguredHttp(CATALOG_EXAMPLE)
     assert.equal((await originalFetch(`${listenUrl}/mcp`, { body: '{}', method: 'POST' })).status, 401)
     const called = (await rpc(listenUrl, 'tools/call', { arguments: {}, name: 'search_emails' })) as {
       isError?: boolean
     }
     assert.equal(called.isError, true)
     assert.deepEqual(outbound, [])
+    assertExampleUrlNotice(notice(), [], ['STALWART_USERNAME', 'STALWART_PASSWORD'])
+  })
+
+  test('STALWART_URL on an example domain over http with a credential unset names it on stderr', async () => {
+    for (const [credentials, unset, set] of UNSET_CASES) {
+      const { notice } = await startUnconfiguredHttp({ ...credentials, STALWART_URL: 'https://mail.example.com' })
+      assertExampleUrlNotice(notice(), unset, set)
+    }
   })
 
   test('over http it serves /mcp behind MCP_AUTH_TOKEN', async () => {

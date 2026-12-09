@@ -79,6 +79,39 @@ describe('resolveIdentity', () => {
     })
   })
 
+  test('without `from`, sends from the default sending address when it is one of the identities', async () => {
+    const asked: string[] = []
+    const deps = {
+      ...draftDeps({ identities }),
+      defaultSender: () => {
+        asked.push('default')
+        return Promise.resolve('sales@langmail.me')
+      },
+    }
+    const base = { accountId: 'acct', authorization: 'Bearer tok', principal: 'user@langmail.me' }
+    expect(await resolveIdentity(deps, base)).toMatchObject({
+      address: { email: 'sales@langmail.me' },
+      identityId: 'i2',
+    })
+    // A named sender wins, and the default is not even looked up.
+    expect(await resolveIdentity(deps, { ...base, from: 'user@langmail.me' })).toMatchObject({ identityId: 'i1' })
+    expect(asked).toEqual(['default'])
+  })
+
+  test('without `from`, falls back to the login address when the default is not an identity or is unset', async () => {
+    const base = { accountId: 'acct', authorization: 'Bearer tok', principal: 'user@langmail.me' }
+    for (const chosen of ['gone@example.com', null]) {
+      const deps = { ...draftDeps({ identities }), defaultSender: () => Promise.resolve(chosen) }
+      expect(await resolveIdentity(deps, base)).toMatchObject({ identityId: 'i1' })
+    }
+  })
+
+  test('without `from`, refuses when the default sending address cannot be read', async () => {
+    const deps = { ...draftDeps({ identities }), defaultSender: () => Promise.reject(new Error('down')) }
+    const base = { accountId: 'acct', authorization: 'Bearer tok', principal: 'user@langmail.me' }
+    expect(await resolveIdentity(deps, base)).toEqual({ error: expect.stringContaining('nothing was done') })
+  })
+
   test('selects an alias by address, case-insensitively', async () => {
     const resolved = await resolveIdentity(draftDeps({ identities }), {
       accountId: 'acct',

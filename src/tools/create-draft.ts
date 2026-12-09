@@ -64,7 +64,8 @@ export const createDraftInput = z.object({
     .max(320)
     .optional()
     .describe(
-      'Sending address. Defaults to the authenticated account’s own address. Only an address this ' +
+      'Sending address. Defaults to the user’s default sending address, which is the authenticated ' +
+        'account’s own address unless the user chose another. Only an address this ' +
         'account is configured to send as (its aliases) is accepted; anything else is rejected rather ' +
         'than silently substituted.'
     ),
@@ -415,8 +416,8 @@ export const registerCreateDraft = (
         'send from their mail app. To draft a reply, pass `inReplyTo` with a message id from search_emails or get_thread — ' +
         'the recipients, the "Re:" subject, and the threading headers are derived from that message, so ' +
         'the reply lands in the right conversation. Recipients accept a bare address or the ' +
-        '"Name <address>" form search_contacts returns. Sends from the account’s own address unless ' +
-        '`from` names one of its aliases. A reply quotes the original below your text, as a mail client ' +
+        '"Name <address>" form search_contacts returns. Sends from the user’s default sending address unless ' +
+        '`from` names another of its addresses. A reply quotes the original below your text, as a mail client ' +
         'would — write only the new part, and pass `quoteOriginal: false` for a bare reply. To stage a ' +
         'forward, pass `forwardOf` with the message id and the recipients: the original’s body, headers and ' +
         'files come along by themselves, below an optional note (forward_message sends one in a single call). ' +

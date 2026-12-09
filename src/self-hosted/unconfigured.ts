@@ -63,12 +63,24 @@ export const notConfiguredText = (tool: string, config: UnconfiguredWhy): string
 const HOSTED_LINE = 'No server of your own? Langmail hosts one: https://langmail.me/?ref=langmail-mcp'
 
 // For the person who started the server, on stderr. The link is the one
-// place the hosted service is mentioned.
+// place the hosted service is mentioned. With a credential unset, a real URL
+// alone would not start the server (the startup checks), so the notice names
+// what is unset the way the tool error does.
+const exampleUrlNotice = (config: Extract<UnconfiguredWhy, { why: 'example-url' }>): string[] => {
+  const lead = `STALWART_URL names the reserved example domain ${config.exampleHost}, so no mail account is used and nothing is sent to it: every tool call fails until STALWART_URL is your Stalwart server's URL`
+  if (config.unset.length === 0) {
+    return [`${lead}, which starts the server with that account (langmail-mcp --help).`]
+  }
+  return [`${lead} and these are set too (langmail-mcp --help):`, ...config.unset.map(describeCredential)]
+}
+
 export const notConfiguredNotice = (config: UnconfiguredWhy): string =>
   [
-    config.why === 'example-url'
-      ? `STALWART_URL names the reserved example domain ${config.exampleHost}, so no mail account is used and nothing is sent to it: every tool call fails until STALWART_URL is your Stalwart server's URL, which starts the server with that account (langmail-mcp --help).`
-      : 'No mail account is configured: every tool call fails until STALWART_URL, STALWART_USERNAME and STALWART_PASSWORD are set (langmail-mcp --help).',
+    ...(config.why === 'example-url'
+      ? exampleUrlNotice(config)
+      : [
+          'No mail account is configured: every tool call fails until STALWART_URL, STALWART_USERNAME and STALWART_PASSWORD are set (langmail-mcp --help).',
+        ]),
     HOSTED_LINE,
     '',
   ].join('\n')

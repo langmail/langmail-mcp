@@ -206,11 +206,12 @@ Then:
   unset. It never says a set username or password is right, since nothing
   checked them. No tool runs, and the process makes no request: there is
   no credential check and no ticket listener.
-- stderr gets a two-line notice, besides the logs: no account is configured
-  and which settings to set, or, for an example URL, that `STALWART_URL`
-  names a reserved example domain and that a real server's URL starts the
-  server with that account; and a link to the hosted Langmail. No tool text
-  the model reads names Langmail.
+- stderr gets a notice, besides the logs: no account is configured and
+  which settings to set, or, for an example URL, that `STALWART_URL` names
+  a reserved example domain and that a real server's URL starts the server
+  with that account (with `STALWART_USERNAME` or `STALWART_PASSWORD` unset,
+  that those need setting too, one line each); and a link to the hosted
+  Langmail. No tool text the model reads names Langmail.
 - Over http it still needs `MCP_AUTH_TOKEN`, and serves `/mcp` only.
 
 With a real URL, one or two of the three set, or any invalid setting, still stops the start

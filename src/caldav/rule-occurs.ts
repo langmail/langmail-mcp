@@ -33,6 +33,7 @@ const MAX_YEAR = 9999
 const LAST_DAY = Math.floor(Date.UTC(MAX_YEAR, 11, 31) / DAY_MS)
 // The day-filter probe runs over the last full cycle before rrule's end.
 const PROBE_START = new Date(Date.UTC(MAX_YEAR - CYCLE_YEARS + 1, 0, 1))
+const PROBE_FIRST = Math.floor(PROBE_START.getTime() / DAY_MS)
 const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]
 // Work allowed when mirroring rrule's own counter (the sub-daily rules whose
 // steps rrule.js takes its own way, below): far more than any rule that yields
@@ -44,6 +45,9 @@ const gcd = (a: number, b: number): number => (b === 0 ? Math.abs(a) : gcd(b, a 
 const lcm = (a: number, b: number): number => (a / gcd(a, b)) * b
 const present = (list: number[] | null | undefined): list is number[] => Array.isArray(list) && list.length > 0
 const dayOf = (date: Date): number => Math.floor(date.getTime() / DAY_MS)
+// The first day of the week (starting on `wkst`, rrule numbers weekdays from
+// Monday) that holds `day`; day 0, 1 January 1970, was a Thursday.
+const weekStartOf = (day: number, wkst: number): number => day - mod(mod(day + 3, 7) - wkst, 7)
 
 // The inverse of `a` modulo `n` (gcd 1), by the extended Euclidean algorithm.
 const inverse = (a: number, n: number): bigint => {
@@ -72,9 +76,7 @@ const movedRule = (rule: RRule, years: number): RRule => {
   return new Rule({ ...rule.origOptions, count: null, dtstart: start, until: null }, true)
 }
 
-// YEARLY, MONTHLY, and WEEKLY with BYSETPOS or BYWEEKNO: rrule.js itself
-// decides (a WEEKLY week that runs into January has its January days judged by
-// the previous year's week numbers, which the day probe does not mirror), on the
+// YEARLY, MONTHLY, and WEEKLY with BYSETPOS: rrule.js itself decides, on the
 // rule moved forward by whole combined cycles (400 years and the interval's
 // phase) so that one cycle ends at 9999. That bounds its walk to one cycle:
 // at most 400, 4800 or 20 871 periods. When no whole number of cycles fits
@@ -114,18 +116,110 @@ const dayProbe = (o: ParsedOptions): RRule =>
     true
   )
 
+// True when the same calendar day as `day` (a day of the probe's cycle), in
+// some cycle from `firstDay` to `lastDay`, has a day number whose residue
+// modulo `period` is in `residues`.
+const reachedInSomeCycle = (
+  day: number,
+  firstDay: number,
+  period: number,
+  residues: Set<number>,
+  lastDay = LAST_DAY
+): boolean => {
+  const last = Math.floor((lastDay - day) / CYCLE_DAYS)
+  for (let m = Math.ceil((firstDay - day) / CYCLE_DAYS); m <= last; m += 1) {
+    if (residues.has(mod(day + m * CYCLE_DAYS, period))) {
+      return true
+    }
+  }
+  return false
+}
+
 // True when some day from `firstDay` to 9999 passes the day filters and has a
 // day number whose residue modulo `period` is in `residues`. A passing day of
 // the probe stands for the same calendar day in every cycle.
 const occursOnDays = (o: ParsedOptions, firstDay: number, period: number, residues: Set<number>): boolean => {
   let found = false
   dayProbe(o).between(PROBE_START, new Date(LAST_DAY * DAY_MS), true, (date) => {
-    const day = dayOf(date)
-    const first = Math.ceil((firstDay - day) / CYCLE_DAYS)
-    const last = Math.floor((LAST_DAY - day) / CYCLE_DAYS)
-    for (let m = first; m <= last && !found; m += 1) {
-      found = residues.has(mod(day + m * CYCLE_DAYS, period))
+    found = reachedInSomeCycle(dayOf(date), firstDay, period, residues)
+    return !found
+  })
+  return found
+}
+
+// The days of the probe's cycle that pass the day filters, by their offset
+// from the probe's first day.
+const passingDays = (o: ParsedOptions): Uint8Array => {
+  const passes = new Uint8Array(CYCLE_DAYS)
+  dayProbe(o).between(PROBE_START, new Date(LAST_DAY * DAY_MS), true, (date) => {
+    passes[mod(dayOf(date) - PROBE_FIRST, CYCLE_DAYS)] = 1
+    return true
+  })
+  return passes
+}
+
+// The rule's options with BYMONTH narrowed to `month`, or null when BYMONTH
+// leaves it out.
+const inMonth = (o: ParsedOptions, month: number): ParsedOptions | null =>
+  present(o.bymonth) && !o.bymonth.includes(month) ? null : { ...o, bymonth: [month] }
+
+// WEEKLY with BYWEEKNO. rrule.js judges a period's days by the year the period
+// starts in (`wdayset` indexes them into that year's masks, which run seven
+// days into January), so the January days of a week that starts in December
+// take the previous year's week numbers. That year marks the whole week or none
+// of it (`rebuildYear` sets its week number mask a week at a time), so such a
+// January day passes BYWEEKNO when its period's December start does; the other
+// filters judge it as its own year does. The day probe judges every day by its
+// own year: it decides all other days, and two small probes, over January and
+// over December, decide these. DTSTART's period starts on DTSTART, so when that
+// is such a January day, its period's days are judged by their own year.
+// rrule.js stops only once a period starts after 9999, so the last period runs
+// into the year 10000.
+const occursWeeklyByWeekNo = (o: ParsedOptions, period: number, residues: Set<number>): boolean => {
+  const first = dayOf(o.dtstart)
+  const lastDay = weekStartOf(LAST_DAY, o.wkst) + 6
+  const at = (passes: Uint8Array, day: number): boolean => passes[mod(day - PROBE_FIRST, CYCLE_DAYS)] === 1
+  const none = new Uint8Array(CYCLE_DAYS)
+  const passIn = (options: ParsedOptions | null): Uint8Array => (options ? passingDays(options) : none)
+  // The probe cycle's January days in a week that starts in December, each
+  // with that week's first day.
+  const weekStarts = new Map<number, number>()
+  for (let year = PROBE_START.getUTCFullYear(); year <= MAX_YEAR; year += 1) {
+    const january1 = Date.UTC(year, 0, 1) / DAY_MS
+    const weekStart = weekStartOf(january1, o.wkst)
+    for (let day = january1; weekStart < january1 && day < weekStart + 7; day += 1) {
+      weekStarts.set(day, weekStart)
     }
+  }
+  const cycleDay = (day: number): number => PROBE_FIRST + mod(day - PROBE_FIRST, CYCLE_DAYS)
+  let from = first
+  if (weekStarts.has(cycleDay(first))) {
+    const ownYear = passIn(inMonth(o, 1))
+    from = weekStartOf(first, o.wkst) + 7
+    for (let day = first; day < from; day += 1) {
+      if (at(ownYear, day)) {
+        return true
+      }
+    }
+  }
+  const others = passIn(inMonth({ ...o, byweekno: [] }, 1))
+  const weekNumbers = passingDays({
+    ...o,
+    bymonth: [12],
+    bymonthday: [],
+    bynmonthday: [],
+    byweekday: [],
+    byyearday: [],
+  })
+  for (const [day, weekStart] of weekStarts) {
+    if (at(others, day) && at(weekNumbers, weekStart) && reachedInSomeCycle(day, from, period, residues, lastDay)) {
+      return true
+    }
+  }
+  let found = false
+  dayProbe(o).between(PROBE_START, new Date(LAST_DAY * DAY_MS), true, (date) => {
+    const day = dayOf(date)
+    found = !weekStarts.has(day) && reachedInSomeCycle(day, from, period, residues, lastDay)
     return !found
   })
   return found
@@ -189,12 +283,7 @@ const occursSubDaily = (o: ParsedOptions): boolean => {
 // mirrors its counter (datetime.js `add*`, iter/index.js) step by step, with the
 // day filters from the probe, to the end of 9999 or MAX_STEPS.
 const occursByCounter = (o: ParsedOptions): boolean => {
-  const passes = new Uint8Array(CYCLE_DAYS)
-  const probeFirst = dayOf(PROBE_START)
-  dayProbe(o).between(PROBE_START, new Date(LAST_DAY * DAY_MS), true, (date) => {
-    passes[mod(dayOf(date) - probeFirst, CYCLE_DAYS)] = 1
-    return true
-  })
+  const passes = passingDays(o)
   const has = (list: number[] | null, value: number) => !present(list) || list.includes(value)
   let steps = 0
   const c = {
@@ -261,7 +350,7 @@ const occursByCounter = (o: ParsedOptions): boolean => {
     let timeMatches = matchesTime(o, c.hour * 3600 + c.minute * 60 + c.second)
     while (c.day <= LAST_DAY) {
       tick()
-      const dayPasses = passes[mod(c.day - probeFirst, CYCLE_DAYS)] === 1
+      const dayPasses = passes[mod(c.day - PROBE_FIRST, CYCLE_DAYS)] === 1
       if (dayPasses && timeMatches) {
         return true
       }
@@ -291,7 +380,7 @@ export const ruleCanOccur = (rule: RRule): boolean => {
   if (o.count === 0 || o.interval === 0) {
     return true
   }
-  const weeklyOwnWay = o.freq === Rule.WEEKLY && (present(o.bysetpos) || present(o.byweekno))
+  const weeklyOwnWay = o.freq === Rule.WEEKLY && present(o.bysetpos)
   if (o.freq === Rule.YEARLY || o.freq === Rule.MONTHLY || weeklyOwnWay) {
     return occursByProbe(rule)
   }
@@ -309,11 +398,11 @@ export const ruleCanOccur = (rule: RRule): boolean => {
     return occursOnDays(o, first, o.interval, new Set([mod(first, o.interval)]))
   }
   if (o.freq === Rule.WEEKLY) {
-    // The visited weeks start on WKST; rrule numbers weekdays from Monday.
-    const weekStart = first - mod(mod(o.dtstart.getUTCDay() - 1, 7) - o.wkst, 7)
+    // The visited weeks start on WKST.
+    const weekStart = weekStartOf(first, o.wkst)
     const period = 7 * o.interval
     const days = new Set(ALL_WEEKDAYS.map((d) => mod(weekStart + d, period)))
-    return occursOnDays(o, first, period, days)
+    return present(o.byweekno) ? occursWeeklyByWeekNo(o, period, days) : occursOnDays(o, first, period, days)
   }
   return takesOwnSteps(o) ? occursByCounter(o) : occursSubDaily(o)
 }
