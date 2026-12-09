@@ -1,7 +1,7 @@
 ---
 title: "MCP server overview"
 sidebarTitle: "Overview"
-description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 47 tools."
+description: "The Langmail MCP server at mcp.langmail.me — transport, authorization, result conventions, risk annotations, access levels and the index of all 51 tools."
 keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 ---
 
@@ -11,7 +11,7 @@ keywords: ["mcp", "tools", "reference", "streamable http", "overview"]
 | Transport | Streamable HTTP |
 | Authorization | OAuth 2.1 bearer token — see [How authorization works](/connect/authorization) |
 | Server name | `langmail-mcp` |
-| Surface | 47 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
+| Surface | 51 tools; one MCP resource (the email viewer for [`preview_email`](/reference/mcp/preview-email)); no prompts |
 
 The server is stateless: every request is authenticated independently, and all tools operate on the mailbox of the user who granted the token.
 
@@ -148,9 +148,9 @@ Every tool carries MCP [tool annotations](https://modelcontextprotocol.io/), so 
 
 | Class | Hints | Tools |
 |---|---|---|
-| Read-only | `readOnlyHint: true` | every `search_*`, `get_*`, `list_*`, plus `preview_email`, `download_attachment`, `download_email` and `preview_mail_rule` |
-| Account write | both hints `false` | `create_draft`, `upload_attachments`, `archive_emails`, `move_emails`, `mark_emails`, `create_contact`, `update_contact`, `create_calendar`, `update_calendar`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task` |
-| Account destructive | `destructiveHint: true` | `update_draft`, `delete_draft`, `trash_emails`, `delete_mail_rule`, `merge_contacts`, `delete_contact`, `stop_sharing_calendar` |
+| Read-only | `readOnlyHint: true` | `search_emails`, `get_email`, `preview_email`, `get_thread`, `download_attachment`, `download_email`, `get_draft`, `list_drafts`, `preview_mail_rule`, `list_mail_rules`, `search_contacts`, `list_upcoming_birthdays`, `list_calendars`, `list_calendar_events`, `list_tasks`, `check_domain` |
+| Account write | both hints `false` | `create_draft`, `upload_attachments`, `archive_emails`, `move_emails`, `mark_emails`, `create_contact`, `update_contact`, `create_calendar`, `update_calendar`, `move_calendar_events`, `create_task`, `complete_tasks`, `update_task`, `update_task_list`, `add_email_addresses`, `set_default_from` |
+| Account destructive | `destructiveHint: true` | `update_draft`, `delete_draft`, `trash_emails`, `delete_mail_rule`, `merge_contacts`, `delete_contact`, `stop_sharing_calendar`, `remove_email_addresses` |
 | Outward write | `openWorldHint: true` | `create_calendar_event`, `respond_to_event` |
 | Outward destructive | both hints `true` | `send_draft`, `reply_to_message`, `forward_message`, `create_mail_rule`, `update_mail_rule`, `update_calendar_event`, `delete_calendar_event`, `unsubscribe_from_list`, `share_calendar` |
 
