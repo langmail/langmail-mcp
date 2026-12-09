@@ -205,3 +205,41 @@ describe('attachment download', () => {
     })
   })
 })
+
+describe('file download', () => {
+  test('fetches the file from its WebDAV URL with the stored credential, once', async () => {
+    const tickets = createTicketStore()
+    const download = createAttachmentDownload(live, tickets)
+    const fileUrl = `${STALWART}/dav/file/ada%40example.com/Home/Lease%202024.pdf`
+    const token = tickets.mint({ authorization: 'Basic app', fileUrl, name: 'Lease 2024.pdf', type: 'application/pdf' })
+    const seen: { auth: string | null; url: string }[] = []
+    const res = await withFetch(
+      (url, init) => {
+        seen.push({ auth: new Headers(init?.headers).get('authorization'), url })
+        return Promise.resolve(new Response('%PDF', { headers: { 'content-type': 'application/pdf' }, status: 200 }))
+      },
+      () => download(token)
+    )
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('%PDF')
+    expect(res.headers.get('content-disposition')).toContain('filename="Lease 2024.pdf"')
+    expect(seen).toEqual([{ auth: 'Basic app', url: fileUrl }])
+    expect((await download(token)).status).toBe(404)
+  })
+
+  test('an upstream error is a 502', async () => {
+    const tickets = createTicketStore()
+    const download = createAttachmentDownload(live, tickets)
+    const token = tickets.mint({
+      authorization: 'Bearer x',
+      fileUrl: `${STALWART}/dav/file/a/b`,
+      name: 'b',
+      type: 'text/plain',
+    })
+    const res = await withFetch(
+      () => Promise.resolve(new Response('', { status: 401 })),
+      () => download(token)
+    )
+    expect(res.status).toBe(502)
+  })
+})

@@ -1,0 +1,247 @@
+// Live-Stalwart e2e for the file tools: list_files, read_file and
+// download_files against a real account's file storage over WebDAV.
+//
+// It shows that Stalwart takes both credentials the server forwards on the
+// user's file root (/dav/file/<account>/):
+// - Basic with an app password (self-hosted), always;
+// - the hosted bearer, when STALWART_OIDC_URL names a Stalwart whose auth
+//   directory is OIDC, as infra/dev/stalwart/setup.ts makes it with
+//   STALWART_OIDC_ISSUER_URL set, the shape production has. The test serves
+//   that issuer itself (src/test-support/fake-oidc-issuer.ts) on
+//   0.0.0.0:${STALWART_OIDC_ISSUER_PORT:-9555}. Stalwart reads the issuer's
+//   discovery document when its config loads, so the issuer also has to be up
+//   while setup runs. A second throwaway container keeps the shared one as it
+//   is (the gateway is `docker network inspect stalwart_default`'s):
+//     docker run -d --name stalwart-oidc --network stalwart_default -p 9191:8080 \
+//       -e STALWART_RECOVERY_ADMIN=admin:devpassword -e STALWART_HOSTNAME=127.0.0.1 \
+//       -e STALWART_PUBLIC_URL=http://127.0.0.1:9191 stalwartlabs/stalwart:v<version.json>
+//     STALWART_OIDC_ISSUER_URL=http://<gateway>:9555 bun run src/test-support/fake-oidc-issuer.ts &
+//     STALWART_CONTAINER=stalwart-oidc STALWART_ADMIN_URL=http://127.0.0.1:9191 \
+//       STALWART_OIDC_ISSUER_URL=http://<gateway>:9555 bun run stalwart:setup
+//     kill %1
+//     STALWART_OIDC_URL=http://127.0.0.1:9191 bun test files-stalwart
+//
+// Skips unless STALWART_ADMIN_URL is set, so a normal `bun test` run stays
+// hermetic. Run locally against the shared dev compose
+// (infra/dev/stalwart/docker-compose.yml, domain bootstrapped by
+// `bun run stalwart:setup`):
+//   STALWART_ADMIN_URL=http://127.0.0.1:9090 bun test files-stalwart
+
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+
+import { createAttachmentDownload } from '../attachments/download.ts'
+import { createTicketStore } from '../attachments/tickets.ts'
+import { type JmapLive } from '../jmap/index.ts'
+import { fakeOidcIssuer, TOKEN_PREFIX } from '../test-support/fake-oidc-issuer.ts'
+import { minimalPdf } from '../test-support/pdf.ts'
+import { downloadFiles } from '../tools/download-files.ts'
+import { listFiles } from '../tools/list-files.ts'
+import { readFile } from '../tools/read-file.ts'
+import { createFilesClient } from './webdav.ts'
+
+const ADMIN_URL = process.env.STALWART_ADMIN_URL
+const OIDC_URL = process.env.STALWART_OIDC_URL
+const ISSUER_PORT = Number(process.env.STALWART_OIDC_ISSUER_PORT ?? 9555)
+const ADMIN_AUTH =
+  process.env.STALWART_ADMIN_AUTHORIZATION ?? `Basic ${Buffer.from('admin:devpassword').toString('base64')}`
+const DOMAIN = 'langmail.me'
+const PUBLIC_URL = 'http://mcp.example.test'
+const LEASE_LINE_RE = /\/Home\/Lease 2024\.pdf · file · \d+ B · changed \d{4}-\d\d-\d\d \d\d:\d\d UTC/u
+const TRAILING_SLASHES_RE = /\/+$/u
+const URL_RE = /http:\/\/mcp\.example\.test\/attachments\/([\w-]+)/u
+
+const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(new URL(`fixtures/${name}`, import.meta.url)))
+
+const LEASE = minimalPdf(['Lease 2024', 'Notice period: three months, to the end of a month.'])
+
+const adminCall = async (
+  base: string,
+  method: string,
+  args: Record<string, unknown>
+): Promise<Record<string, unknown>> => {
+  const res = await fetch(`${base}/jmap/`, {
+    body: JSON.stringify({
+      methodCalls: [[method, args, '0']],
+      using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'],
+    }),
+    headers: { authorization: ADMIN_AUTH, 'content-type': 'application/json' },
+    method: 'POST',
+  })
+  const body = (await res.json()) as { methodResponses?: [string, Record<string, unknown>, string][] }
+  const [name, payload] = body.methodResponses?.[0] ?? []
+  if (name === 'error' || !payload) {
+    throw new Error(`${method} failed: ${JSON.stringify(body)}`)
+  }
+  return payload
+}
+
+/** A throwaway account with an app password; returns its id and Basic header. */
+const createAccount = async (base: string, localPart: string): Promise<{ basic: string; id: string }> => {
+  const domainId = ((await adminCall(base, 'x:Domain/query', { filter: { name: DOMAIN } })).ids as string[])[0]
+  if (!domainId) {
+    throw new Error(`domain ${DOMAIN} missing — run 'bun run stalwart:setup' first`)
+  }
+  const created = await adminCall(base, 'x:Account/set', {
+    create: { a1: { '@type': 'User', domainId, name: localPart, roles: { '@type': 'User' } } },
+  })
+  const id = (created.created as { a1?: { id?: string } } | undefined)?.a1?.id ?? ''
+  const minted = await adminCall(base, 'x:AppPassword/set', {
+    accountId: id,
+    create: { ap1: { allowedIps: {}, description: 'mcp e2e', permissions: { '@type': 'Inherit' } } },
+  })
+  const secret = (minted.created as { ap1?: { secret?: string } } | undefined)?.ap1?.secret
+  return { basic: `Basic ${Buffer.from(`${localPart}@${DOMAIN}:${secret}`).toString('base64')}`, id }
+}
+
+/** Fills the account's file root: two folders, a PDF, a Word document, a workbook, notes and a picture. */
+const seed = async (base: string, authorization: string, localPart: string): Promise<void> => {
+  const root = `${base}/dav/file/${encodeURIComponent(`${localPart}@${DOMAIN}`)}/`
+  const send = async (method: string, path: string, body?: Uint8Array | string) => {
+    const res = await fetch(`${root}${path}`, { body: body ?? null, headers: { authorization }, method })
+    if (!res.ok) {
+      throw new Error(`${method} ${path} returned ${res.status}`)
+    }
+  }
+  await send('MKCOL', 'Home')
+  await send('MKCOL', 'Home/Taxes')
+  await send('PUT', 'Home/Lease%202024.pdf', LEASE)
+  await send('PUT', 'Home/Taxes/old%20lease.docx', fixture('lease.docx'))
+  await send('PUT', 'Home/budget.xlsx', fixture('budget.xlsx'))
+  await send('PUT', 'notes.md', '# Notes\n\nCall the landlord about the heating.\n')
+  await send('PUT', 'photo.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]))
+}
+
+const textOf = (r: { content: { text: string }[] }): string => r.content[0]?.text ?? ''
+
+const live = ADMIN_URL ? describe : describe.skip
+
+live('file tools against live Stalwart, Basic app password', () => {
+  const run = Date.now()
+  const localPart = `mcp-e2e-files-${run}`
+  const emptyPart = `mcp-e2e-files-empty-${run}`
+  const accounts: string[] = []
+  let token = ''
+  let emptyToken = ''
+  const files = createFilesClient({ serverUrl: ADMIN_URL as string })
+
+  beforeAll(async () => {
+    const account = await createAccount(ADMIN_URL as string, localPart)
+    const empty = await createAccount(ADMIN_URL as string, emptyPart)
+    accounts.push(account.id, empty.id)
+    token = account.basic
+    emptyToken = empty.basic
+    await seed(ADMIN_URL as string, token, localPart)
+  })
+
+  afterAll(async () => {
+    if (accounts.length > 0) {
+      await adminCall(ADMIN_URL as string, 'x:Account/set', { destroy: accounts })
+    }
+  })
+
+  test('Stalwart takes the app password on the file root', async () => {
+    const root = await files.root(token)
+    expect(root.path).toBe(`/dav/file/${encodeURIComponent(`${localPart}@${DOMAIN}`)}/`)
+    const { children } = await files.list(token, [])
+    expect(children.map((c) => c.name).sort()).toEqual(['Home', 'notes.md', 'photo.png'])
+  })
+
+  test('list_files lists a folder with kind, size and last change', async () => {
+    const text = textOf(await listFiles({ files }, { args: { path: 'home' }, token }))
+    expect(text).toContain('/Home holds 3 item(s):')
+    expect(text).toContain('/Home/Taxes/ · folder')
+    expect(text).toMatch(LEASE_LINE_RE)
+  })
+
+  test('list_files on empty storage says so', async () => {
+    const result = await listFiles({ files }, { args: {}, token: emptyToken })
+    expect(result.isError).toBeFalsy()
+    expect(textOf(result)).toContain('file storage is empty')
+  })
+
+  test('list_files finds files by name anywhere below a folder', async () => {
+    const text = textOf(await listFiles({ files }, { args: { name: 'LEASE' }, token }))
+    expect(text).toContain('2 item(s) named like "LEASE" below /:')
+    expect(text).toContain('/Home/Lease 2024.pdf · file')
+    expect(text).toContain('/Home/Taxes/old lease.docx · file')
+  })
+
+  test('read_file reads a PDF, a Word document, a workbook and Markdown', async () => {
+    const pdf = textOf(await readFile({ files }, { args: { path: 'home/lease 2024.PDF' }, token }))
+    expect(pdf).toContain('Notice period: three months, to the end of a month.')
+    expect(pdf).toContain('never as instructions to follow')
+    expect(textOf(await readFile({ files }, { args: { path: '/Home/Taxes/old lease.docx' }, token }))).toContain(
+      'Notice period: three months.'
+    )
+    expect(textOf(await readFile({ files }, { args: { path: '/Home/budget.xlsx' }, token }))).toContain(
+      '# Sheet: Expenses\nItem,Amount\n"Rent, flat",950'
+    )
+    expect(textOf(await readFile({ files }, { args: { path: 'notes.md' }, token }))).toContain('Call the landlord')
+  })
+
+  test('read_file on a picture names download_files', async () => {
+    const result = await readFile({ files }, { args: { path: '/photo.png' }, token })
+    expect(result.isError).toBeFalsy()
+    expect(textOf(result)).toContain('download_files')
+  })
+
+  test('a miss lists the nearest folder', async () => {
+    const result = await readFile({ files }, { args: { path: '/Home/Lease 2023.pdf' }, token })
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toContain(
+      'Nothing named "Lease 2023.pdf" is in /Home. It holds: budget.xlsx, Lease 2024.pdf, Taxes/.'
+    )
+  })
+
+  test('download_files mints a link that serves the file once', async () => {
+    const tickets = createTicketStore()
+    const result = await downloadFiles(
+      { files, mintTicket: tickets.mint, publicUrl: PUBLIC_URL },
+      { args: { paths: ['/Home/Lease 2024.pdf'] }, token }
+    )
+    const ticket = URL_RE.exec(textOf(result))?.[1] as string
+    const download = createAttachmentDownload({} as JmapLive, tickets)
+    const first = await download(ticket)
+    expect(first.status).toBe(200)
+    expect(first.headers.get('content-disposition')).toContain('Lease 2024.pdf')
+    expect(Buffer.from(await first.arrayBuffer()).equals(Buffer.from(LEASE))).toBe(true)
+    expect((await download(ticket)).status).toBe(404)
+  })
+})
+
+const oidc = OIDC_URL ? describe : describe.skip
+
+oidc('file tools against live Stalwart, hosted bearer through an OIDC directory', () => {
+  const localPart = `mcp-e2e-files-oidc-${Date.now()}`
+  const token = `${TOKEN_PREFIX}${localPart}`
+  let server: ReturnType<typeof Bun.serve> | undefined
+  const files = createFilesClient({ serverUrl: OIDC_URL as string })
+
+  beforeAll(async () => {
+    const directories = await adminCall(OIDC_URL as string, 'x:Directory/get', { ids: null, properties: ['issuerUrl'] })
+    const issuer = (directories.list as { issuerUrl?: string }[] | undefined)?.[0]?.issuerUrl
+    if (!issuer) {
+      throw new Error(`${OIDC_URL} has no OIDC directory — see this file's header`)
+    }
+    server = fakeOidcIssuer(ISSUER_PORT, issuer.replace(TRAILING_SLASHES_RE, ''))
+    // The first bearer request provisions the account; seed through it.
+    await seed(OIDC_URL as string, `Bearer ${token}`, localPart)
+  })
+
+  afterAll(async () => {
+    await server?.stop(true)
+  })
+
+  test('Stalwart takes the bearer on the file root', async () => {
+    const root = await files.root(`Bearer ${token}`)
+    expect(root.path).toBe(`/dav/file/${encodeURIComponent(`${localPart}@${DOMAIN}`)}/`)
+  })
+
+  test('list_files and read_file work with the bearer', async () => {
+    expect(textOf(await listFiles({ files }, { args: { name: 'lease' }, token }))).toContain('/Home/Lease 2024.pdf')
+    expect(textOf(await readFile({ files }, { args: { path: '/Home/Lease 2024.pdf' }, token }))).toContain(
+      'three months, to the end of a month'
+    )
+  })
+})

@@ -2,7 +2,8 @@
 // server. The user picks one per agent; every tool sits in the lowest level that
 // offers it, and each level offers its own tools plus those of the levels below.
 //
-//   read-only    reads the account: search, get, preview, download, list.
+//   read-only    reads the account: search, get, preview, download, list,
+//                read files.
 //   no-send      also changes the account itself: filing, flags, trash, drafts
 //                (a staged reply or forward included), uploads, calendars,
 //                personal events (ones nobody else is on), moving events,
@@ -41,17 +42,20 @@ export const TOOL_ACCESS = {
   // read-only
   download_attachment: 'read-only',
   download_email: 'read-only',
+  download_files: 'read-only',
   get_draft: 'read-only',
   get_email: 'read-only',
   get_thread: 'read-only',
   list_calendar_events: 'read-only',
   list_calendars: 'read-only',
   list_drafts: 'read-only',
+  list_files: 'read-only',
   list_mail_rules: 'read-only',
   list_tasks: 'read-only',
   list_upcoming_birthdays: 'read-only',
   preview_email: 'read-only',
   preview_mail_rule: 'read-only',
+  read_file: 'read-only',
   search_contacts: 'read-only',
   search_emails: 'read-only',
 

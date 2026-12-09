@@ -300,6 +300,9 @@ mail app.
 | `update_contact` | No | `no-send` |
 | `delete_contact` | No | `no-send` |
 | `merge_contacts` | No | `no-send` |
+| `list_files` | Yes | `read-only` |
+| `read_file` | Yes | `read-only` |
+| `download_files` | Yes | `read-only` |
 | `create_draft` | No | `no-send` |
 | `get_draft` | Yes | `read-only` |
 | `list_drafts` | Yes | `read-only` |

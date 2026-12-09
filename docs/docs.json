@@ -167,6 +167,14 @@
             ]
           },
           {
+            "group": "File tools",
+            "pages": [
+              "reference/mcp/list-files",
+              "reference/mcp/read-file",
+              "reference/mcp/download-files"
+            ]
+          },
+          {
             "group": "Open protocols",
             "pages": ["reference/protocols"]
           }

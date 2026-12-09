@@ -1,0 +1,59 @@
+---
+title: "list_files"
+description: "List a folder of the user's file storage, or find files and folders by name anywhere below it."
+keywords: ["list_files", "files", "file storage", "folder", "search", "webdav", "mcp tool"]
+---
+
+Lists what is in one folder of the user's file storage: the documents they keep in their account, on the same mail server and under the same sign-in as their mail. Email attachments are not here; [`search_emails`](/reference/mcp/search-emails) finds those.
+
+Each line gives an entry's full path from the top of the storage (a folder's ends in `/`), whether it is a file or a folder, a file's size, and when it last changed, in UTC. Folders come first, then files, each by name. A folder with more than 500 entries shows the first 500 and says so.
+
+With `name`, the tool finds files and folders whose name contains that text, ignoring case, anywhere below `path`, and lists their full paths. The mail server has no search across the tree, so the tool walks the folders a level at a time. It stops after 200 folders or 10 seconds; when it stops before the end, it says so and asks for a narrower `path`. It shows at most 100 matches.
+
+A path does not need the right case: each part matches the one name that differs only in case. When a path is not found, the error lists what the nearest folder that exists holds, so the next call can succeed. A path that goes up with `..` is refused.
+
+To read a file's text, use [`read_file`](/reference/mcp/read-file); to give the user the file itself, [`download_files`](/reference/mcp/download-files).
+
+## Parameters
+
+<ParamField body="path" type="string" default="/">
+  The folder, such as `/Home` or `Home/Taxes`, from the top of the user's files. Omit for the top.
+</ParamField>
+
+<ParamField body="name" type="string">
+  Find files and folders whose name contains this text, ignoring case, anywhere below `path`, such as `lease` or `invoice 2025`. Omit to list `path` itself.
+</ParamField>
+
+## Examples
+
+```json Call
+{ "path": "/Home" }
+```
+
+```text Result
+/Home holds 3 item(s):
+/Home/Taxes/ · folder · changed 2026-11-02 10:14 UTC
+/Home/budget.xlsx · file · 1.9 KB · changed 2026-10-01 08:00 UTC
+/Home/Lease 2024.pdf · file · 182.4 KB · changed 2026-10-01 08:00 UTC
+```
+
+```json Call
+{ "name": "lease" }
+```
+
+```text Result
+2 item(s) named like "lease" below /:
+/Home/Lease 2024.pdf · file · 182.4 KB · changed 2026-10-01 08:00 UTC
+/Home/Taxes/old lease.docx · file · 936 B · changed 2026-10-01 08:00 UTC
+```
+
+## Empty and missing storage
+
+- An empty folder: `/Home is empty.`
+- Empty storage: `The user's file storage is empty: no files or folders yet.`
+- An account whose file storage is not set up on the mail server gets an error that says so, and nothing is read.
+
+## Errors
+
+- `<path> was not found. Nothing named "<name>" is in <folder>. It holds: …` — no such file or folder; the listing names what is there.
+- `"<name>" matches more than one name in <folder>, which differ only in case: … Pass the exact name.`

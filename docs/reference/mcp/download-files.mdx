@@ -1,0 +1,40 @@
+---
+title: "download_files"
+description: "Mint single-use download URLs for files in the user's file storage — the bytes go straight to the user or to disk, never through the conversation."
+keywords: ["download_files", "files", "download", "capability url", "mcp tool"]
+---
+
+Returns a download URL for each of up to 10 files in the user's file storage, for the user to open or for the agent to save out-of-band, e.g. with `curl -o`. It works for any kind of file, including the images and scanned PDFs [`read_file`](/reference/mcp/read-file) cannot read. The tool result is metadata and URLs — **never the file content**. For an email attachment, use [`download_attachment`](/reference/mcp/download-attachment).
+
+Paths come from [`list_files`](/reference/mcp/list-files) and do not need the right case. A path that is not found, or a folder, is listed under `Not made` with the reason; the other files still get their URLs. The call fails only when no URL was made.
+
+## Parameters
+
+<ParamField body="paths" type="string[]" required>
+  The files, such as `["/Home/Lease 2024.pdf"]`, as `list_files` shows them. Up to 10 per call.
+</ParamField>
+
+## Example
+
+```json Call
+{ "paths": ["/Home/Lease 2024.pdf", "/Home/Photos"] }
+```
+
+```text Result
+Download link(s), each working once and expiring in 24 hours:
+
+/Home/Lease 2024.pdf (application/pdf, 182.4 KB)
+https://mcp.langmail.me/attachments/3K9c…Qw
+  curl -sS -o 'Lease 2024.pdf' 'https://mcp.langmail.me/attachments/3K9c…Qw'
+
+Give the link to the user, or save the file with the curl line. Do not fetch a link into the conversation: the file may be large, and the link then no longer works.
+
+Not made (1):
+/Home/Photos is a folder; only files can be downloaded. List it with list_files.
+```
+
+## How the URL works
+
+- The URL is a capability for exactly one file: an unguessable 256-bit token bound server-side to the granting user's sign-in and that file. No bearer token is needed (or accepted) to fetch it.
+- It works **once**: the first `GET` streams the file with its `Content-Type` and a `Content-Disposition` filename, and the URL is spent. It also expires after **24 hours**, after a server restart, or once the session's access token lapses. Call the tool again for a fresh one.
+- The file is read when the URL is fetched, so a file changed in between downloads as it is then.
