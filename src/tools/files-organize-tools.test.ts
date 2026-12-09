@@ -115,6 +115,22 @@ describe('move_files', () => {
     expect(files.contents('Taxes/Old projects/Alpha/Drafts/v1.md')).toBe('draft one')
   })
 
+  test('two items with one name: the first moves, the second is refused; an item inside a folder given goes with it', async () => {
+    const files = tree()
+    const same = await moveFiles(
+      { files },
+      { args: { folder: '/Taxes/2025', paths: ['/Scans/receipt 2.pdf', '/Taxes/2024/receipt 2.pdf'] }, token: TOKEN }
+    )
+    expect(text(same)).toContain('Moved 1 item(s) to /Taxes/2025/: /Scans/receipt 2.pdf.')
+    expect(text(same)).toContain('Not moved (1): /Taxes/2024/receipt 2.pdf (/Taxes/2025/receipt 2.pdf already exists')
+    expect(files.contents('Taxes/2024/receipt 2.pdf')).toBe('older')
+    const nested = await moveFiles(
+      { files },
+      { args: { folder: '/Taxes', paths: ['/Old projects', '/Old projects/budget.csv'] }, token: TOKEN }
+    )
+    expect(text(nested)).toBe('Moved 1 item(s) to /Taxes/: /Old projects/.')
+  })
+
   test('the top of the files cannot be moved', async () => {
     const result = await moveFiles({ files: tree() }, { args: { folder: '/Taxes', paths: ['/'] }, token: TOKEN })
     expect(result.isError).toBe(true)
@@ -275,6 +291,45 @@ describe('delete_files', () => {
     expect(text(result)).toContain('Stopped at /Scans/: it changed after the confirmation was checked')
     expect(base.contents('Notes.txt')).toBeUndefined()
     expect(base.contents('Scans/new.pdf')).toBe('n')
+  })
+
+  test('a file whose contents changed since the preview is not deleted', async () => {
+    const { call, files } = setup()
+    const paths = ['/Notes.txt']
+    const code = codeOf(await call({ paths }))
+    await files.write('', ['Notes.txt'], new TextEncoder().encode('edited'), {
+      condition: { ifMatch: '"Notes.txt#0"' },
+      contentType: 'text/plain',
+    })
+    const result = await call({ confirmation: code, paths })
+    expect(result.isError).toBe(true)
+    expect(files.contents('Notes.txt')).toBe('edited')
+  })
+
+  test('a file that changes after the check stops the batch there (If-Match)', async () => {
+    const base = tree()
+    let first = true
+    const files: FilesClient = {
+      ...base,
+      remove: async (a, segments, opts) => {
+        const outcome = await base.remove(a, segments, opts)
+        if (first) {
+          first = false
+          await base.write(a, ['Notes.txt'], new TextEncoder().encode('edited'), {
+            condition: { ifMatch: '"Notes.txt#0"' },
+            contentType: 'text/plain',
+          })
+        }
+        return outcome
+      },
+    }
+    const deps = { codes: createDeleteCodeStore<DeleteBinding>(), files }
+    const paths = ['/Scans', '/Notes.txt']
+    const code = codeOf(await deleteFiles(deps, { args: { paths }, principal: ADA, token: TOKEN }))
+    const result = await deleteFiles(deps, { args: { confirmation: code, paths }, principal: ADA, token: TOKEN })
+    expect(text(result)).toContain('Deleted 1 item(s) for good')
+    expect(text(result)).toContain('Stopped at /Notes.txt')
+    expect(base.contents('Notes.txt')).toBe('edited')
   })
 
   test('a code for other paths, or another user, deletes nothing', async () => {

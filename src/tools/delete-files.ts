@@ -9,7 +9,7 @@
 // A folder's ETag stays the same when something inside it changes, so the
 // code binds the whole tree, not the folder: the confirming call walks it
 // again and deletes nothing when anything differs, returning a fresh preview.
-// Each folder after the first is walked once more right before its DELETE,
+// In a batch, each folder is walked once more right before its DELETE,
 // and the batch stops at the first one that changed; a file is deleted with
 // If-Match on the ETag the check saw.
 
@@ -21,13 +21,13 @@ import { DELETE_CODE_TTL_MINUTES, type DeleteCodeStore } from '../files/delete-c
 import { filesFailure } from '../files/format.ts'
 import {
   batchResult,
-  isWithin,
   itemPath,
   keyOf,
   MAX_ITEMS,
   pathsSchema,
   type Refused,
   resolveItem,
+  topItems,
 } from '../files/organize.ts'
 import { type FileEntry, type FilesClient, FilesError } from '../files/webdav.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
@@ -114,7 +114,12 @@ const walk = async (
     if (budget.folders < 0) {
       throw new TooLarge(itemPath(entry))
     }
-    for (const child of (await files.list(authorization, next)).children) {
+    const listed = await files.list(authorization, next)
+    if (next === entry.segments) {
+      // The item's own line from what the server says now: a folder replaced by a file shows.
+      lines[0] = lineOf(listed.folder)
+    }
+    for (const child of listed.children) {
       budget.entries -= 1
       if (budget.entries < 0) {
         throw new TooLarge(itemPath(entry))
@@ -147,14 +152,7 @@ const preview = async (files: FilesClient, authorization: string, paths: readonl
     }
   }
   // An item inside another one asked for goes with it.
-  const top = found
-    .filter((e, i) => found.findIndex((o) => keyOf(o.segments) === keyOf(e.segments)) === i)
-    .filter(
-      (e) =>
-        !found.some(
-          (o) => o !== e && o.folder && o.segments.length < e.segments.length && isWithin(e.segments, o.segments)
-        )
-    )
+  const top = topItems(found)
   const budget = freshBudget()
   const items: Walked[] = []
   for (const entry of top) {
@@ -264,10 +262,11 @@ const deleteConfirmed = async (
   const done: Walked[] = []
   const refused: Refused[] = [...p.refused]
   let stopped: string | undefined
-  for (const [i, checked] of p.items.entries()) {
+  for (const checked of p.items) {
     const { entry } = checked
-    // Walked again right before its DELETE: the folder's own ETag would not show a change inside it.
-    const recheck = i > 0 && entry.folder
+    // Walked again right before its DELETE when other items were walked
+    // since: the folder's own ETag would not show a change inside it.
+    const recheck = entry.folder && p.items.length > 1
     const outcome =
       recheck && !(await unchanged(deps.files, authorization, entry, binding.items.get(keyOf(entry.segments))))
         ? 'changed'
@@ -344,7 +343,7 @@ export const registerDeleteFiles = (
     {
       annotations: ACCOUNT_DESTRUCTIVE,
       description:
-        `Delete files and folders from the user's file storage for good, up to ${MAX_ITEMS} in one call; a folder goes with everything in it. There is no trash: nothing deleted can be brought back. ` +
+        `Delete files and folders from the user's file storage for good, up to ${MAX_ITEMS} in one call; a folder goes with everything in it. There is no trash: nothing deleted can be brought back. For email messages use trash_emails. ` +
         'Use it only when the user asks to delete or remove files. It works in two calls. First pass the paths alone, as list_files shows them: nothing is deleted, and the result lists each item with its file count, folder count and size, and a confirmation code. ' +
         'Show the user that list, tell them the delete cannot be undone, and ask. Only after they say yes, call it again with the same paths and the code; if anything changed since the preview, nothing is deleted and a new preview comes back. ' +
         'Returns what was deleted and names each item that was not, with why. To tidy files without deleting them use move_files.',

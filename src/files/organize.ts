@@ -71,6 +71,14 @@ export const batchResult = (opts: {
   return opts.done.length === 0 && (opts.already?.length ?? 0) === 0 ? errorResult(text) : textResult(text)
 }
 
+/** The entries without duplicates, and without one inside another folder given: it goes with that folder. */
+export const topItems = (entries: readonly FileEntry[]): FileEntry[] =>
+  entries
+    .filter((e, i) => entries.findIndex((o) => keyOf(o.segments) === keyOf(e.segments)) === i)
+    .filter(
+      (e) => !entries.some((o) => o.folder && o.segments.length < e.segments.length && isWithin(e.segments, o.segments))
+    )
+
 /** A path's entry, or why it cannot be acted on. Never the root. */
 export const resolveItem = async (
   files: FilesClient,
@@ -117,7 +125,8 @@ export const targetFolder = async (
 
 /**
  * MOVE or COPY each path into `folder`, one after another, so two paths with
- * one name end as one done and one refused. A name already in the folder is
+ * one name end as one done and one refused. A path inside another folder
+ * given goes with that folder. A name already in the folder is
  * refused, looked up once and sent with `Overwrite: F` as the backstop.
  */
 type ItemOutcome = 'already' | 'done' | Refused
@@ -180,7 +189,8 @@ const transferOne = async (
 
 /**
  * MOVE or COPY each path into `folder`, one after another, so two paths with
- * one name end as one done and one refused. A name already in the folder is
+ * one name end as one done and one refused. A path inside another folder
+ * given goes with that folder. A name already in the folder is
  * refused, looked up once and sent with `Overwrite: F` as the backstop.
  */
 export const transferInto = async (
@@ -191,19 +201,17 @@ export const transferInto = async (
   folder: FileEntry
 ): Promise<{ already: string[]; done: string[]; refused: Refused[] }> => {
   const taken = new Set((await files.list(authorization, folder.segments)).children.map((c) => c.name))
-  const seen = new Set<string>()
   const result = { already: [] as string[], done: [] as string[], refused: [] as Refused[] }
+  const entries: FileEntry[] = []
   for (const path of paths) {
     const item = await resolveItem(files, authorization, path)
-    if (!('entry' in item)) {
+    if ('entry' in item) {
+      entries.push(item.entry)
+    } else {
       result.refused.push(item)
-      continue
     }
-    const { entry } = item
-    if (seen.has(keyOf(entry.segments))) {
-      continue
-    }
-    seen.add(keyOf(entry.segments))
+  }
+  for (const entry of topItems(entries)) {
     const outcome =
       blocked(method, entry, folder, taken) ?? (await transferOne(files, authorization, method, entry, folder))
     if (outcome === 'already') {

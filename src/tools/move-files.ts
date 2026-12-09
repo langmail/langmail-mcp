@@ -62,7 +62,7 @@ export const registerMoveFiles = (server: McpServer, deps: MoveFilesDeps, getTok
     {
       annotations: ACCOUNT_WRITE,
       description:
-        `Move files and folders into another folder of the user's file storage, up to ${MAX_ITEMS} in one call, each keeping its name; a folder moves with everything in it. ` +
+        `Move files and folders into another folder of the user's file storage, up to ${MAX_ITEMS} in one call, each keeping its name; a folder moves with everything in it. For email messages use move_emails. ` +
         'Use it when the user asks to put files somewhere ("put my 2025 receipts in Taxes/2025"): pass every path at once, as list_files shows them, and the folder. ' +
         'The folder must already exist. When it does not, nothing is moved and the result lists the folders that are there: tell the user, and do not make the folder with create_folder unless they ask for it. It never replaces anything: an item whose name the folder already has is left where it is and reported. ' +
         'Returns how many moved and names each item that did not, with why; an item already in the folder is reported as such, so calling it again is safe. ' +
