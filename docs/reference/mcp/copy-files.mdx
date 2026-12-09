@@ -1,0 +1,40 @@
+---
+title: "copy_files"
+description: "Copy files and folders into a folder of the user's file storage, up to 50 in one call, keeping the originals and never replacing anything."
+keywords: ["copy_files", "files", "file storage", "copy", "duplicate", "folder", "webdav", "mcp tool"]
+---
+
+Copies files and folders into a folder of the user's file storage, up to 50 in one call, and keeps the originals where they are. Each copy keeps its name, and a folder is copied with everything in it. The agent uses it when the user asks for a copy, such as "copy the 2025 contracts to Shared".
+
+The target folder must exist. When it does not, nothing is copied, and the result lists the folders that are in the nearest folder that does exist. Copying never replaces anything: an item whose name the folder already has, such as an earlier copy or the original itself when the folder is its own, is not copied and is reported, while the rest of the batch is copied. The server is also asked not to overwrite (`Overwrite: F`).
+
+When the storage is full, the mail server refuses the copy, and the item is reported with that reason.
+
+To move instead, use [`move_files`](/reference/mcp/move-files). To change a name, use [`rename_file`](/reference/mcp/rename-file).
+
+## Parameters
+
+<ParamField body="paths" type="string[]" required>
+  The files and folders to copy, 1 to 50, as [`list_files`](/reference/mcp/list-files) shows them. Case does not need to match.
+</ParamField>
+
+<ParamField body="folder" type="string" required>
+  The folder to copy them into, such as `/Shared`. It must exist; case does not need to match.
+</ParamField>
+
+## Example
+
+```json Call
+{ "paths": ["/Contracts/2025 Lease.pdf", "/Contracts/2025 Insurance"], "folder": "/Shared" }
+```
+
+```text Result
+Copied 2 item(s) to /Shared/: /Contracts/2025 Lease.pdf, /Contracts/2025 Insurance/.
+```
+
+The result is an error only when nothing was copied.
+
+## Errors
+
+- `The target folder does not exist, so nothing was copied. …` with the folders that exist.
+- Per item: `/Shared/2025 Lease.pdf already exists and is never replaced`, `that is the original itself, already in this folder`, `not found; look it up with list_files`, or the mail server's refusal, such as a full storage.

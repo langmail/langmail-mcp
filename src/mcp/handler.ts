@@ -25,6 +25,7 @@ import { createIdempotencyStore } from '../drafts/idempotency.ts'
 import { createSendGuard } from '../drafts/send-guard.ts'
 import { type ImageProxyStore } from '../email-render/image-proxy.ts'
 import { registerEmailViewerResource } from '../email-render/viewer-resource.ts'
+import { createDeleteCodeStore } from '../files/delete-codes.ts'
 import { createFilesClient } from '../files/webdav.ts'
 import { type JmapLive } from '../jmap/index.ts'
 import { type ServerMode } from '../mode.ts'
@@ -37,6 +38,7 @@ import { registerCheckDomain } from '../tools/check-domain.ts'
 import { makeLiveDeps as makeCompleteTasksDeps, registerCompleteTasks } from '../tools/complete-tasks.ts'
 import { makeLiveDeps as makeContactWriteDeps } from '../tools/contact-common.ts'
 import { makeAttendeeWriteThrough } from '../tools/contact-write-through.ts'
+import { registerCopyFiles } from '../tools/copy-files.ts'
 import { makeLiveDeps as makeCreateCalendarDeps, registerCreateCalendar } from '../tools/create-calendar.ts'
 import {
   makeLiveDeps as makeCreateCalendarEventDeps,
@@ -54,6 +56,7 @@ import {
 } from '../tools/delete-calendar-event.ts'
 import { registerDeleteContact } from '../tools/delete-contact.ts'
 import { registerDeleteDraft } from '../tools/delete-draft.ts'
+import { type DeleteBinding, registerDeleteFiles } from '../tools/delete-files.ts'
 import { registerDeleteMailRule } from '../tools/delete-mail-rule.ts'
 import { makeLiveDeps as makeDownloadAttachmentDeps, registerDownloadAttachment } from '../tools/download-attachment.ts'
 import { makeLiveDeps as makeDownloadEmailDeps, registerDownloadEmail } from '../tools/download-email.ts'
@@ -82,10 +85,12 @@ import {
   registerMoveCalendarEvents,
 } from '../tools/move-calendar-events.ts'
 import { registerMoveEmails } from '../tools/move-emails.ts'
+import { registerMoveFiles } from '../tools/move-files.ts'
 import { makeLiveDeps as makePreviewEmailDeps, registerPreviewEmail } from '../tools/preview-email.ts'
 import { registerPreviewMailRule } from '../tools/preview-mail-rule.ts'
 import { registerReadFile } from '../tools/read-file.ts'
 import { registerRemoveEmailAddresses } from '../tools/remove-email-addresses.ts'
+import { registerRenameFile } from '../tools/rename-file.ts'
 import { registerReplaceFile } from '../tools/replace-file.ts'
 import { registerReplyToMessage } from '../tools/reply-to-message.ts'
 import { makeLiveDeps as makeRespondToEventDeps, registerRespondToEvent } from '../tools/respond-to-event.ts'
@@ -229,6 +234,9 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // upload_files and replace_file mint into the same upload ticket store as
   // upload_attachments; the /attachments/uploads/:token route redeems both.
   const fileUploadDeps = { files, mintUploadTicket: cfg.uploadTickets.mint, publicUrl: cfg.publicUrl }
+  // delete_files' confirmation codes, minted by its preview: one store for
+  // every server this factory makes, so a confirming request finds them.
+  const deleteFilesDeps = { codes: createDeleteCodeStore<DeleteBinding>(), files }
 
   const instructionsByLevel = new Map<AccessLevel, string>()
   const instructionsFor = (level: AccessLevel): string => {
@@ -347,6 +355,10 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     registerUploadFiles(server, fileUploadDeps, () => ctx.token)
     registerCreateFolder(server, { files }, () => ctx.token)
     registerReplaceFile(server, fileUploadDeps, () => ctx.token)
+    registerMoveFiles(server, { files }, () => ctx.token)
+    registerCopyFiles(server, { files }, () => ctx.token)
+    registerRenameFile(server, { files }, () => ctx.token)
+    registerDeleteFiles(server, deleteFilesDeps, () => ({ principal: ctx.principal, token: ctx.token }))
     registerCreateDraft(
       server,
       drafts,

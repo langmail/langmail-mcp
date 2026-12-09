@@ -11,17 +11,41 @@ const MAX_LISTED = 30
 
 export type Resolved = { entry: FileEntry; ok: true } | { message: string; ok: false }
 
-const listing = (children: FileEntry[]): string => {
+const listing = (children: FileEntry[], folders = false): string => {
   if (children.length === 0) {
-    return 'It is empty.'
+    return folders ? 'It holds no folders.' : 'It is empty.'
   }
   const names = children.map((c) => (c.folder ? `${c.name}/` : c.name)).sort((a, b) => a.localeCompare(b))
   const shown = names.slice(0, MAX_LISTED).join(', ')
   const more = names.length > MAX_LISTED ? `, and ${names.length - MAX_LISTED} more` : ''
-  return `It holds: ${shown}${more}.`
+  return `${folders ? 'Its folders' : 'It holds'}: ${shown}${more}.`
 }
 
-export const resolvePath = async (files: FilesClient, authorization: string, path: string): Promise<Resolved> => {
+/** Why `name` matched nothing, or more than one name, in the folder at `at`. */
+const miss = (
+  name: string,
+  at: readonly string[],
+  children: FileEntry[],
+  folded: FileEntry[],
+  folders = false
+): string => {
+  const where = displayPath(at)
+  if (folded.length > 1) {
+    return `"${name}" matches more than one name in ${where}, which differ only in case: ${folded.map((c) => c.name).join(', ')}. Pass the exact name.`
+  }
+  return `Nothing named "${name}" is in ${where}. ${listing(folders ? children.filter((c) => c.folder) : children, folders)}`
+}
+
+/**
+ * The entry at `path`. `folders`: a miss lists only the folders in the
+ * nearest folder that exists, for a path that must name a folder.
+ */
+export const resolvePath = async (
+  files: FilesClient,
+  authorization: string,
+  path: string,
+  opts: { folders?: boolean } = {}
+): Promise<Resolved> => {
   const wanted = segmentsOf(path)
   // Exact first: one request when the agent copied the path from a listing.
   try {
@@ -40,12 +64,10 @@ export const resolvePath = async (files: FilesClient, authorization: string, pat
     const match = exact ?? (folded.length === 1 ? folded[0] : undefined)
     const isLast = i === wanted.length - 1
     if (!(match && (isLast || match.folder))) {
-      const where = displayPath(at)
-      const what =
-        folded.length > 1
-          ? `"${name}" matches more than one name in ${where}, which differ only in case: ${folded.map((c) => c.name).join(', ')}. Pass the exact name.`
-          : `Nothing named "${name}" is in ${where}. ${listing(children)}`
-      return { message: `${displayPath(wanted)} was not found. ${what}`, ok: false }
+      return {
+        message: `${displayPath(wanted)} was not found. ${miss(name, at, children, folded, opts.folders)}`,
+        ok: false,
+      }
     }
     at = match.segments
     entry = match

@@ -175,7 +175,11 @@
               "reference/mcp/save-file",
               "reference/mcp/upload-files",
               "reference/mcp/create-folder",
-              "reference/mcp/replace-file"
+              "reference/mcp/replace-file",
+              "reference/mcp/move-files",
+              "reference/mcp/copy-files",
+              "reference/mcp/rename-file",
+              "reference/mcp/delete-files"
             ]
           },
           {

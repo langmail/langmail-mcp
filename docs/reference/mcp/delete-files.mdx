@@ -1,0 +1,60 @@
+---
+title: "delete_files"
+description: "Delete files and folders from the user's file storage for good, only with the code from the tool's own preview of what would go."
+keywords: ["delete_files", "files", "file storage", "delete", "remove", "permanent", "confirmation", "webdav", "mcp tool"]
+---
+
+Deletes files and folders from the user's file storage, up to 50 in one call; a folder goes with everything in it. The file storage has no trash, so a deleted file cannot be brought back. The tool is marked destructive, and the agent uses it only when the user asks to delete or remove files.
+
+Deleting takes two calls of this tool:
+
+1. **Preview.** A call with only `paths` deletes nothing. It lists each item with its file count, folder count and size, a total, and a confirmation code. The agent shows the user that list, tells them the delete cannot be undone, and asks.
+2. **Delete.** Only after the user says yes, the agent calls again with the same paths and `confirmation`. The code works once, for 5 minutes, for the same user.
+
+The code is bound to the paths asked for and to every file and folder the preview saw, with its version (ETag). The confirming call looks at all of them again before it deletes anything. If anything changed, such as a file added inside a folder, a file edited, or a path that now exists and did not before, nothing is deleted and a fresh preview comes back with a new code. A code that is unknown, used or expired gets a fresh preview too.
+
+That check runs when the confirming call arrives. Each folder after the first is looked at once more right before it is deleted, and a file is deleted only at the version the check saw. When an item changed after the check, the batch stops there: it and the items after it are not deleted, and the result says so. Items deleted before that point stay deleted.
+
+A preview covers at most 200 folders and 5,000 files and folders in one call. A larger folder is refused; the agent deletes what is inside it in smaller calls first. An item inside another folder in the same call goes with that folder. The top of the file storage cannot be deleted.
+
+To tidy files without deleting them, use [`move_files`](/reference/mcp/move-files).
+
+## Parameters
+
+<ParamField body="paths" type="string[]" required>
+  The files and folders to delete, 1 to 50, as [`list_files`](/reference/mcp/list-files) shows them. Case does not need to match. The confirming call passes the same paths as the preview.
+</ParamField>
+
+<ParamField body="confirmation" type="string">
+  The code from the preview, passed only after the user said yes to it. Leave out to get the preview.
+</ParamField>
+
+## Example
+
+```json Call
+{ "paths": ["/Old projects"] }
+```
+
+```text Result
+Nothing was deleted yet. Deleting these removes them for good: the user's files have no trash, and nothing can bring them back.
+- /Old projects/ · folder with 12 file(s), 3 folder(s), 4.2 MB
+Total: 12 file(s), 4 folder(s), 4.2 MB.
+Show the user this list, tell them the delete cannot be undone, and ask whether to go ahead. Only after they say yes, call delete_files again with the same paths and confirmation "K7QM-2XDP". The code works once, for 5 minutes; if anything here changes before then, nothing is deleted and a new preview comes back.
+```
+
+After the user says yes:
+
+```json Call
+{ "paths": ["/Old projects"], "confirmation": "K7QM-2XDP" }
+```
+
+```text Result
+Deleted 1 item(s) for good (12 file(s), 4 folder(s), 4.2 MB): /Old projects/.
+```
+
+## Errors
+
+- `These paths are not the ones the code was given for, or something in them changed since the preview, so nothing was deleted. Here is a new preview: show it to the user and ask again.` followed by the new preview.
+- `The confirmation code "K7QM-2XDP" is unknown, used or expired, so nothing was deleted. …` followed by a new preview.
+- `/Archive/ holds more than 200 folders or 5000 items, too many to preview in one call. Nothing was deleted. …`
+- `Nothing to delete, and nothing was deleted.` when no path is found.

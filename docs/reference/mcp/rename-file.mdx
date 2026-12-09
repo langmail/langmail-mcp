@@ -1,0 +1,37 @@
+---
+title: "rename_file"
+description: "Rename a file or folder in the user's file storage, in the same folder, never replacing an item that has the new name."
+keywords: ["rename_file", "files", "file storage", "rename", "name", "webdav", "mcp tool"]
+---
+
+Gives a file or folder in the user's file storage a new name. The item stays in its folder; the tool takes a name, not a path. The agent uses it when the user asks for a new name, such as "rename scan001.pdf to 2025 Lease.pdf".
+
+Renaming never replaces anything. When the folder already has an item with the new name, nothing is renamed and the result says so; the server is also asked not to overwrite (`Overwrite: F`). A name that differs only in case from the current one is a rename like any other. Passing the name the item already has changes nothing.
+
+To put files in another folder, use [`move_files`](/reference/mcp/move-files). To keep the original under its old name, use [`copy_files`](/reference/mcp/copy-files).
+
+## Parameters
+
+<ParamField body="path" type="string" required>
+  The file or folder to rename, such as `/Scans/scan001.pdf`, as [`list_files`](/reference/mcp/list-files) shows it. Case does not need to match.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  The new name, such as `2025 Lease.pdf`: one name with its extension, without a folder. A name with a slash, a control character or a leading or trailing space is refused.
+</ParamField>
+
+## Example
+
+```json Call
+{ "path": "/Scans/scan001.pdf", "name": "2025 Lease.pdf" }
+```
+
+```text Result
+Renamed /Scans/scan001.pdf to /Scans/2025 Lease.pdf.
+```
+
+## Errors
+
+- `/Scans/2025 Lease.pdf already exists. Nothing was renamed: rename_file never replaces anything. Pick another name, or ask the user.`
+- `"Taxes/x.pdf" holds a slash; a name is one file or folder, and the folder goes in its own argument. Nothing was renamed. To put it in another folder use move_files.`
+- A path that is not found lists what the nearest folder holds.

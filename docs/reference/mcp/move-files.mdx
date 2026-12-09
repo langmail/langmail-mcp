@@ -1,0 +1,42 @@
+---
+title: "move_files"
+description: "Move files and folders into another folder of the user's file storage, up to 50 in one call, never replacing anything."
+keywords: ["move_files", "files", "file storage", "move", "organize", "folder", "webdav", "mcp tool"]
+---
+
+Moves files and folders into another folder of the user's file storage, up to 50 in one call. Each item keeps its name, and a folder moves with everything in it. The agent uses it when the user asks to put files somewhere, such as "put my 2025 receipts in Taxes/2025".
+
+The target folder must exist. When it does not, nothing is moved, and the result lists the folders that are in the nearest folder that does exist; [`create_folder`](/reference/mcp/create-folder) makes one. Moving never replaces anything: an item whose name the folder already has stays where it is and is reported, while the rest of the batch moves. The server is also asked not to overwrite (`Overwrite: F`), so a name taken in the meantime is refused too.
+
+An item already in the folder is reported as already there, so repeating a call is safe. A folder cannot be moved into itself or a folder below it, and the top of the file storage cannot be moved.
+
+To keep the originals, use [`copy_files`](/reference/mcp/copy-files). To change a name in place, use [`rename_file`](/reference/mcp/rename-file).
+
+## Parameters
+
+<ParamField body="paths" type="string[]" required>
+  The files and folders to move, 1 to 50, such as `["/Scans/receipt 1.pdf", "/Scans/Old"]`, as [`list_files`](/reference/mcp/list-files) shows them. Case does not need to match.
+</ParamField>
+
+<ParamField body="folder" type="string" required>
+  The folder to move them into, such as `/Taxes/2025`. It must exist; case does not need to match.
+</ParamField>
+
+## Example
+
+```json Call
+{ "paths": ["/Scans/receipt 1.pdf", "/Scans/receipt 2.pdf"], "folder": "/Taxes/2024" }
+```
+
+```text Result
+Moved 1 item(s) to /Taxes/2024/: /Scans/receipt 1.pdf.
+Not moved (1): /Scans/receipt 2.pdf (/Taxes/2024/receipt 2.pdf already exists and is never replaced).
+```
+
+The result is an error only when nothing moved.
+
+## Errors
+
+- `The target folder does not exist, so nothing was moved. /Taxes/2026 was not found. Nothing named "2026" is in /Taxes. Its folders: 2024/, 2025/. Tell the user; if they want that folder, make it with create_folder, then call this again.`
+- `/Taxes/2025.pdf is a file, not a folder. Nothing was moved.`
+- Per item: `not found; look it up with list_files`, `a folder cannot be moved into itself`, or the mail server's refusal, such as a full storage.

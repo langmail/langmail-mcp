@@ -225,6 +225,51 @@ describe('files client', () => {
     expect(await files.quotaAvailable(AUTH)).toBeUndefined()
   })
 
+  test('a move or copy sends the destination URL and Overwrite: F, a folder as a folder URL', async () => {
+    let status = 201
+    const { calls, impl } = recording(() => new Response(null, { status }))
+    const files = createFilesClient({ serverUrl: BASE }, impl)
+    expect(await files.transfer(AUTH, 'MOVE', ['Scans', 'a b.pdf'], ['Taxes', 'a b.pdf'], { folder: false })).toBe(
+      'done'
+    )
+    status = 207
+    expect(await files.transfer(AUTH, 'COPY', ['Old'], ['Archive', 'Old'], { folder: true })).toBe('partial')
+    expect(calls.map((c) => [c.method, c.url, c.headers.get('destination'), c.headers.get('overwrite')])).toEqual([
+      ['MOVE', `${BASE}${ROOT}Scans/a%20b.pdf`, `${BASE}${ROOT}Taxes/a%20b.pdf`, 'F'],
+      ['COPY', `${BASE}${ROOT}Old/`, `${BASE}${ROOT}Archive/Old/`, 'F'],
+    ])
+  })
+
+  test.each([
+    [412, '/Taxes/a.pdf already exists. Nothing was moved'],
+    [409, 'The folder for /Taxes/a.pdf does not exist'],
+    [507, 'file storage is full'],
+  ])('a %i on a move says what happened', async (status, message) => {
+    const { impl } = recording(() => new Response(null, { status }))
+    const files = createFilesClient({ serverUrl: BASE }, impl)
+    const error = await files
+      .transfer(AUTH, 'MOVE', ['a.pdf'], ['Taxes', 'a.pdf'], { folder: false })
+      .catch((e: unknown) => e)
+    expect((error as FilesError).status).toBe(status)
+    expect((error as FilesError).message).toContain(message)
+  })
+
+  test('a delete sends If-Match for a file and a folder URL for a folder; 207 is partial, 412 refused', async () => {
+    let status = 204
+    const { calls, impl } = recording(() => new Response(null, { status }))
+    const files = createFilesClient({ serverUrl: BASE }, impl)
+    expect(await files.remove(AUTH, ['a.md'], { folder: false, ifMatch: '"7"' })).toBe('done')
+    status = 207
+    expect(await files.remove(AUTH, ['Old'], { folder: true })).toBe('partial')
+    expect(calls.map((c) => [c.method, c.url, c.headers.get('if-match')])).toEqual([
+      ['DELETE', `${BASE}${ROOT}a.md`, '"7"'],
+      ['DELETE', `${BASE}${ROOT}Old/`, null],
+    ])
+    status = 412
+    const error = await files.remove(AUTH, ['a.md'], { folder: false, ifMatch: '"7"' }).catch((e: unknown) => e)
+    expect((error as FilesError).message).toContain('changed since the preview')
+  })
+
   test('entries carry their ETag', () => {
     const [entry] = parseMultistatus(
       ROOT,
