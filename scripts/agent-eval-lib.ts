@@ -585,8 +585,13 @@ export interface StdioServer {
 }
 
 // `resume`: the sessionId of an earlier run, to send `prompt` as the next
-// message of that conversation. `stdio`: see mcpConfig.
-export const runAgent = (prompt: string, opts: { resume?: string; stdio?: StdioServer } = {}): Trajectory => {
+// message of that conversation. `stdio`: see mcpConfig. `allowedTools`: tools
+// the agent may use besides the server's, such as `Bash(curl:*)` for an eval
+// that uploads a local file; leave out for an agent that only has the server.
+export const runAgent = (
+  prompt: string,
+  opts: { allowedTools?: string[]; resume?: string; stdio?: StdioServer } = {}
+): Trajectory => {
   const config = mcpConfig(opts.stdio)
   try {
     const proc = Bun.spawnSync(
@@ -600,7 +605,7 @@ export const runAgent = (prompt: string, opts: { resume?: string; stdio?: StdioS
         // the operator's session would otherwise reach their real mailbox.
         '--strict-mcp-config',
         '--allowedTools',
-        `${config.toolPrefix}*`,
+        [`${config.toolPrefix}*`, ...(opts.allowedTools ?? [])].join(','),
         '--output-format',
         'stream-json',
         '--verbose',
