@@ -7,7 +7,9 @@
 // Reads are PROPFIND at Depth 0 or 1 (never infinity, which would walk the
 // whole tree in one answer) and GET. Writes are a conditional PUT, which never
 // overwrites by accident (`If-None-Match: *` to create, `If-Match` with the
-// ETag read to replace), and MKCOL, one folder at a time.
+// ETag read to replace), and MKCOL, one folder at a time. MOVE and COPY send
+// `Overwrite: F`, so they never replace either; DELETE removes a folder with
+// everything in it, and Stalwart keeps no trash.
 
 import { XMLParser } from 'fast-xml-parser'
 
@@ -80,8 +82,32 @@ export interface FilesClient {
     segments: readonly string[],
     limit: number
   ) => Promise<{ bytes: Uint8Array; contentType?: string; more: boolean }>
+  /**
+   * Deletes the file or folder at `segments`, a folder with everything in it,
+   * for good. A file is deleted only while it still has the ETag `ifMatch`.
+   * 'partial' when the server deleted only part of a folder (207).
+   */
+  remove: (
+    authorization: string,
+    segments: readonly string[],
+    opts: { folder: boolean; ifMatch?: string | undefined }
+  ) => Promise<'done' | 'partial'>
   /** The user's file root. */
   root: (authorization: string) => Promise<FileRoot>
+  /**
+   * Moves or copies the file or folder at `from` to `to`, never replacing
+   * what is there (`Overwrite: F`). A refusal throws a FilesError with the
+   * status: 412 for a taken name, 409 for a missing folder, 403 for a folder
+   * into itself, 507 for full storage. 'partial' when the server moved or
+   * copied only part of a folder (207).
+   */
+  transfer: (
+    authorization: string,
+    method: 'COPY' | 'MOVE',
+    from: readonly string[],
+    to: readonly string[],
+    opts: { folder: boolean }
+  ) => Promise<'done' | 'partial'>
   /**
    * Writes `bytes` to the file at `segments`, only under `condition`. A
    * refusal throws a FilesError with the status: 412 for an existing file
@@ -261,6 +287,43 @@ export const writeStatusMessage = (status: number, path: string, condition: Writ
   }
 }
 
+/** What the agent can do after a refused MOVE or COPY of `path` to `to`. */
+export const transferStatusMessage = (status: number, method: 'COPY' | 'MOVE', path: string, to: string): string => {
+  const verb = method === 'MOVE' ? 'moved' : 'copied'
+  switch (status) {
+    case 401:
+      return `The mail server refused the credentials for file storage (401). Nothing was ${verb}.`
+    case 403:
+      return `The mail server does not allow putting ${path} at ${to} (403). Nothing was ${verb}.`
+    case 404:
+      return `${path} is gone: it was moved or deleted (404). Nothing was ${verb}. Find it with list_files.`
+    case 409:
+      return `The folder for ${to} does not exist (409). Nothing was ${verb}. List the folders with list_files.`
+    case 412:
+      return `${to} already exists. Nothing was ${verb}; nothing is ever replaced.`
+    case 507:
+      return `The user's file storage is full (507). Nothing was ${verb}. Tell the user: they need to make room in their files first.`
+    default:
+      return `The mail server answered putting ${path} at ${to} with HTTP ${status}. Nothing was ${verb}; try again.`
+  }
+}
+
+/** What the agent can do after a refused DELETE of `path`. */
+export const deleteStatusMessage = (status: number, path: string): string => {
+  switch (status) {
+    case 401:
+      return 'The mail server refused the credentials for file storage (401). Nothing was deleted.'
+    case 403:
+      return `The mail server does not allow deleting ${path} (403). Nothing was deleted.`
+    case 404:
+      return `${path} is already gone (404).`
+    case 412:
+      return `${path} changed since the preview (412). It was not deleted.`
+    default:
+      return `The mail server answered deleting ${path} with HTTP ${status}. It may not have been deleted; check with list_files.`
+  }
+}
+
 /** A write that got no answer may have landed: what the agent should do. */
 export const unansweredWrite = (path: string, reason: string): string =>
   `The mail server did not answer writing ${path} (${reason}), so it may or may not have been written. Check with list_files before trying again.`
@@ -415,6 +478,20 @@ export const createFilesClient = (cfg: FilesConfig, fetchImpl: typeof fetch = fe
         throw error
       }
     },
+    remove: async (authorization, segments, { folder, ifMatch }) => {
+      const r = await root(authorization)
+      const path = displayPath(segments)
+      const res = await send(
+        urlOf(r.url, segments, folder),
+        path,
+        { headers: { authorization, ...(ifMatch && { 'if-match': ifMatch }) }, method: 'DELETE' },
+        (status) => deleteStatusMessage(status, path),
+        (reason) =>
+          `The mail server did not answer deleting ${path} (${reason}), so it may or may not be gone. Check with list_files before trying again.`
+      )
+      await res.body?.cancel()
+      return res.status === 207 ? 'partial' : 'done'
+    },
     quotaAvailable: async (authorization) => {
       const r = await root(authorization)
       const res = await propfind(authorization, r.url, '/', 0, QUOTA_BODY)
@@ -424,6 +501,24 @@ export const createFilesClient = (cfg: FilesConfig, fetchImpl: typeof fetch = fe
       return Number.isFinite(bytes) ? bytes : undefined
     },
     root,
+    transfer: async (authorization, method, from, to, { folder }) => {
+      const r = await root(authorization)
+      const path = displayPath(from)
+      const target = displayPath(to)
+      const res = await send(
+        urlOf(r.url, from, folder),
+        path,
+        {
+          headers: { authorization, destination: urlOf(r.url, to, folder), overwrite: 'F' },
+          method,
+        },
+        (status) => transferStatusMessage(status, method, path, target),
+        (reason) =>
+          `The mail server did not answer putting ${path} at ${target} (${reason}), so it may or may not be there. Check with list_files before trying again.`
+      )
+      await res.body?.cancel()
+      return res.status === 207 ? 'partial' : 'done'
+    },
     write: async (authorization, segments, bytes, { condition, contentType }) => {
       const r = await root(authorization)
       const path = displayPath(segments)

@@ -307,6 +307,10 @@ mail app.
 | `upload_files` | No | `no-send` |
 | `create_folder` | No | `no-send` |
 | `replace_file` | No | `no-send` |
+| `move_files` | No | `no-send` |
+| `copy_files` | No | `no-send` |
+| `rename_file` | No | `no-send` |
+| `delete_files` | No | `no-send` |
 | `create_draft` | No | `no-send` |
 | `get_draft` | Yes | `read-only` |
 | `list_drafts` | Yes | `read-only` |

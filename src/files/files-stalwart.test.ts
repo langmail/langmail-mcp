@@ -1,6 +1,7 @@
 // Live-Stalwart e2e for the file tools: list_files, read_file,
-// download_files, save_file, upload_files, create_folder and replace_file
-// against a real account's file storage over WebDAV. The writes also pin what
+// download_files, save_file, upload_files, create_folder, replace_file,
+// move_files, copy_files, rename_file and delete_files against a real
+// account's file storage over WebDAV. The writes also pin what
 // a refused write leaves behind: Stalwart stores a PUT whole or not at all, so
 // a write refused for a full storage (507) leaves no partial file, and a
 // refused replace leaves the old one.
@@ -41,13 +42,18 @@ import { createUploadTicketStore } from '../attachments/upload-tickets.ts'
 import { type JmapLive } from '../jmap/index.ts'
 import { fakeOidcIssuer, TOKEN_PREFIX } from '../test-support/fake-oidc-issuer.ts'
 import { minimalPdf } from '../test-support/pdf.ts'
+import { copyFiles } from '../tools/copy-files.ts'
 import { createFolder } from '../tools/create-folder.ts'
+import { type DeleteBinding, deleteFiles } from '../tools/delete-files.ts'
 import { downloadFiles } from '../tools/download-files.ts'
 import { listFiles } from '../tools/list-files.ts'
+import { moveFiles } from '../tools/move-files.ts'
 import { readFile } from '../tools/read-file.ts'
+import { renameFile } from '../tools/rename-file.ts'
 import { replaceFile } from '../tools/replace-file.ts'
 import { saveFile } from '../tools/save-file.ts'
 import { uploadFiles } from '../tools/upload-files.ts'
+import { createDeleteCodeStore } from './delete-codes.ts'
 import { createFilesClient } from './webdav.ts'
 
 const ADMIN_URL = process.env.STALWART_ADMIN_URL
@@ -59,6 +65,7 @@ const DOMAIN = 'langmail.me'
 const PUBLIC_URL = 'http://mcp.example.test'
 const LEASE_LINE_RE = /\/Home\/Lease 2024\.pdf · file · \d+ B · changed \d{4}-\d\d-\d\d \d\d:\d\d UTC/u
 const TRAILING_SLASHES_RE = /\/+$/u
+const CODE_RE = /confirmation "([A-Z2-9]{4}-[A-Z2-9]{4})"/u
 const URL_RE = /http:\/\/mcp\.example\.test\/attachments\/([\w-]+)/u
 const UPLOAD_RE = /http:\/\/mcp\.example\.test\/attachments\/uploads\/([\w-]+)/gu
 
@@ -344,6 +351,101 @@ live('file writes against live Stalwart', () => {
     } finally {
       await setQuota(null)
     }
+  })
+})
+
+live('organizing and deleting files against live Stalwart', () => {
+  const localPart = `mcp-e2e-files-organize-${Date.now()}`
+  const accounts: string[] = []
+  let token = ''
+  const files = createFilesClient({ serverUrl: ADMIN_URL ?? '' })
+  const put = (segments: string[], text: string) =>
+    files.write(token, segments, new TextEncoder().encode(text), {
+      condition: { create: true },
+      contentType: 'text/plain',
+    })
+  const names = async (segments: string[]) => (await files.list(token, segments)).children.map((c) => c.name).sort()
+
+  beforeAll(async () => {
+    const account = await createAccount(ADMIN_URL as string, localPart)
+    accounts.push(account.id)
+    token = account.basic
+    for (const folder of [['Scans'], ['Taxes'], ['Taxes', '2024'], ['Old'], ['Old', 'Drafts']]) {
+      await files.mkcol(token, folder)
+    }
+    await put(['Scans', 'receipt 1.pdf'], 'one')
+    await put(['Scans', 'receipt 2.pdf'], 'two')
+    await put(['Taxes', '2024', 'receipt 2.pdf'], 'older')
+    await put(['Old', 'plan.md'], 'plan')
+    await put(['Old', 'Drafts', 'v1.md'], 'v1')
+  })
+
+  afterAll(async () => {
+    if (accounts.length > 0) {
+      await adminCall(ADMIN_URL as string, 'x:Account/set', { destroy: accounts })
+    }
+  })
+
+  test('a missing target folder moves nothing; a taken name is refused by Stalwart and kept', async () => {
+    const missing = await moveFiles(
+      { files },
+      { args: { folder: '/Taxes/2025', paths: ['/Scans/receipt 1.pdf'] }, token }
+    )
+    expect(missing.isError).toBe(true)
+    expect(textOf(missing)).toContain('Its folders: 2024/.')
+    expect(await names(['Scans'])).toEqual(['receipt 1.pdf', 'receipt 2.pdf'])
+    // Overwrite: F is what keeps the old file, whatever the listing saw.
+    await expect(
+      files.transfer(token, 'MOVE', ['Scans', 'receipt 2.pdf'], ['Taxes', '2024', 'receipt 2.pdf'], { folder: false })
+    ).rejects.toMatchObject({ status: 412 })
+    const moved = await moveFiles(
+      { files },
+      { args: { folder: '/taxes/2024', paths: ['/Scans/receipt 1.pdf', '/Scans/receipt 2.pdf'] }, token }
+    )
+    expect(textOf(moved)).toContain('Moved 1 item(s) to /Taxes/2024/: /Scans/receipt 1.pdf.')
+    expect(textOf(moved)).toContain('Not moved (1): /Scans/receipt 2.pdf')
+    expect(await names(['Taxes', '2024'])).toEqual(['receipt 1.pdf', 'receipt 2.pdf'])
+    const older = await files.read(token, ['Taxes', '2024', 'receipt 2.pdf'], 100)
+    expect(new TextDecoder().decode(older.bytes)).toBe('older')
+  })
+
+  test('a folder copies with everything in it, and never into itself', async () => {
+    const copied = await copyFiles({ files }, { args: { folder: '/Taxes', paths: ['/Old'] }, token })
+    expect(textOf(copied)).toBe('Copied 1 item(s) to /Taxes/: /Old/.')
+    expect(await names(['Taxes', 'Old', 'Drafts'])).toEqual(['v1.md'])
+    const into = await moveFiles({ files }, { args: { folder: '/Old/Drafts', paths: ['/Old'] }, token })
+    expect(into.isError).toBe(true)
+  })
+
+  test('rename never replaces; a case-only rename goes through', async () => {
+    const taken = await renameFile({ files }, { args: { name: 'plan.md', path: '/Taxes/Old/plan.md' }, token })
+    expect(textOf(taken)).toContain('already has that name')
+    await put(['Scans', 'other.pdf'], 'other')
+    const clash = await renameFile({ files }, { args: { name: 'other.pdf', path: '/Scans/receipt 2.pdf' }, token })
+    expect(clash.isError).toBe(true)
+    expect(await names(['Scans'])).toEqual(['other.pdf', 'receipt 2.pdf'])
+    const cased = await renameFile({ files }, { args: { name: 'Other.pdf', path: '/Scans/other.pdf' }, token })
+    expect(textOf(cased)).toBe('Renamed /Scans/other.pdf to /Scans/Other.pdf.')
+    expect(await names(['Scans'])).toEqual(['Other.pdf', 'receipt 2.pdf'])
+  })
+
+  test('delete previews, refuses a confirmation after a change deep in the folder, then deletes with a fresh code', async () => {
+    const deps = { codes: createDeleteCodeStore<DeleteBinding>(), files }
+    const principal = `${localPart}@${DOMAIN}`
+    const paths = ['/Taxes/Old']
+    const first = await deleteFiles(deps, { args: { paths }, principal, token })
+    expect(textOf(first)).toContain('- /Taxes/Old/ · folder with 2 file(s), 1 folder(s)')
+    const stale = CODE_RE.exec(textOf(first))?.[1] ?? ''
+    // The folder's own ETag stays the same: only the walk sees this.
+    await put(['Taxes', 'Old', 'Drafts', 'v2.md'], 'v2')
+    const refused = await deleteFiles(deps, { args: { confirmation: stale, paths }, principal, token })
+    expect(refused.isError).toBe(true)
+    expect(textOf(refused)).toContain('nothing was deleted')
+    expect(await names(['Taxes', 'Old', 'Drafts'])).toEqual(['v1.md', 'v2.md'])
+    const fresh = CODE_RE.exec(textOf(refused))?.[1] ?? ''
+    const deleted = await deleteFiles(deps, { args: { confirmation: fresh, paths }, principal, token })
+    expect(textOf(deleted)).toContain('Deleted 1 item(s) for good (3 file(s), 2 folder(s)')
+    expect(await names(['Taxes'])).toEqual(['2024'])
   })
 })
 

@@ -4,7 +4,7 @@ description: "Replace a file in the user's file storage with new text or a file 
 keywords: ["replace_file", "files", "file storage", "overwrite", "update", "etag", "webdav", "mcp tool"]
 ---
 
-Replaces a file in the user's file storage with new contents: text the agent wrote, or a file from the agent's own disk through a single-use upload URL. The previous contents are gone, so this is the one file tool marked destructive; the agent uses it only when the user asked for that file to be updated or overwritten.
+Replaces a file in the user's file storage with new contents: text the agent wrote, or a file from the agent's own disk through a single-use upload URL. The previous contents are gone, so the tool is marked destructive; the agent uses it only when the user asked for that file to be updated or overwritten.
 
 The tool reads the file's version (its ETag) and writes only over that version (`If-Match`). A file that changed in between, by the user or another app, is refused rather than overwritten. An upload URL carries the version it was issued for, so a file changed before the upload is refused too.
 

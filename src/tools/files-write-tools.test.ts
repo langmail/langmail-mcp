@@ -87,7 +87,7 @@ describe('save_file', () => {
       { args: { folder: '/Projects/Gamma', name: 'a.md', text: 'x' }, token: TOKEN }
     )
     expect(result.isError).toBe(true)
-    expect(text(result)).toContain('Nothing named "Gamma" is in /Projects. It holds: Alpha/, Beta/.')
+    expect(text(result)).toContain('Nothing named "Gamma" is in /Projects. Its folders: Alpha/, Beta/.')
     expect(text(result)).toContain('create_folder')
   })
 

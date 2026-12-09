@@ -48,7 +48,7 @@ export type FolderResult = { folder: FileEntry; ok: true } | { message: string; 
 
 /** The folder at `path` (case does not need to match), or why there is none. */
 export const resolveFolder = async (files: FilesClient, authorization: string, path: string): Promise<FolderResult> => {
-  const resolved = await resolvePath(files, authorization, path)
+  const resolved = await resolvePath(files, authorization, path, { folders: true })
   if (!resolved.ok) {
     return { message: `${resolved.message} Make a new folder with create_folder.`, ok: false }
   }
