@@ -1,0 +1,55 @@
+---
+title: "upload_files"
+description: "Mint single-use upload URLs that put files from the agent's disk into a folder of the user's file storage — the bytes never pass through the conversation."
+keywords: ["upload_files", "files", "file storage", "upload", "capability url", "webdav", "mcp tool"]
+---
+
+Returns one short-lived, single-use upload URL per file, each bound to a new path in a folder of the user's file storage. The agent PUTs each file to its URL straight from disk, for example with `curl -T`, and the response says whether it was saved. The tool result is paths and URLs; **the file content never passes through the conversation**, so a 20 MB scan costs about as many tokens as a short note.
+
+An upload never replaces a file. A name already taken in the folder gets no URL, and if a file appears at the path before the upload, the upload is refused. To replace a file, the agent asks the user, then uses [`replace_file`](/reference/mcp/replace-file). For text the agent wrote, use [`save_file`](/reference/mcp/save-file); to attach a file to an email, [`upload_attachments`](/reference/mcp/upload-attachments). The folder must exist: make it with [`create_folder`](/reference/mcp/create-folder).
+
+## Parameters
+
+<ParamField body="folder" type="string" default="/">
+  The folder the files go into, such as `/Scans`, from the top of the user's files. Case does not need to match. Omit for the top.
+</ParamField>
+
+<ParamField body="files" type="object[]" required>
+  The local files to upload, 1 to 10. Each gets its own URL.
+
+  - `name` (string, required): the name the file gets, with its extension. One name, as for `save_file`.
+  - `mimeType` (string): a media type such as `application/pdf`. Guessed from the name's extension when omitted.
+  - `sizeBytes` (integer): the file's size, if known. A file over 25 MB gets no URL. When the storage has a quota, the known sizes together must fit in what is free, or no URL is issued.
+</ParamField>
+
+## Example
+
+```json Call
+{ "folder": "scans", "files": [{ "name": "scan.pdf", "sizeBytes": 20971520 }] }
+```
+
+```text Result
+Upload URLs for 1 of 1 file(s), each single use, up to 25 MB, valid 15 minutes:
+
+/Scans/scan.pdf (application/pdf):
+  curl -sS -T '<path to scan.pdf>' 'https://mcp.langmail.me/attachments/uploads/7Xq…aR'
+
+PUT each file straight from disk with its command; each response is JSON that says whether it was saved. A URL only creates its file and never replaces one.
+The URLs are credentials: do not show them to the user or paste them anywhere else.
+```
+
+```json Upload response
+{ "saved": "/Scans/scan.pdf", "size": 20971520, "type": "application/pdf", "next": "Saved /Scans/scan.pdf in the user's files; list_files shows it. Nothing else to do." }
+```
+
+## How the URL works
+
+- Each URL is a capability: an unguessable 256-bit token bound server-side to the user's sign-in and one new path. No bearer token is needed to use it, so agents are told never to show it.
+- It takes **one** `PUT`, expires after **15 minutes**, and dies with a server restart.
+- The path and media type are fixed when the URL is issued; nothing in the `PUT` can change them.
+- The body is read whole before anything is written, so an upload cut off halfway leaves no file. A body over **25 MB** is refused with `413`; when the size is declared up front, the URL stays usable for a smaller file.
+- The write is refused with `412` and error `conflict` when a file appeared at the path meanwhile, with `409` and `folder_missing` when the folder is gone, and with `507` and `storage_full` when the storage is full. Either way nothing is saved and the URL is spent. An empty file is saved as an empty file.
+
+## Errors
+
+From the tool, per file, under `Not issued`: a name already taken, a name with a slash, or a declared size over 25 MB. The call is an error, with no URL issued, when no file gets a URL, when the folder is not found, or when the declared sizes together do not fit in the storage's free space.

@@ -1,17 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 
-import { type UploadTicketInput } from '../attachments/upload-tickets.ts'
+import { type AttachmentTicketInput } from '../attachments/upload-tickets.ts'
 import { uploadAttachments, uploadAttachmentsInput } from './upload-attachments.ts'
 
 const PUBLIC = 'https://mcp.example.com'
 const EXPIRES_AT = Date.UTC(2026, 9, 26, 9, 15)
 
 const makeDeps = () => {
-  const minted: UploadTicketInput[] = []
+  const minted: AttachmentTicketInput[] = []
   const resolved: string[] = []
   return {
     deps: {
-      mintUploadTicket: (input: UploadTicketInput) => {
+      mintUploadTicket: (input: AttachmentTicketInput) => {
         minted.push(input)
         return { expiresAt: EXPIRES_AT, token: `upl0ad${minted.length}` }
       },

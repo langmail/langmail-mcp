@@ -1,5 +1,9 @@
-// Live-Stalwart e2e for the file tools: list_files, read_file and
-// download_files against a real account's file storage over WebDAV.
+// Live-Stalwart e2e for the file tools: list_files, read_file,
+// download_files, save_file, upload_files, create_folder and replace_file
+// against a real account's file storage over WebDAV. The writes also pin what
+// a refused write leaves behind: Stalwart stores a PUT whole or not at all, so
+// a write refused for a full storage (507) leaves no partial file, and a
+// refused replace leaves the old one.
 //
 // It shows that Stalwart takes both credentials the server forwards on the
 // user's file root (/dav/file/<account>/):
@@ -32,12 +36,18 @@ import { readFileSync } from 'node:fs'
 
 import { createAttachmentDownload } from '../attachments/download.ts'
 import { createTicketStore } from '../attachments/tickets.ts'
+import { createAttachmentUpload } from '../attachments/upload.ts'
+import { createUploadTicketStore } from '../attachments/upload-tickets.ts'
 import { type JmapLive } from '../jmap/index.ts'
 import { fakeOidcIssuer, TOKEN_PREFIX } from '../test-support/fake-oidc-issuer.ts'
 import { minimalPdf } from '../test-support/pdf.ts'
+import { createFolder } from '../tools/create-folder.ts'
 import { downloadFiles } from '../tools/download-files.ts'
 import { listFiles } from '../tools/list-files.ts'
 import { readFile } from '../tools/read-file.ts'
+import { replaceFile } from '../tools/replace-file.ts'
+import { saveFile } from '../tools/save-file.ts'
+import { uploadFiles } from '../tools/upload-files.ts'
 import { createFilesClient } from './webdav.ts'
 
 const ADMIN_URL = process.env.STALWART_ADMIN_URL
@@ -50,6 +60,7 @@ const PUBLIC_URL = 'http://mcp.example.test'
 const LEASE_LINE_RE = /\/Home\/Lease 2024\.pdf · file · \d+ B · changed \d{4}-\d\d-\d\d \d\d:\d\d UTC/u
 const TRAILING_SLASHES_RE = /\/+$/u
 const URL_RE = /http:\/\/mcp\.example\.test\/attachments\/([\w-]+)/u
+const UPLOAD_RE = /http:\/\/mcp\.example\.test\/attachments\/uploads\/([\w-]+)/gu
 
 const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(new URL(`fixtures/${name}`, import.meta.url)))
 
@@ -207,6 +218,132 @@ live('file tools against live Stalwart, Basic app password', () => {
     expect(first.headers.get('content-disposition')).toContain('Lease 2024.pdf')
     expect(Buffer.from(await first.arrayBuffer()).equals(Buffer.from(LEASE))).toBe(true)
     expect((await download(ticket)).status).toBe(404)
+  })
+})
+
+// The tests run in order and build on each other: the folders, notes.md and
+// scan.pdf the first ones write are what the later ones replace and count.
+live('file writes against live Stalwart', () => {
+  const localPart = `mcp-e2e-files-write-${Date.now()}`
+  let accountId = ''
+  let token = ''
+  const files = createFilesClient({ serverUrl: ADMIN_URL ?? '' })
+  const uploadTickets = createUploadTicketStore()
+  const upload = createAttachmentUpload({} as JmapLive, uploadTickets)
+  const uploadDeps = { files, mintUploadTicket: uploadTickets.mint, publicUrl: PUBLIC_URL }
+  const tokensIn = (result: { content: { text: string }[] }): string[] =>
+    [...textOf(result).matchAll(UPLOAD_RE)].map((m) => m[1] ?? '')
+  const readText = async (path: string[]) => new TextDecoder().decode((await files.read(token, path, 1_000_000)).bytes)
+  const setQuota = (maxDiskQuota: number | null) =>
+    adminCall(ADMIN_URL as string, 'x:Account/set', {
+      update: { [accountId]: { quotas: maxDiskQuota === null ? {} : { maxDiskQuota } } },
+    })
+
+  beforeAll(async () => {
+    const account = await createAccount(ADMIN_URL as string, localPart)
+    accountId = account.id
+    token = account.basic
+  })
+
+  afterAll(async () => {
+    if (accountId) {
+      await adminCall(ADMIN_URL as string, 'x:Account/set', { destroy: [accountId] })
+    }
+  })
+
+  test('create_folder makes the missing folders, and again changes nothing', async () => {
+    expect(textOf(await createFolder({ files }, { args: { path: '/Projects/Alpha' }, token }))).toBe(
+      'Created /Projects/Alpha/. New folder(s): /Projects/, /Projects/Alpha/.'
+    )
+    expect(textOf(await createFolder({ files }, { args: { path: 'projects/alpha' }, token }))).toBe(
+      '/Projects/Alpha/ already exists. Nothing changed.'
+    )
+  })
+
+  test('save_file saves a new file and never replaces one', async () => {
+    const saved = await saveFile(
+      { files },
+      { args: { folder: 'projects/alpha', name: 'notes.md', text: '# One' }, token }
+    )
+    expect(textOf(saved)).toBe('Saved /Projects/Alpha/notes.md (5 B, text/markdown).')
+    const again = await saveFile(
+      { files },
+      { args: { folder: '/Projects/Alpha', name: 'notes.md', text: '# Two' }, token }
+    )
+    expect(again.isError).toBe(true)
+    expect(textOf(again)).toContain('already exists. Nothing was saved.')
+    expect(await readText(['Projects', 'Alpha', 'notes.md'])).toBe('# One')
+  })
+
+  test('replace_file replaces the version it read, and a stale upload URL is refused', async () => {
+    const minted = await replaceFile(uploadDeps, { args: { localFile: {}, path: '/Projects/Alpha/notes.md' }, token })
+    const [stale] = tokensIn(minted)
+    const replaced = await replaceFile(uploadDeps, {
+      args: { path: '/Projects/Alpha/notes.md', text: '# Three' },
+      token,
+    })
+    expect(textOf(replaced)).toContain('Replaced /Projects/Alpha/notes.md')
+    const res = await upload(
+      stale ?? '',
+      new Request(`${PUBLIC_URL}/attachments/uploads/x`, { body: '# Four', method: 'PUT' })
+    )
+    expect(res.status).toBe(412)
+    expect(((await res.json()) as { message: string }).message).toContain('changed or was removed since it was read')
+    expect(await readText(['Projects', 'Alpha', 'notes.md'])).toBe('# Three')
+  })
+
+  test('upload_files puts a local file there byte for byte, and only once', async () => {
+    await createFolder({ files }, { args: { path: '/Scans' }, token })
+    const scan = crypto.getRandomValues(new Uint8Array(65_536))
+    const result = await uploadFiles(uploadDeps, {
+      args: { files: [{ name: 'scan.pdf', sizeBytes: scan.length }], folder: 'scans' },
+      token,
+    })
+    const [ticket] = tokensIn(result)
+    const res = await upload(
+      ticket ?? '',
+      new Request(`${PUBLIC_URL}/attachments/uploads/x`, { body: scan, method: 'PUT' })
+    )
+    expect(res.status).toBe(200)
+    expect((await res.json()) as Record<string, unknown>).toMatchObject({ saved: '/Scans/scan.pdf', size: scan.length })
+    const back = await files.read(token, ['Scans', 'scan.pdf'], scan.length + 1)
+    expect(Buffer.from(back.bytes).equals(Buffer.from(scan))).toBe(true)
+    // The name is now taken: no second URL for it.
+    const again = await uploadFiles(uploadDeps, { args: { files: [{ name: 'scan.pdf' }], folder: 'Scans' }, token })
+    expect(again.isError).toBe(true)
+  })
+
+  test('with storage full nothing is half saved: no new file, and a replace keeps the old one', async () => {
+    // No quota yet: nothing to check before an upload.
+    expect(await files.quotaAvailable(token)).toBeUndefined()
+    const { list } = await adminCall(ADMIN_URL as string, 'x:Account/get', {
+      ids: [accountId],
+      properties: ['usedDiskQuota'],
+    })
+    const usedBytes = Number((list as { usedDiskQuota?: number }[])[0]?.usedDiskQuota ?? 0)
+    await setQuota(usedBytes + 1000)
+    try {
+      expect(await files.quotaAvailable(token)).toBe(1000)
+      const big = 'x'.repeat(5000)
+      const saved = await saveFile({ files }, { args: { folder: 'Scans', name: 'big.txt', text: big }, token })
+      expect(saved.isError).toBe(true)
+      expect(textOf(saved)).toContain('file storage is full')
+      const listing = await files.list(token, ['Scans'])
+      expect(listing.children.map((c) => c.name)).toEqual(['scan.pdf'])
+
+      const replaced = await replaceFile(uploadDeps, { args: { path: '/Projects/Alpha/notes.md', text: big }, token })
+      expect(replaced.isError).toBe(true)
+      expect(await readText(['Projects', 'Alpha', 'notes.md'])).toBe('# Three')
+
+      const upfront = await uploadFiles(uploadDeps, {
+        args: { files: [{ name: 'big.pdf', sizeBytes: 5000 }], folder: 'Scans' },
+        token,
+      })
+      expect(upfront.isError).toBe(true)
+      expect(textOf(upfront)).toContain('too full')
+    } finally {
+      await setQuota(null)
+    }
   })
 })
 
