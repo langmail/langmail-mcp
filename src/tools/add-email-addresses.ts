@@ -75,6 +75,52 @@ const checkArgs = (args: AddEmailAddressesArgs): Checked => {
 const summaryLine = (label: string, items: string[]): string[] =>
   items.length === 0 ? [] : [`${label}: ${items.join(', ')}.`]
 
+interface Outcome {
+  added: string[]
+  already: string[]
+  current: DomainAddresses | Refused<AddressRefusal>
+  notAdded: string[]
+  // Refused with ownership_unproven: they go on once DNS proves ownership.
+  waiting: string[]
+}
+
+// Adds each address the account does not hold yet. Every one is tried, also
+// before ownership is proven: Auth decides whether it can hold one yet.
+const addEach = async (
+  deps: CustomDomainToolDeps,
+  userId: string,
+  domain: string,
+  addresses: string[]
+): Promise<Outcome | { error: string }> => {
+  let current: DomainAddresses | Refused<AddressRefusal> = await deps.addresses(userId)
+  const outcome: Outcome = { added: [], already: [], current, notAdded: [], waiting: [] }
+  if (isRefused<AddressRefusal>(current)) {
+    const why = addressRefusalWords(current.refused, domain)
+    outcome.notAdded = addresses.map((a) => `${a} (${why})`)
+    return outcome
+  }
+  const held = new Set(current.addresses.map((a) => a.address))
+  const wanted = addresses.filter((a) => !held.has(a))
+  outcome.already = addresses.filter((a) => held.has(a))
+  if (held.size + wanted.length > MAX_DOMAIN_ADDRESSES) {
+    return {
+      error: `${domain} has ${held.size} address(es) and this call adds ${wanted.length}; an account holds at most ${MAX_DOMAIN_ADDRESSES}. ${NOTHING_ADDED} Remove some with remove_email_addresses first.`,
+    }
+  }
+  for (const address of wanted) {
+    const answer = await deps.addAddress(userId, address)
+    if (!isRefused(answer)) {
+      outcome.added.push(address)
+      current = answer
+    } else if (answer.refused === 'ownership_unproven') {
+      outcome.waiting.push(address)
+    } else {
+      outcome.notAdded.push(`${address} (${addressRefusalWords(answer.refused, domain)})`)
+    }
+  }
+  return { ...outcome, current }
+}
+
 export const addEmailAddresses = async (
   deps: CustomDomainToolDeps,
   ctx: CustomDomainContext & { args: AddEmailAddressesArgs }
@@ -103,42 +149,19 @@ export const addEmailAddresses = async (
     domainAdded = true
   }
 
-  let current: DomainAddresses | Refused<AddressRefusal> = await deps.addresses(ctx.userId)
-  const added: string[] = []
-  const already: string[] = []
-  const notAdded: string[] = []
-  if (isRefused<AddressRefusal>(current)) {
-    const why = addressRefusalWords(current.refused, domain)
-    notAdded.push(...checked.addresses.map((a) => `${a} (${why})`))
-  } else if (view.ownershipProven) {
-    const held = new Set(current.addresses.map((a) => a.address))
-    const wanted = checked.addresses.filter((a) => !held.has(a))
-    already.push(...checked.addresses.filter((a) => held.has(a)))
-    if (held.size + wanted.length > MAX_DOMAIN_ADDRESSES) {
-      return errorResult(
-        `${domain} has ${held.size} address(es) and this call adds ${wanted.length}; an account holds at most ${MAX_DOMAIN_ADDRESSES}. ${NOTHING_ADDED} Remove some with remove_email_addresses first.`
-      )
-    }
-    for (const address of wanted) {
-      const answer = await deps.addAddress(ctx.userId, address)
-      if (isRefused(answer)) {
-        notAdded.push(`${address} (${addressRefusalWords(answer.refused, domain)})`)
-      } else {
-        added.push(address)
-        current = answer
-      }
-    }
+  const outcome = await addEach(deps, ctx.userId, domain, checked.addresses)
+  if ('error' in outcome) {
+    return errorResult(outcome.error)
   }
-
-  const waiting = !(isRefused(current) || view.ownershipProven)
+  const { added, already, current, notAdded, waiting } = outcome
   const lines = [
     ...(domainAdded ? [`Added the domain ${domain} to the account.`] : []),
     ...summaryLine('Added', added),
     ...summaryLine('Already on the account', already),
     ...summaryLine('Not added', notAdded),
-    ...(waiting
+    ...(waiting.length > 0
       ? [
-          `Not added yet: ${checked.addresses.join(', ')}. Addresses go on once DNS proves the account owns ${domain}: once the user has the ownership record in, run add_email_addresses again with them. Nothing works on the domain until then.`,
+          `Not added yet: ${waiting.join(', ')}. Addresses go on once DNS proves the account owns ${domain}: once the user has the ownership record in, run add_email_addresses again with them. Nothing works on the domain until then.`,
         ]
       : []),
     '',

@@ -20,7 +20,12 @@ describe('add_email_addresses', () => {
     const out = text(result)
     expect(result.isError).toBeUndefined()
     expect(store.state.domain).toBe('example.com')
-    expect(store.calls.filter((c) => c.startsWith('add-address'))).toEqual([])
+    // Each address is tried; Auth refuses them until ownership is proven.
+    expect(store.calls.filter((c) => c.startsWith('add-address'))).toEqual([
+      'add-address hello@example.com',
+      'add-address billing@example.com',
+    ])
+    expect(store.state.local).toEqual([])
     expect(out).toContain('Added the domain example.com to the account.')
     expect(out).toContain('Not added yet: hello@example.com, billing@example.com.')
     expect(out).toContain('run add_email_addresses again')
@@ -150,6 +155,29 @@ describe('set_default_from', () => {
     expect(store.calls).not.toContain('set-default-sender hello@example.com')
   })
 
+  test('on the Free plan says sending is off, not that DNS is wrong', async () => {
+    const s = ready()
+    const addresses = s.addresses
+    s.addresses = async (id) => {
+      const current = await addresses(id)
+      return 'refused' in current
+        ? current
+        : {
+            ...current,
+            addresses: current.addresses.map((a) => ({ ...a, canSend: false })),
+            sendingOff: 'free_plan' as const,
+          }
+    }
+    const result = await setDefaultFrom(s, {
+      args: { address: 'hello@example.com' },
+      principal: LANGMAIL_ADDRESS,
+      userId,
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('the account is on the Free plan')
+    expect(text(result)).not.toContain('SPF')
+  })
+
   test('takes the Langmail address on an account without a domain', async () => {
     const result = await setDefaultFrom(fakeDomainStore(), {
       args: { address: LANGMAIL_ADDRESS },
@@ -190,6 +218,18 @@ describe('remove_email_addresses', () => {
     expect(s.state.local).toEqual(['hello', 'billing'])
   })
 
+  test('when Auth fails part way, says which were removed so a retry names only the rest', async () => {
+    const s = store()
+    const remove = s.removeAddress
+    s.removeAddress = (id, address) =>
+      address === 'hello@example.com' ? Promise.reject(new Error('down')) : remove(id, address)
+    const out = text(
+      await removeEmailAddresses(s, { args: { addresses: ['billing@example.com', 'hello@example.com'] }, userId })
+    )
+    expect(out).toContain('Removed: billing@example.com.')
+    expect(out).toContain('Not removed: hello@example.com (could not be removed right now')
+  })
+
   test('removes the whole domain', async () => {
     const s = store()
     const out = text(await removeEmailAddresses(s, { args: { domain: 'Example.com' }, userId }))
@@ -218,7 +258,7 @@ describe('the default sending address for composition', () => {
     expect(await defaultSenderFor(s, userId)).toBe('hello@example.com')
   })
 
-  test('is the login address when the stored one cannot send, there is none, or Auth fails', async () => {
+  test('is the login address when the stored one cannot send or there is none', async () => {
     const cannotSend = fakeDomainStore({
       defaultSender: 'hello@example.com',
       domain: 'example.com',
@@ -227,8 +267,19 @@ describe('the default sending address for composition', () => {
     })
     expect(await defaultSenderFor(cannotSend, userId)).toBeNull()
     expect(await defaultSenderFor(fakeDomainStore(), userId)).toBeNull()
+  })
+
+  test('throws when Auth fails, so nothing goes out from the wrong address', async () => {
     const failing = fakeDomainStore()
     failing.addresses = () => Promise.reject(new Error('down'))
-    expect(await defaultSenderFor(failing, userId)).toBeNull()
+    await expect(defaultSenderFor(failing, userId)).rejects.toThrow('down')
+  })
+})
+
+describe('addresses with a trailing dot', () => {
+  test('read as the domain without it, as Auth reads them', async () => {
+    const store = fakeDomainStore({ domain: 'example.com', ownershipProven: true })
+    const out = text(await add(store, ['hello@example.com.']))
+    expect(out).toContain('Added: hello@example.com.')
   })
 })

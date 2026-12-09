@@ -106,6 +106,12 @@ describe('resolveIdentity', () => {
     }
   })
 
+  test('without `from`, refuses when the default sending address cannot be read', async () => {
+    const deps = { ...draftDeps({ identities }), defaultSender: () => Promise.reject(new Error('down')) }
+    const base = { accountId: 'acct', authorization: 'Bearer tok', principal: 'user@langmail.me' }
+    expect(await resolveIdentity(deps, base)).toEqual({ error: expect.stringContaining('nothing was done') })
+  })
+
   test('selects an alias by address, case-insensitively', async () => {
     const resolved = await resolveIdentity(draftDeps({ identities }), {
       accountId: 'acct',

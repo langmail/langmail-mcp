@@ -13,7 +13,6 @@ import {
   addressRefusalWords,
   type CustomDomainContext,
   type CustomDomainToolDeps,
-  NO_DOMAIN,
   splitAddress,
 } from './custom-domain-common.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
@@ -51,13 +50,13 @@ export type RemoveEmailAddressesArgs = z.infer<typeof removeEmailAddressesInput>
 const removeDomain = async (deps: CustomDomainToolDeps, userId: string, domain: string): Promise<ToolResult> => {
   const view = await deps.get(userId)
   if (!view) {
-    return errorResult(`${NO_DOMAIN} ${NOTHING_REMOVED}`)
+    return errorResult(`This account has no own domain. ${NOTHING_REMOVED}`)
   }
   if (view.name !== domain.toLowerCase().replace(TRAILING_DOT_RE, '')) {
     return errorResult(`This account’s domain is ${view.name}, not ${domain}. ${NOTHING_REMOVED}`)
   }
   if (!(await deps.remove(userId))) {
-    return errorResult(`${NO_DOMAIN} ${NOTHING_REMOVED}`)
+    return errorResult(`This account has no own domain. ${NOTHING_REMOVED}`)
   }
   return textResult(
     `Removed ${view.name} and every address on it from the account. Mail to those addresses bounces from now on, ` +
@@ -94,8 +93,22 @@ export const removeEmailAddresses = async (
   let after: DomainAddresses = current
   const removed: string[] = []
   const failed: string[] = []
-  for (const address of wanted) {
-    const answer = await deps.removeAddress(ctx.userId, address)
+  for (const [index, address] of wanted.entries()) {
+    let answer: Awaited<ReturnType<CustomDomainToolDeps['removeAddress']>>
+    try {
+      answer = await deps.removeAddress(ctx.userId, address)
+    } catch (error) {
+      if (removed.length === 0) {
+        throw error
+      }
+      // Some are gone already: say which, so a retry names only the rest.
+      failed.push(
+        ...wanted
+          .slice(index)
+          .map((a) => `${a} (could not be removed right now; run remove_email_addresses again for it)`)
+      )
+      break
+    }
     if (isRefused(answer)) {
       failed.push(`${address} (${addressRefusalWords(answer.refused, current.domain)})`)
     } else {

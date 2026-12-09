@@ -30,10 +30,10 @@ const CALENDAR_WITHOUT_SHARING =
 // domain. The MX warning itself is in the tools' report; this line carries the
 // rule to ask first, because it is a decision across turns.
 const DOMAIN =
-  '- Own domain: add_email_addresses sets it up with its DNS records; check_domain says what is left. Ask the user before telling them to change MX while another provider gets the domain’s mail.'
+  '- Own domain: add_email_addresses sets it up with its DNS records; check_domain says what is left. Ask before telling the user to change MX while another provider gets the domain’s mail.'
 const DOMAIN_NO_SEND = `${DOMAIN} remove_email_addresses makes mail to an address bounce: confirm first.`
 const DOMAIN_READ = '- Own domain: check_domain says how the user’s domain, its DNS records and addresses stand.'
-const REMOVES_ADDRESS = ', removing addresses (remove_email_addresses)'
+const REMOVES_ADDRESS = ', removing addresses (remove_email_addresses: mail to them bounces)'
 
 const TASKS_READ =
   '- Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app. The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.'

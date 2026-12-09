@@ -9,7 +9,12 @@ import { z } from 'zod'
 
 import { isRefused } from '../custom-domains/store.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
-import { addressRefusalWords, type CustomDomainContext, type CustomDomainToolDeps } from './custom-domain-common.ts'
+import {
+  addressRefusalWords,
+  type CustomDomainContext,
+  type CustomDomainToolDeps,
+  FREE_PLAN_SENDING_OFF,
+} from './custom-domain-common.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
 const NOTHING_CHANGED = 'The default sending address did not change.'
@@ -51,9 +56,12 @@ export const setDefaultFrom = async (
   const canSend = [current.langmailAddress, ...current.addresses.filter((a) => a.canSend).map((a) => a.address)]
   if (!canSend.some((a) => a.toLowerCase() === wanted)) {
     const pending = current.addresses.some((a) => a.address === wanted)
-    const why = pending
-      ? `${ctx.args.address} cannot send yet: its domain’s SPF and DKIM records are not right (check_domain shows which).`
-      : `${ctx.args.address} is not one of the account’s addresses.`
+    let why = `${ctx.args.address} is not one of the account’s addresses.`
+    if (pending && current.sendingOff === 'free_plan') {
+      why = FREE_PLAN_SENDING_OFF
+    } else if (pending) {
+      why = `${ctx.args.address} cannot send yet: its domain’s SPF and DKIM records are not right (check_domain shows which).`
+    }
     return errorResult(`${why} ${NOTHING_CHANGED} Addresses that can send now: ${canSend.join(', ')}.`)
   }
   const answer = await deps.setDefaultSender(ctx.userId, wanted)

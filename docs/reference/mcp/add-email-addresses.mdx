@@ -30,12 +30,12 @@ Domain example.com: ownership not proven yet. Nothing on the domain works until 
 
 DNS records (add each one not marked right at the domain’s DNS provider, with exactly this value; SPF and DMARC replace the record of that kind the domain has now):
 - [MISSING] ownership: TXT _langmail.example.com value: langmail-verification=abc123
-- [MISSING] mx: MX example.com priority 10 value: mail.langmail.me
+- [MISSING] mx: MX example.com priority 10 value: mail.langmail.me (only once the user agrees, see below)
 - [MISSING] spf: TXT example.com value: v=spf1 include:_spf.google.com include:langmail.me ~all
 - [MISSING] dkim: TXT langmail._domainkey.example.com value: v=DKIM1; k=rsa; p=MIIBIjAN
 - [MISSING] dmarc: TXT _dmarc.example.com value: v=DMARC1; p=quarantine
 
-No addresses on example.com yet. Addresses can be added once ownership is proven: run add_email_addresses with them again after the ownership record is in.
+No addresses on example.com yet; they can be added once ownership is proven.
 Default sending address (used when no sender is named): ana@langmail.me. The Langmail address ana@langmail.me always works too.
 
 Mail for example.com goes to aspmx.l.google.com today. Changing the MX record to Langmail moves all of the domain's incoming mail to Langmail, and mail to any address on the domain that is not added here then bounces. Ask the user before telling them to change MX; sending works without it.

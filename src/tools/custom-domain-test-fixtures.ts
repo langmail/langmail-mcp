@@ -163,8 +163,8 @@ export const fakeDomainStore = (initial: Partial<FakeDomainState> = {}): FakeDom
     }),
     removeAddress: later((_userId: string, address: string): DomainAddresses | Refused<AddressRefusal> => {
       calls.push(`remove-address ${address}`)
-      const { local } = split(address)
-      if (!state.local.includes(local)) {
+      const { domain, local } = split(address)
+      if (domain !== state.domain || !state.local.includes(local)) {
         return { refused: 'unknown_address' }
       }
       state.local = state.local.filter((l) => l !== local)

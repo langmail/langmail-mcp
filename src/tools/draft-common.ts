@@ -88,7 +88,8 @@ export interface DraftToolDeps {
   // see drafts/attachments.ts for why bytes never reach Email/set directly.
   blobUpload: (p: BlobUploadParams) => Promise<string>
   // The address the user chose to send from when no sender is named
-  // (set_default_from), or null for the login address. Set per request on the
+  // (set_default_from), or null for the login address; throws when it cannot
+  // be read, which refuses the call. Set per request on the
   // hosted server with Auth's internal endpoints (mcp/handler.ts); absent
   // elsewhere, where the login address is the default.
   defaultSender?: () => Promise<string | null>
@@ -297,7 +298,16 @@ export const resolveIdentity = async (
   } else if (identities.length > 1 && deps.defaultSender) {
     // Only an account with aliases can have another default; asking Auth
     // costs a live DNS check, so a single-identity account skips it.
-    const chosen = await deps.defaultSender()
+    let chosen: string | null
+    try {
+      chosen = await deps.defaultSender()
+    } catch {
+      return {
+        error:
+          'Could not read which address the user sends from by default, so nothing was done. Try again in a ' +
+          'moment, or name the sender with `from` where the tool takes one.',
+      }
+    }
     if (chosen && identities.some((identity) => sameAddress(identity.email, chosen))) {
       wanted = chosen
     }

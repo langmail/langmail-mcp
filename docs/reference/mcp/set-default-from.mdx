@@ -6,7 +6,7 @@ keywords: ["set_default_from", "default sender", "from address", "custom domain"
 
 Sets the address the user's mail goes out from when no sender is named: their Langmail address or an address on their own domain that can send now. From then on [`create_draft`](/reference/mcp/create-draft) without `from`, [`reply_to_message`](/reference/mcp/reply-to-message), [`forward_message`](/reference/mcp/forward-message) and the email [`share_calendar`](/reference/mcp/share-calendar) sends go out from it. Each result names the address it used. Hosted server only.
 
-An address that cannot send yet is refused: there is no default that switches on later. [`check_domain`](/reference/mcp/check-domain) says which records it still needs. If the default's records later break, mail goes out from the Langmail address until they are right again. Removing the address with [`remove_email_addresses`](/reference/mcp/remove-email-addresses) sets the default back to the Langmail address.
+An address that cannot send yet is refused: there is no default that switches on later. [`check_domain`](/reference/mcp/check-domain) says which records it still needs. If the default's records later break, mail goes out from the Langmail address until they are right again. If Langmail cannot read the default at the moment of sending, the tool refuses and nothing is sent. Removing the address with [`remove_email_addresses`](/reference/mcp/remove-email-addresses) sets the default back to the Langmail address.
 
 ## Parameters
 

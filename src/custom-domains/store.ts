@@ -40,6 +40,9 @@ export interface DomainView {
   name: string
   ownershipProven: boolean
   records: DnsRecordCheck[]
+  // 'free_plan' while the account is on Free: the addresses receive but
+  // cannot send. Sent by Auth once langmail/platform#1638 is live.
+  sendingOff?: 'free_plan' | null
   stage: DomainStage
 }
 
@@ -55,6 +58,8 @@ export interface DomainAddresses {
   defaultSender: string
   domain: string
   langmailAddress: string
+  // As on DomainView.
+  sendingOff?: 'free_plan' | null
 }
 
 export const ADD_DOMAIN_REFUSALS = [
