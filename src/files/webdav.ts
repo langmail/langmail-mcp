@@ -4,8 +4,10 @@
 // credential, asked once per credential. Every request carries the caller's
 // Authorization: the hosted bearer or the self-hosted app password.
 //
-// Only reads live here: PROPFIND at Depth 0 or 1 (never infinity, which would
-// walk the whole tree in one answer) and GET.
+// Reads are PROPFIND at Depth 0 or 1 (never infinity, which would walk the
+// whole tree in one answer) and GET. Writes are a conditional PUT, which never
+// overwrites by accident (`If-None-Match: *` to create, `If-Match` with the
+// ETag read to replace), and MKCOL, one folder at a time.
 
 import { XMLParser } from 'fast-xml-parser'
 
@@ -13,6 +15,8 @@ import { displayPath, segmentsOfHref, urlOf } from './paths.ts'
 
 export interface FileEntry {
   contentType?: string
+  /** From getetag, quotes included: what a replace sends as If-Match. */
+  etag?: string
   folder: boolean
   /** ISO 8601, from getlastmodified. */
   modified?: string
@@ -44,6 +48,13 @@ export const notSetUpError = (status?: number): FilesError => new FilesError(NOT
 export const NOT_SET_UP =
   'File storage is not set up for this account: the mail server has no files for it. Nothing was read.'
 
+/** The most a single file can be: Stalwart's WebDAV refuses a larger PUT with 413. */
+export const MAX_FILE_BYTES = 25 * 1024 * 1024
+export const MAX_FILE_MB = MAX_FILE_BYTES / (1024 * 1024)
+
+/** What a write is allowed to find: nothing at the path, or the file at the ETag it read. */
+export type WriteCondition = { create: true } | { ifMatch: string }
+
 interface FileRoot {
   /** The root's path on the server, such as /dav/file/ada%40example.com/. */
   path: string
@@ -56,6 +67,13 @@ export interface FilesClient {
   entry: (authorization: string, segments: readonly string[]) => Promise<FileEntry>
   /** The folder at `segments` and what is directly in it (Depth 1). */
   list: (authorization: string, segments: readonly string[]) => Promise<{ children: FileEntry[]; folder: FileEntry }>
+  /**
+   * Makes the folder at `segments`, whose parent exists. False when a folder
+   * or file is already there (405), so nothing changed.
+   */
+  mkcol: (authorization: string, segments: readonly string[]) => Promise<boolean>
+  /** The bytes the user may still store, or undefined when the server reports no quota. */
+  quotaAvailable: (authorization: string) => Promise<number | undefined>
   /** The file's bytes up to `limit`, and whether it holds more. */
   read: (
     authorization: string,
@@ -64,6 +82,19 @@ export interface FilesClient {
   ) => Promise<{ bytes: Uint8Array; contentType?: string; more: boolean }>
   /** The user's file root. */
   root: (authorization: string) => Promise<FileRoot>
+  /**
+   * Writes `bytes` to the file at `segments`, only under `condition`. A
+   * refusal throws a FilesError with the status: 412 for an existing file
+   * (create) or a changed one (ifMatch), 409 for a missing folder, 413 for a
+   * file too large, 507 for full storage. A refused write leaves nothing:
+   * Stalwart stores the body whole or not at all (files-stalwart.test.ts).
+   */
+  write: (
+    authorization: string,
+    segments: readonly string[],
+    bytes: Uint8Array,
+    opts: { condition: WriteCondition; contentType: string }
+  ) => Promise<void>
 }
 
 interface FilesConfig {
@@ -130,6 +161,10 @@ const toEntry = (segments: string[], props: Xml): FileEntry => {
   if (contentType) {
     entry.contentType = contentType
   }
+  const etag = text(props.getetag)
+  if (etag) {
+    entry.etag = etag
+  }
   if (date && !Number.isNaN(date.getTime())) {
     entry.modified = date.toISOString()
   }
@@ -170,8 +205,11 @@ export const parsePrincipal = (xml: string): string | undefined => {
   }
 }
 
-const PROPS = '<d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/></d:prop>'
+const PROPS =
+  '<d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:getetag/></d:prop>'
 const PROPFIND_BODY = `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:">${PROPS}</d:propfind>`
+const QUOTA_BODY =
+  '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:quota-available-bytes/></d:prop></d:propfind>'
 const PRINCIPAL_BODY =
   '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>'
 
@@ -189,11 +227,42 @@ const statusMessage = (status: number, path: string): string => {
   }
 }
 
+const STORAGE_FULL =
+  "The user's file storage is full (507). Nothing was saved. Tell the user: they need to make room in their files, or save it somewhere else."
+
+/** What the agent can do after a refused write of `path`. */
+export const writeStatusMessage = (status: number, path: string, condition: WriteCondition): string => {
+  switch (status) {
+    case 401:
+      return 'The mail server refused the credentials for file storage (401). Nothing was saved.'
+    case 403:
+      return `The mail server does not allow writing ${path} (403). Nothing was saved.`
+    case 404:
+    case 409:
+      return `The folder for ${path} does not exist (${status}). Nothing was saved. Make it with create_folder, or list the folders with list_files.`
+    case 412:
+      return 'create' in condition
+        ? `${path} already exists. Nothing was saved. Save under another name, or ask the user whether to replace it, then use replace_file.`
+        : `${path} changed since it was read. Nothing was replaced. Call replace_file again to replace the current version.`
+    case 413:
+      return `The file is over the ${MAX_FILE_MB} MB a file in the user's files can be (413). Nothing was saved.`
+    case 507:
+      return STORAGE_FULL
+    default:
+      return `The mail server answered saving ${path} with HTTP ${status}. Nothing was saved; try again.`
+  }
+}
+
 export const createFilesClient = (cfg: FilesConfig, fetchImpl: typeof fetch = fetch): FilesClient => {
   const base = cfg.serverUrl.replace(TRAILING_SLASHES_RE, '')
   const roots = new Map<string, Promise<FileRoot>>()
 
-  const send = async (url: string, path: string, init: RequestInit): Promise<Response> => {
+  const send = async (
+    url: string,
+    path: string,
+    init: RequestInit,
+    message: (status: number) => string = (status) => statusMessage(status, path)
+  ): Promise<Response> => {
     let res: Response
     try {
       // Never followed: the credential goes nowhere else.
@@ -205,7 +274,7 @@ export const createFilesClient = (cfg: FilesConfig, fetchImpl: typeof fetch = fe
     }
     if (!res.ok) {
       await res.body?.cancel()
-      throw new FilesError(statusMessage(res.status, path), res.status)
+      throw new FilesError(message(res.status), res.status)
     }
     return res
   }
@@ -319,6 +388,42 @@ export const createFilesClient = (cfg: FilesConfig, fetchImpl: typeof fetch = fe
         ...(contentType && { contentType }),
       }
     },
+    mkcol: async (authorization, segments) => {
+      const r = await root(authorization)
+      const path = displayPath(segments)
+      try {
+        await send(urlOf(r.url, segments, true), path, { headers: { authorization }, method: 'MKCOL' }, (status) =>
+          writeStatusMessage(status, path, { create: true })
+        )
+        return true
+      } catch (error) {
+        if (error instanceof FilesError && error.status === 405) {
+          return false
+        }
+        throw error
+      }
+    },
+    quotaAvailable: async (authorization) => {
+      const r = await root(authorization)
+      const res = await propfind(authorization, r.url, '/', 0, QUOTA_BODY)
+      const [response] = responsesOf(await res.text())
+      const available = response ? text(okProps(response)['quota-available-bytes']) : undefined
+      const bytes = available === undefined ? Number.NaN : Number(available)
+      return Number.isFinite(bytes) ? bytes : undefined
+    },
     root,
+    write: async (authorization, segments, bytes, { condition, contentType }) => {
+      const r = await root(authorization)
+      const path = displayPath(segments)
+      const conditional: Record<string, string> =
+        'create' in condition ? { 'if-none-match': '*' } : { 'if-match': condition.ifMatch }
+      const res = await send(
+        urlOf(r.url, segments, false),
+        path,
+        { body: bytes, headers: { authorization, 'content-type': contentType, ...conditional }, method: 'PUT' },
+        (status) => writeStatusMessage(status, path, condition)
+      )
+      await res.body?.cancel()
+    },
   }
 }

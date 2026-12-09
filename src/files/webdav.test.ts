@@ -162,4 +162,74 @@ describe('files client', () => {
     expect(more).toBe(true)
     expect((await files.read(AUTH, ['a.txt'], 100)).more).toBe(false)
   })
+
+  const recording = (answer: (method: string) => Response) => {
+    const calls: { headers: Headers; method: string; url: string }[] = []
+    const impl = ((url: string, init: RequestInit) => {
+      if (url.endsWith('/dav/file/')) {
+        return Promise.resolve(new Response(PRINCIPAL, { status: 207 }))
+      }
+      const method = init.method ?? 'GET'
+      calls.push({ headers: new Headers(init.headers), method, url })
+      return Promise.resolve(answer(method))
+    }) as unknown as typeof fetch
+    return { calls, impl }
+  }
+
+  test('a create is a PUT with If-None-Match: *, a replace one with If-Match', async () => {
+    const { calls, impl } = recording(() => new Response(null, { status: 201 }))
+    const files = createFilesClient({ serverUrl: BASE }, impl)
+    const bytes = new TextEncoder().encode('hi')
+    await files.write(AUTH, ['Home', 'a b.md'], bytes, { condition: { create: true }, contentType: 'text/markdown' })
+    await files.write(AUTH, ['Home', 'a b.md'], bytes, { condition: { ifMatch: '"7"' }, contentType: 'text/markdown' })
+    expect(calls.map((c) => [c.method, c.url, c.headers.get('if-none-match'), c.headers.get('if-match')])).toEqual([
+      ['PUT', `${BASE}${ROOT}Home/a%20b.md`, '*', null],
+      ['PUT', `${BASE}${ROOT}Home/a%20b.md`, null, '"7"'],
+    ])
+    expect(calls[0]?.headers.get('content-type')).toBe('text/markdown')
+    expect(calls[0]?.headers.get('authorization')).toBe(AUTH)
+  })
+
+  test.each([
+    [412, { create: true } as const, 'already exists. Nothing was saved.'],
+    [412, { ifMatch: '"7"' }, 'changed since it was read. Nothing was replaced.'],
+    [409, { create: true } as const, 'create_folder'],
+    [507, { create: true } as const, 'file storage is full'],
+  ])('a %i on a write says what happened', async (status, condition, message) => {
+    const { impl } = recording(() => new Response(null, { status }))
+    const files = createFilesClient({ serverUrl: BASE }, impl)
+    const error = await files
+      .write(AUTH, ['a.md'], new Uint8Array(), { condition, contentType: 'text/plain' })
+      .catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(FilesError)
+    expect((error as FilesError).status).toBe(status)
+    expect((error as FilesError).message).toContain(message)
+  })
+
+  test('mkcol makes a folder URL, and a 405 means it was already there', async () => {
+    let status = 201
+    const { calls, impl } = recording(() => new Response(null, { status }))
+    const files = createFilesClient({ serverUrl: BASE }, impl)
+    expect(await files.mkcol(AUTH, ['Projects'])).toBe(true)
+    status = 405
+    expect(await files.mkcol(AUTH, ['Projects'])).toBe(false)
+    expect(calls[0]).toMatchObject({ method: 'MKCOL', url: `${BASE}${ROOT}Projects/` })
+  })
+
+  test('quotaAvailable reads quota-available-bytes, and undefined without a quota', async () => {
+    let props = response(ROOT, '<D:quota-available-bytes>5000</D:quota-available-bytes>')
+    const { impl } = recording(() => new Response(multistatus(props), { status: 207 }))
+    const files = createFilesClient({ serverUrl: BASE }, impl)
+    expect(await files.quotaAvailable(AUTH)).toBe(5000)
+    props = response(ROOT, '<D:quota-available-bytes/>', 'HTTP/1.1 404 Not Found')
+    expect(await files.quotaAvailable(AUTH)).toBeUndefined()
+  })
+
+  test('entries carry their ETag', () => {
+    const [entry] = parseMultistatus(
+      ROOT,
+      multistatus(response(`${ROOT}a.md`, '<D:getetag>&quot;42&quot;</D:getetag>'))
+    )
+    expect(entry?.etag).toBe('"42"')
+  })
 })

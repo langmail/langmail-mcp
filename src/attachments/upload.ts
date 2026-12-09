@@ -1,7 +1,10 @@
-// Redeem an attachment upload ticket: read the PUT body (capped), store it as
-// a blob in the ticket's account with the ticket's stored bearer, and answer
-// with the blobId create_draft / update_draft take. Routing lives in
-// handler.ts; this file owns the response shaping.
+// Redeem an upload ticket: read the PUT body (capped), then either store it as
+// a blob in the ticket's account with the ticket's stored bearer and answer
+// with the blobId create_draft / update_draft take (upload_attachments), or
+// write it to the ticket's file in the user's file storage under the ticket's
+// condition (upload_files, replace_file). The body is read whole before
+// anything reaches Stalwart, so an upload cut off halfway stores nothing.
+// Routing lives in handler.ts; this file owns the response shaping.
 //
 // The answer is JSON on purpose: the agent reads it from curl's stdout, and
 // the `next` line tells it what to do with the blobId without going back to
@@ -11,10 +14,16 @@
 // PII in logs).
 
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
+import { MAX_FILE_BYTES, writeStatusMessage } from '../files/webdav.ts'
 import { blobUpload, type JmapLive } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
 import { describeError } from '../observability/errors.ts'
-import { type UploadTicketStore } from './upload-tickets.ts'
+import {
+  type AttachmentUploadTicket,
+  type FileUploadTicket,
+  type UploadTicket,
+  type UploadTicketStore,
+} from './upload-tickets.ts'
 
 export type AttachmentUpload = (token: string, req: Request) => Promise<Response>
 
@@ -26,6 +35,9 @@ export type AttachmentUpload = (token: string, req: Request) => Promise<Response
 export const UNREFERENCED_BLOB_TTL_MINUTES = 60
 
 const MAX_MB = MAX_ATTACHMENT_BYTES / (1024 * 1024)
+const FILE_MAX_MB = MAX_FILE_BYTES / (1024 * 1024)
+
+const FILE_REQUEST_TIMEOUT_MS = 60_000
 
 // The `attachments` entry create_draft needs for an uploaded file. `mimeType`
 // rides along because create_draft derives a part's type from the entry, not
@@ -40,29 +52,102 @@ const json = (body: Record<string, unknown>, status: number): Response =>
     status,
   })
 
-const USED_NOW = 'This URL is now used; call upload_attachments for a new one.'
+// The tool that mints a fresh URL for this ticket's kind of upload.
+const toolFor = (ticket: UploadTicket): string => {
+  if (!('fileUrl' in ticket)) {
+    return 'upload_attachments'
+  }
+  return 'create' in ticket.condition ? 'upload_files' : 'replace_file'
+}
 
+const usedNow = (ticket: UploadTicket): string => `This URL is now used; call ${toolFor(ticket)} for a new one.`
+
+// The ticket is unknown here, so the answer names every tool that mints one.
 const notFound = (): Response =>
   json(
     {
       error: 'not_found',
-      message: 'This upload URL is unknown, expired, or already used. Call upload_attachments for a new one.',
+      message:
+        'This upload URL is unknown, expired, or already used. Call the tool that gave it ' +
+        '(upload_attachments, upload_files or replace_file) for a new one.',
     },
     404
   )
 
 // `spent` says whether the URL still works: a declared oversize body is refused
 // before the ticket is taken, one found oversize while reading is not.
-const tooLarge = (spent: boolean): Response =>
+const tooLarge = (ticket: UploadTicket, spent: boolean): Response =>
   json(
     {
       error: 'too_large',
       message:
-        `The file is over the ${MAX_MB} MB an attachment can be. Nothing was stored. ` +
-        (spent ? USED_NOW : 'Retry this URL with a smaller file.'),
+        ('fileUrl' in ticket
+          ? `The file is over the ${FILE_MAX_MB} MB a file in the user's files can be. Nothing was stored. `
+          : `The file is over the ${MAX_MB} MB an attachment can be. Nothing was stored. `) +
+        (spent ? usedNow(ticket) : 'Retry this URL with a smaller file.'),
     },
     413
   )
+
+const limitFor = (ticket: UploadTicket): number => ('fileUrl' in ticket ? MAX_FILE_BYTES : MAX_ATTACHMENT_BYTES)
+
+// Stalwart's answer to a refused write, as the error code the agent reads.
+const FILE_ERRORS: Record<number, string> = {
+  404: 'folder_missing',
+  409: 'folder_missing',
+  412: 'conflict',
+  413: 'too_large',
+  507: 'storage_full',
+}
+
+// A file ticket's write: one conditional PUT of the whole body to the file.
+const writeFile = async (ticket: FileUploadTicket, bytes: Uint8Array): Promise<Response> => {
+  const conditional: Record<string, string> =
+    'create' in ticket.condition ? { 'if-none-match': '*' } : { 'if-match': ticket.condition.ifMatch }
+  let res: Response
+  try {
+    res = await fetch(ticket.fileUrl, {
+      body: bytes,
+      headers: { authorization: ticket.authorization, 'content-type': ticket.type, ...conditional },
+      method: 'PUT',
+      // Never followed: the credential goes nowhere else.
+      redirect: 'manual',
+      signal: AbortSignal.timeout(FILE_REQUEST_TIMEOUT_MS),
+    })
+  } catch (err) {
+    logger.warn({ ...describeError(err), status: 502 }, 'file upload failed')
+    return json(
+      {
+        error: 'upstream_error',
+        message: `Could not reach the mail server's file storage, so nothing was saved. ${usedNow(ticket)}`,
+      },
+      502
+    )
+  }
+  await res.body?.cancel()
+  if (!res.ok) {
+    const status = FILE_ERRORS[res.status] ? res.status : 502
+    logger.warn({ status, upstreamStatus: res.status }, 'file upload refused')
+    return json(
+      {
+        error: FILE_ERRORS[res.status] ?? 'upstream_error',
+        message: `${writeStatusMessage(res.status, ticket.path, ticket.condition)} ${usedNow(ticket)}`,
+      },
+      status
+    )
+  }
+  logger.info({ size: bytes.byteLength, status: 200 }, 'file uploaded')
+  const replaced = 'ifMatch' in ticket.condition
+  return json(
+    {
+      ...(replaced ? { replaced: ticket.path } : { saved: ticket.path }),
+      size: bytes.byteLength,
+      type: ticket.type,
+      next: `${replaced ? 'Replaced' : 'Saved'} ${ticket.path} in the user's files; list_files shows it. Nothing else to do.`,
+    },
+    200
+  )
+}
 
 // The body, or null once it runs past `limit` — read chunk by chunk, so an
 // oversized upload that lied about (or omitted) its Content-Length is cut off
@@ -83,13 +168,14 @@ const readCapped = async (body: ReadableStream<Uint8Array>, limit: number): Prom
 export const createAttachmentUpload = (live: JmapLive, tickets: UploadTicketStore): AttachmentUpload => {
   return async (token, req) => {
     // Unknown, used, and expired tokens are indistinguishable on purpose.
-    if (!tickets.lookup(token)) {
+    const looked = tickets.lookup(token)
+    if (!looked) {
       return notFound()
     }
     // Refused before the ticket is spent, so a caller who picked the wrong
     // file can retry the same URL with the right one.
-    if (Number(req.headers.get('content-length') ?? 0) > MAX_ATTACHMENT_BYTES) {
-      return tooLarge(false)
+    if (Number(req.headers.get('content-length') ?? 0) > limitFor(looked)) {
+      return tooLarge(looked, false)
     }
     const ticket = tickets.take(token)
     if (!ticket) {
@@ -97,7 +183,7 @@ export const createAttachmentUpload = (live: JmapLive, tickets: UploadTicketStor
     }
     let bytes: Uint8Array | null
     try {
-      bytes = req.body ? await readCapped(req.body, MAX_ATTACHMENT_BYTES) : new Uint8Array()
+      bytes = req.body ? await readCapped(req.body, limitFor(ticket)) : new Uint8Array()
     } catch (err) {
       // The client went away mid-PUT (reset, curl killed). Routine on a flaky
       // network, so a warn and a plain answer rather than the server's
@@ -106,13 +192,13 @@ export const createAttachmentUpload = (live: JmapLive, tickets: UploadTicketStor
       return json(
         {
           error: 'incomplete',
-          message: `The upload was cut off before it finished, so nothing was stored. ${USED_NOW}`,
+          message: `The upload was cut off before it finished, so nothing was stored. ${usedNow(ticket)}`,
         },
         400
       )
     }
     if (!bytes) {
-      return tooLarge(true)
+      return tooLarge(ticket, true)
     }
     if (bytes.byteLength === 0) {
       return json(
@@ -120,52 +206,56 @@ export const createAttachmentUpload = (live: JmapLive, tickets: UploadTicketStor
           error: 'empty',
           message:
             'The upload had no bytes, so nothing was stored. Send the file as the request body, e.g. ' +
-            `curl -T '<file>' '<url>'. ${USED_NOW}`,
+            `curl -T '<file>' '<url>'. ${usedNow(ticket)}`,
         },
         400
       )
     }
+    return 'fileUrl' in ticket ? writeFile(ticket, bytes) : storeBlob(live, ticket, bytes)
+  }
+}
 
-    let blobId: string
-    try {
-      const session = await live.getSession(ticket.authorization)
-      blobId = await blobUpload({
-        accountId: ticket.accountId,
-        authorization: ticket.authorization,
-        content: bytes,
-        type: ticket.type,
-        uploadUrl: session.uploadUrl,
-      })
-    } catch (err) {
-      // E.g. the bound bearer expired, or Stalwart's upload quota is spent.
-      // `status` is what we answered, as on every other line here; Stalwart's
-      // own status, when it gave one, is `upstreamStatus`.
-      const detail = describeError(err)
-      logger.warn({ ...detail, status: 502, upstreamStatus: detail.status }, 'attachment blob upload failed')
-      return json(
-        {
-          error: 'upstream_error',
-          message:
-            'The mail server did not accept the file, so nothing was stored. Call upload_attachments ' +
-            'for a new URL and try again.',
-        },
-        502
-      )
-    }
-
-    logger.info({ size: bytes.byteLength, status: 200 }, 'attachment uploaded')
+// An attachment ticket's store: the body as a blob in the ticket's account.
+const storeBlob = async (live: JmapLive, ticket: AttachmentUploadTicket, bytes: Uint8Array): Promise<Response> => {
+  let blobId: string
+  try {
+    const session = await live.getSession(ticket.authorization)
+    blobId = await blobUpload({
+      accountId: ticket.accountId,
+      authorization: ticket.authorization,
+      content: bytes,
+      type: ticket.type,
+      uploadUrl: session.uploadUrl,
+    })
+  } catch (err) {
+    // E.g. the bound bearer expired, or Stalwart's upload quota is spent.
+    // `status` is what we answered, as on every other line here; Stalwart's
+    // own status, when it gave one, is `upstreamStatus`.
+    const detail = describeError(err)
+    logger.warn({ ...detail, status: 502, upstreamStatus: detail.status }, 'attachment blob upload failed')
     return json(
       {
-        blobId,
-        filename: ticket.filename,
-        mimeType: ticket.type,
-        next:
-          `Attach it within ${UNREFERENCED_BLOB_TTL_MINUTES} minutes by passing ` +
-          `${attachEntry(blobId, ticket.filename, ticket.type)} in the \`attachments\` of ` +
-          'create_draft or update_draft. An upload no draft references by then is discarded.',
-        size: bytes.byteLength,
+        error: 'upstream_error',
+        message:
+          'The mail server did not accept the file, so nothing was stored. Call upload_attachments ' +
+          'for a new URL and try again.',
       },
-      200
+      502
     )
   }
+
+  logger.info({ size: bytes.byteLength, status: 200 }, 'attachment uploaded')
+  return json(
+    {
+      blobId,
+      filename: ticket.filename,
+      mimeType: ticket.type,
+      next:
+        `Attach it within ${UNREFERENCED_BLOB_TTL_MINUTES} minutes by passing ` +
+        `${attachEntry(blobId, ticket.filename, ticket.type)} in the \`attachments\` of ` +
+        'create_draft or update_draft. An upload no draft references by then is discarded.',
+      size: bytes.byteLength,
+    },
+    200
+  )
 }

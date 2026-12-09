@@ -1,0 +1,33 @@
+---
+title: "create_folder"
+description: "Make a folder in the user's file storage, with any missing folder above it."
+keywords: ["create_folder", "files", "file storage", "folder", "mkdir", "webdav", "mcp tool"]
+---
+
+Makes a folder in the user's file storage, such as `/Projects/Alpha`, together with every missing folder above it. A folder that already exists on the path is used as it is, whatever its case, and the result names only the folders that were new. Asking for a folder that exists changes nothing and says so, so the call is safe to repeat.
+
+The agent uses it when the user asks for a folder, or before [`save_file`](/reference/mcp/save-file) or [`upload_files`](/reference/mcp/upload-files) when the folder the user named does not exist. [`list_files`](/reference/mcp/list-files) shows which folders exist.
+
+## Parameters
+
+<ParamField body="path" type="string" required>
+  The folder to make, such as `/Projects/Alpha`, from the top of the user's files. A path that goes up with `..` is refused, and so is the top itself.
+</ParamField>
+
+## Example
+
+```json Call
+{ "path": "/projects/Alpha" }
+```
+
+```text Result
+Created /Projects/Alpha/. New folder(s): /Projects/Alpha/.
+```
+
+Here `/Projects` already existed, and `projects` found it.
+
+## Errors
+
+- `/Notes is a file, so no folder can go there. Nothing was created.`
+- `"projects" matches more than one name in /, which differ only in case: Projects, PROJECTS. Pass the exact name. Nothing was created.`
+- When the mail server refuses partway, the result names the folders made before it stopped.

@@ -171,7 +171,11 @@
             "pages": [
               "reference/mcp/list-files",
               "reference/mcp/read-file",
-              "reference/mcp/download-files"
+              "reference/mcp/download-files",
+              "reference/mcp/save-file",
+              "reference/mcp/upload-files",
+              "reference/mcp/create-folder",
+              "reference/mcp/replace-file"
             ]
           },
           {

@@ -16,8 +16,8 @@ import { z } from 'zod'
 
 import { attachEntry, UNREFERENCED_BLOB_TTL_MINUTES } from '../attachments/upload.ts'
 import {
+  type AttachmentTicketInput,
   UPLOAD_TICKET_TTL_MINUTES,
-  type UploadTicketInput,
   type UploadTicketStore,
 } from '../attachments/upload-tickets.ts'
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, mimeTypeFor } from '../drafts/attachments.ts'
@@ -65,7 +65,7 @@ export const uploadAttachmentsInput = z.object(uploadAttachmentsShape)
 export type UploadAttachmentsArgs = z.infer<typeof uploadAttachmentsInput>
 
 export interface UploadAttachmentsDeps {
-  mintUploadTicket: (input: UploadTicketInput) => { expiresAt: number; token: string }
+  mintUploadTicket: (input: AttachmentTicketInput) => { expiresAt: number; token: string }
   // Base URL minted links live under, e.g. https://mcp.langmail.me.
   publicUrl: string
   resolveAccountId: (authorization: string) => Promise<string>
