@@ -54,7 +54,7 @@ By default a link renders as its text in brackets, `[Security & access]`, withou
 ```
 
 - Only `http`, `https`, `mailto` and `tel` targets are kept. A link to any other scheme (`javascript:`, `data:`, a relative path) renders as in the default.
-- A link whose text is its URL shows the URL once. Spaces, parentheses, angle brackets and backslashes in a target are percent-encoded, so each link stays one Markdown link.
+- A link whose text is its URL shows the URL once. Spaces, parentheses, angle brackets, backslashes and invisible characters (zero-width, bidi) in a target are percent-encoded, so each link stays one Markdown link.
 - Quotes, signature and footer are stripped exactly as in the default; only the targets are added. Links inside hidden HTML never appear in either mode.
 - `maxBodyLength` counts the targets, and a target that would not fit whole is left out.
 - Plain-text bodies and `primaryCta` are the same in both modes. The thread messages follow the option too.
