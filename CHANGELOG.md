@@ -1,3 +1,12 @@
+## [0.20.1](https://github.com/langmail/langmail-mcp/compare/v0.20.0...v0.20.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **drafts:** check the draft before replaying a create_draft idempotencyKey ([#158](https://github.com/langmail/langmail-mcp/issues/158)) ([b08e580](https://github.com/langmail/langmail-mcp/commit/b08e5804aededaf0c12a3be438454d198f7c453f))
+* **files:** cap pending delete codes per user, not across users ([#154](https://github.com/langmail/langmail-mcp/issues/154)) ([e75fcf3](https://github.com/langmail/langmail-mcp/commit/e75fcf345baf9a97f5a9bcae26d6aa891886f51c)), closes [#144](https://github.com/langmail/langmail-mcp/issues/144)
+* **uploads:** bound the memory upload bodies hold at once ([#156](https://github.com/langmail/langmail-mcp/issues/156)) ([eb8d83c](https://github.com/langmail/langmail-mcp/commit/eb8d83c62c68510550d349f3ea1512744c040d7c)), closes [#142](https://github.com/langmail/langmail-mcp/issues/142)
+
 # [0.20.0](https://github.com/langmail/langmail-mcp/compare/v0.19.0...v0.20.0) (2026-12-09)
 
 
