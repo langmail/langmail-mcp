@@ -8,8 +8,10 @@ import { randomInt } from 'node:crypto'
 
 export const DELETE_CODE_TTL_MINUTES = 5
 const DELETE_CODE_TTL_MS = DELETE_CODE_TTL_MINUTES * 60 * 1000
-// Past this many pending codes, the oldest is dropped.
-const MAX_PENDING = 10_000
+// Past this many pending codes of one principal, that principal's oldest is
+// dropped. The cap is per principal, so one user's previews never push out
+// another's codes (#144); memory stays bounded by users times this cap.
+export const MAX_PENDING_PER_PRINCIPAL = 20
 // No 0/O, 1/I/L: the agent copies the code back, and the user may read it.
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const CODE_LENGTH = 8
@@ -46,21 +48,36 @@ const normalized = (code: string): string => {
 
 export const createDeleteCodeStore = <T>(now: () => number = Date.now): DeleteCodeStore<T> => {
   const pending = new Map<string, Pending<T>>()
+  // Each principal's pending codes, oldest first (a Set keeps insertion order).
+  const byPrincipal = new Map<string, Set<string>>()
+  const drop = (code: string): void => {
+    const entry = pending.get(code)
+    if (!entry) {
+      return
+    }
+    pending.delete(code)
+    const codes = byPrincipal.get(entry.principal)
+    codes?.delete(code)
+    if (codes?.size === 0) {
+      byPrincipal.delete(entry.principal)
+    }
+  }
   const sweep = (): void => {
     const t = now()
     for (const [code, entry] of pending) {
       if (entry.expiresAt <= t) {
-        pending.delete(code)
+        drop(code)
       }
     }
   }
   return {
     mint: (principal, binding) => {
       sweep()
-      if (pending.size >= MAX_PENDING) {
-        const oldest = pending.keys().next().value
+      const own = byPrincipal.get(principal)
+      if (own && own.size >= MAX_PENDING_PER_PRINCIPAL) {
+        const oldest = own.values().next().value
         if (oldest !== undefined) {
-          pending.delete(oldest)
+          drop(oldest)
         }
       }
       let code = newCode()
@@ -68,6 +85,9 @@ export const createDeleteCodeStore = <T>(now: () => number = Date.now): DeleteCo
         code = newCode()
       }
       pending.set(code, { binding, expiresAt: now() + DELETE_CODE_TTL_MS, principal })
+      const codes = byPrincipal.get(principal) ?? new Set<string>()
+      codes.add(code)
+      byPrincipal.set(principal, codes)
       return code
     },
     take: (code, principal) => {
@@ -77,7 +97,7 @@ export const createDeleteCodeStore = <T>(now: () => number = Date.now): DeleteCo
       if (!entry || entry.principal !== principal) {
         return
       }
-      pending.delete(key)
+      drop(key)
       return entry.binding
     },
   }
