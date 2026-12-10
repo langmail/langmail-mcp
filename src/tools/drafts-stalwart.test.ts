@@ -54,7 +54,7 @@ import {
 } from '../jmap/index.ts'
 import { untilIndexed } from '../search-index-test-wait.ts'
 import { fakeFiles } from '../test-support/fake-files.ts'
-import { createDraft, createDraftInput } from './create-draft.ts'
+import { type CreateDraftReplay, createDraft, createDraftInput } from './create-draft.ts'
 import { deleteDraft, deleteDraftInput } from './delete-draft.ts'
 import { type DraftToolDeps } from './draft-common.ts'
 import { getDraft, getDraftInput } from './get-draft.ts'
@@ -123,6 +123,7 @@ live('composition tools against live Stalwart — draft, edit, send, reply', () 
   let originalId: string
 
   const replays = createIdempotencyStore<string>()
+  const draftReplays = createIdempotencyStore<CreateDraftReplay>()
   const guard = createSendGuard()
   const ctx = () => ({ accountId, apiUrl, authorization })
   const toolCtx = { principal: '', token: TOKEN }
@@ -312,7 +313,7 @@ live('composition tools against live Stalwart — draft, edit, send, reply', () 
   let replyEmailId = ''
 
   test('create_draft stages a correctly threaded reply that lands in Drafts unsent', async () => {
-    const result = await createDraft(deps, replays, {
+    const result = await createDraft(deps, draftReplays, {
       ...toolCtx,
       args: createDraftInput.parse({ inReplyTo: originalId, text: 'Confirmed — the Q2 figures are final.' }),
     })
@@ -476,7 +477,7 @@ live('composition tools against live Stalwart — draft, edit, send, reply', () 
 
   test('send_draft sends a staged draft and get_email reads it back in the same session', async () => {
     // Addressed to the account itself so delivery stays inside the dev server.
-    const staged = await createDraft(deps, replays, {
+    const staged = await createDraft(deps, draftReplays, {
       ...toolCtx,
       args: createDraftInput.parse({ subject: 'Self test', text: 'Body of the sent message.', to: [address] }),
     })
@@ -519,7 +520,7 @@ live('composition tools against live Stalwart — draft, edit, send, reply', () 
     // didn't, every To recipient would see the blind ones — so assert it rather
     // than assume it.
     const before = await idsIn(inboxId)
-    const staged = await createDraft(deps, replays, {
+    const staged = await createDraft(deps, draftReplays, {
       ...toolCtx,
       args: createDraftInput.parse({
         bcc: [address],
@@ -550,7 +551,7 @@ live('composition tools against live Stalwart — draft, edit, send, reply', () 
   })
 
   test('send_draft refuses to send the same draft twice', async () => {
-    const staged = await createDraft(deps, replays, {
+    const staged = await createDraft(deps, draftReplays, {
       ...toolCtx,
       args: createDraftInput.parse({ subject: 'Once only', text: 'Sent exactly once.', to: [address] }),
     })
@@ -567,7 +568,7 @@ live('composition tools against live Stalwart — draft, edit, send, reply', () 
   })
 
   test('delete_draft removes a draft for good: get_draft and the Drafts folder no longer see it', async () => {
-    const staged = await createDraft(deps, replays, {
+    const staged = await createDraft(deps, draftReplays, {
       ...toolCtx,
       args: createDraftInput.parse({ subject: 'Superseded', text: 'The longer version.', to: [address] }),
     })
@@ -583,8 +584,49 @@ live('composition tools against live Stalwart — draft, edit, send, reply', () 
     expect(after.content[0]?.text ?? '').toContain('Draft not found')
   })
 
+  test('create_draft replays a key whose draft was deleted as nothing staged, not as a waiting draft', async () => {
+    const args = createDraftInput.parse({
+      idempotencyKey: 'stalwart-deleted-key',
+      subject: 'Lunch',
+      text: 'Lunch moved to 1pm.',
+      to: [address],
+    })
+    const staged = await createDraft(deps, draftReplays, { ...toolCtx, args })
+    const draftId = DRAFT_ID_RE.exec(staged.content[0]?.text ?? '')?.[1] ?? ''
+    const deleted = await deleteDraft(deps, guard, { ...toolCtx, args: deleteDraftInput.parse({ draftId }) })
+    expect(deleted.isError).toBeUndefined()
+    const draftsBefore = await idsIn(draftsId)
+
+    const again = await createDraft(deps, draftReplays, { ...toolCtx, args })
+    expect(again.isError).toBe(true)
+    expect(again.content[0]?.text ?? '').toContain(`${draftId}. That draft no longer exists`)
+    expect(again.content[0]?.text ?? '').toContain('Nothing was staged')
+    expect(await idsIn(draftsId)).toEqual(draftsBefore)
+  })
+
+  test('create_draft replays a key whose draft was sent as sent, naming the message get_email reads', async () => {
+    const args = createDraftInput.parse({
+      idempotencyKey: 'stalwart-sent-key',
+      subject: 'Lunch sent',
+      text: 'Lunch moved to 1pm.',
+      to: [address],
+    })
+    const staged = await createDraft(deps, draftReplays, { ...toolCtx, args })
+    const draftId = DRAFT_ID_RE.exec(staged.content[0]?.text ?? '')?.[1] ?? ''
+    const sent = await sendDraft(deps, replays, guard, { ...toolCtx, args: sendDraftInput.parse({ draftId }) })
+    const messageId = MESSAGE_ID_RE.exec(sent.content[0]?.text ?? '')?.[1] ?? ''
+    expect(messageId).not.toBe('')
+    const draftsBefore = await idsIn(draftsId)
+
+    const again = await createDraft(deps, draftReplays, { ...toolCtx, args })
+    expect(again.isError).toBe(true)
+    expect(again.content[0]?.text ?? '').toContain('has been sent')
+    expect(again.content[0]?.text ?? '').toContain(`get_email, passing id ${messageId}`)
+    expect(await idsIn(draftsId)).toEqual(draftsBefore)
+  })
+
   test('delete_draft refuses a sent message and leaves it in Sent', async () => {
-    const staged = await createDraft(deps, replays, {
+    const staged = await createDraft(deps, draftReplays, {
       ...toolCtx,
       args: createDraftInput.parse({ subject: 'Keep me', text: 'Already gone out.', to: [address] }),
     })

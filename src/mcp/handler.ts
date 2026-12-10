@@ -45,7 +45,7 @@ import {
   registerCreateCalendarEvent,
 } from '../tools/create-calendar-event.ts'
 import { registerCreateContact } from '../tools/create-contact.ts'
-import { registerCreateDraft } from '../tools/create-draft.ts'
+import { type CreateDraftReplay, registerCreateDraft } from '../tools/create-draft.ts'
 import { registerCreateFolder } from '../tools/create-folder.ts'
 import { registerCreateMailRule } from '../tools/create-mail-rule.ts'
 import { makeLiveDeps as makeCreateTaskDeps, registerCreateTask } from '../tools/create-task.ts'
@@ -224,6 +224,9 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // retries a send whose response it never saw gets the first answer back
   // instead of a second delivery.
   const composeReplays = createIdempotencyStore<string>()
+  // create_draft records the draft it staged too, so a repeat can check that
+  // draft still waits in Drafts before replaying.
+  const draftReplays = createIdempotencyStore<CreateDraftReplay>()
   // Reserves a draft while its send is in flight, so a client that retries
   // before the first call answers can't deliver a second copy.
   const sendGuard = createSendGuard()
@@ -366,7 +369,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     registerCreateDraft(
       server,
       drafts,
-      composeReplays,
+      draftReplays,
       () => ctx.token,
       () => ctx.principal
     )

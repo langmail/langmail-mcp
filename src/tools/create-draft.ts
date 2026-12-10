@@ -23,6 +23,9 @@ import {
   draftRefusalReason,
   formatDraft,
   forwardOriginalKeyword,
+  isDraft,
+  isTrashed,
+  loadDraft,
   MAX_DRAFT_BODY_VALUE_BYTES,
   parseRecipients,
   type ResolvedIdentity,
@@ -32,6 +35,7 @@ import {
   replySubject,
   replyThreading,
   resolveIdentity,
+  restoreFromTrashHint,
   stableDraftIdKeyword,
 } from './draft-common.ts'
 import { forwardDraft } from './forward-quote.ts'
@@ -81,7 +85,8 @@ export const createDraftInput = z.object({
     .optional()
     .describe(
       'Client-chosen key that makes this call safe to retry: a repeat with the same key returns the ' +
-        'first call’s answer instead of staging a second draft.'
+        'first call’s answer instead of staging a second draft. If that draft has since been sent, deleted ' +
+        'or moved to Trash, the repeat stages nothing and says so instead.'
     ),
   forwardOf: z
     .string()
@@ -311,9 +316,51 @@ const createArgsError = (args: CreateDraftArgs): string | null => {
   return null
 }
 
+// What a keyed create_draft records: its answer, and the draft it staged, so a
+// repeat can check that draft is still waiting before it says so.
+export interface CreateDraftReplay {
+  draftId: string
+  summary: string
+}
+
+// A repeated key stages nothing. It answers from what became of the draft the
+// key staged: the first answer while that draft still waits in Drafts, and
+// otherwise what happened to it — a replay that said "Draft staged" for a
+// draft the user has since deleted would have the agent report one waiting
+// when none is. A failed lookup throws, like any draft tool's.
+const answerReplay = async (
+  deps: DraftToolDeps,
+  p: { authorization: string; key: string; replayed: CreateDraftReplay }
+): Promise<ToolResult> => {
+  const { authorization, key, replayed } = p
+  const accountId = await deps.resolveAccountId(authorization)
+  const record = await loadDraft(deps, { accountId, authorization, draftId: replayed.draftId })
+  const used = `idempotencyKey "${key}" was already used, for draft ${replayed.draftId}.`
+  if (!record) {
+    return errorResult(
+      `${used} That draft no longer exists: it was deleted, or a mail app sent it or saved an edit of it as a ` +
+        'new message. Nothing was staged by this call. Check list_drafts for an edited copy before staging it ' +
+        'again; to stage it again, call create_draft with a new idempotencyKey.'
+    )
+  }
+  if (!isDraft(record)) {
+    return errorResult(
+      `${used} That draft has been sent, so nothing is waiting in Drafts. Nothing was staged by this call. ` +
+        `Read the sent message with get_email, passing id ${record.id}.`
+    )
+  }
+  if (isTrashed(record, await deps.resolveComposeMailboxes(authorization))) {
+    return errorResult(
+      `${used} That draft is in Trash — it was discarded and is no longer pending. Nothing was staged by this ` +
+        `call. ${restoreFromTrashHint(record)}`
+    )
+  }
+  return textResult(`${replayed.summary}\n\n(Replayed: ${used} No second draft was staged.)`)
+}
+
 export const createDraft = async (
   deps: DraftToolDeps,
-  replays: IdempotencyStore<string>,
+  replays: IdempotencyStore<CreateDraftReplay>,
   ctx: CreateDraftContext
 ): Promise<ToolResult> => {
   const { args, principal, token } = ctx
@@ -321,16 +368,14 @@ export const createDraft = async (
   if (argsError) {
     return errorResult(argsError)
   }
+  const authorization = bearerAuthorization(token)
   if (args.idempotencyKey) {
     const replayed = replays.lookup(TOOL_NAME, principal, args.idempotencyKey)
     if (replayed) {
-      return textResult(
-        `${replayed}\n\n(Replayed: idempotencyKey "${args.idempotencyKey}" was already used — no second draft was staged.)`
-      )
+      return answerReplay(deps, { authorization, key: args.idempotencyKey, replayed })
     }
   }
 
-  const authorization = bearerAuthorization(token)
   const accountId = await deps.resolveAccountId(authorization)
   const mailboxes = await deps.resolveComposeMailboxes(authorization)
   if (!mailboxes.drafts) {
@@ -391,7 +436,7 @@ export const createDraft = async (
     `folder for the user to review and send from their mail app.\ndraftId: ${draftId}\n${formatDraft(draft, { threadId: created.threadId })}` +
     (composed.quoteNote ? `\n${composed.quoteNote}` : '')
   if (args.idempotencyKey) {
-    replays.record(TOOL_NAME, principal, args.idempotencyKey, summary)
+    replays.record(TOOL_NAME, principal, args.idempotencyKey, { draftId, summary })
   }
   return textResult(summary)
 }
@@ -401,7 +446,7 @@ export const createDraft = async (
 export const registerCreateDraft = (
   server: McpServer,
   deps: DraftToolDeps,
-  replays: IdempotencyStore<string>,
+  replays: IdempotencyStore<CreateDraftReplay>,
   // Bearer + principal are threaded per request — see mcp/handler.ts.
   getToken: () => string,
   getPrincipal: () => string

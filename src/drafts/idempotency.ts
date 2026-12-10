@@ -8,7 +8,9 @@
 // the mailbox twice.
 //
 // The value is the tool's result text, because replaying the exact answer is the
-// point — not merely suppressing the write.
+// point — not merely suppressing the write. create_draft also records the draft
+// it staged: a staged draft can be sent or deleted after the answer, and its
+// replay checks that before repeating "Draft staged".
 //
 // Entries are scoped by (tool, principal), and both halves matter:
 //

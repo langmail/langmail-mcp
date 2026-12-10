@@ -269,7 +269,7 @@ requests: a search with no type filter, the to-do list, a drafted reply and an
 unsubscribe the sender offers no one-click for, where the answer must not send
 the user to Langmail. The evals that need no hosted-only feature run the same
 way: `smoke-agent-forward`, `smoke-agent-preview`,
-`smoke-agent-apple-mail-draft`, `smoke-agent-contact-role`,
+`smoke-agent-apple-mail-draft`, `smoke-agent-draft-replay` (whose setup calls the server itself), `smoke-agent-contact-role`,
 `smoke-agent-contact-role-record`, `smoke-agent-triage-junk`, `smoke-agent-read-only` (at `--access
 read-only`), `smoke-agent-no-send` (at `--access no-send`) and
 `smoke-agent-windows-zone`,

@@ -24,6 +24,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 
 const JMAP_USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail']
 
@@ -122,6 +123,32 @@ if (evalMcpUrl && !(isLocal(evalMcpUrl) && isLocal(stalwart()))) {
       `(got ${evalMcpUrl}, ${stalwart()})\n`
   )
   process.exit(2)
+}
+
+// One tool call on the local MCP server the agent will use, as the same
+// account, for an eval whose setup must go through the server itself (state
+// the server keeps in its own process, such as an idempotencyKey). Returns the
+// result text.
+export const callTool = async (name: string, args: Record<string, unknown>): Promise<string> => {
+  if (!evalMcpUrl) {
+    throw new Error(`${name}: callTool needs AGENT_EVAL_MCP_URL`)
+  }
+  const client = new Client({ name: 'agent-eval-setup', version: '0' })
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(evalMcpUrl), {
+      requestInit: { headers: { Authorization: auth().mcp } },
+    })
+  )
+  try {
+    const result = await client.callTool({ arguments: args, name })
+    const text = (result.content as { text?: string; type: string }[]).map((block) => block.text ?? '').join('\n')
+    if (result.isError) {
+      throw new Error(`${name} failed: ${text}`)
+    }
+    return text
+  } finally {
+    await client.close()
+  }
 }
 
 // --- JMAP plumbing (test ingress: blob upload + Email/import) ---------------

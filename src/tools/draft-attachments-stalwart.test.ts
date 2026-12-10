@@ -61,7 +61,7 @@ import {
   makeJmapLive,
   threadMessageFind,
 } from '../jmap/index.ts'
-import { createDraft, createDraftInput } from './create-draft.ts'
+import { type CreateDraftReplay, createDraft, createDraftInput } from './create-draft.ts'
 import { attachmentsFromRecord, type DraftToolDeps } from './draft-common.ts'
 import { forwardMessage, forwardMessageInput } from './forward-message.ts'
 import { getDraft, getDraftInput } from './get-draft.ts'
@@ -157,6 +157,7 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
   let invoiceBase64: string
 
   const replays = createIdempotencyStore<string>()
+  const draftReplays = createIdempotencyStore<CreateDraftReplay>()
   const guard = createSendGuard()
   const ctx = () => ({ accountId, apiUrl, authorization })
   const toolCtx = { principal: '', token: TOKEN }
@@ -269,7 +270,7 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
   // The draftId is a token the draft carries as a keyword; `emailId` is the
   // message it names right now.
   const stage = async (args: Record<string, unknown>): Promise<{ draftId: string; emailId: string; text: string }> => {
-    const result = await createDraft(deps, replays, { ...toolCtx, args: createDraftInput.parse(args) })
+    const result = await createDraft(deps, draftReplays, { ...toolCtx, args: createDraftInput.parse(args) })
     expect(result.isError).toBeUndefined()
     const text = result.content[0]?.text ?? ''
     const draftId = DRAFT_ID_RE.exec(text)?.[1] ?? ''
@@ -707,7 +708,7 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
   test('an oversized attachment is refused up front, with nothing staged', async () => {
     const before = await idsIn(draftsId)
     const oversized = Buffer.alloc(MAX_ATTACHMENT_BYTES + 1024).toString('base64')
-    const result = await createDraft(deps, replays, {
+    const result = await createDraft(deps, draftReplays, {
       ...toolCtx,
       args: createDraftInput.parse({
         attachments: [{ content: oversized, filename: 'huge.bin' }],
@@ -725,7 +726,7 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
 
   test('an unknown blobId is refused by the server, and no draft is left behind', async () => {
     const before = await idsIn(draftsId)
-    const result = await createDraft(deps, replays, {
+    const result = await createDraft(deps, draftReplays, {
       ...toolCtx,
       args: createDraftInput.parse({
         attachments: [{ blobId: 'Gnot-a-real-blob', filename: 'ghost.pdf' }],
