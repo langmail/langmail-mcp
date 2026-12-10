@@ -17,6 +17,7 @@ from langmail import (
     PreprocessOptions,
     LlmContextOptions,
     RenderMode,
+    LinkMode,
     ParseError,
 )
 ```
@@ -71,6 +72,7 @@ PreprocessOptions(
     strip_quotes: bool = True,
     strip_signature: bool = True,
     max_body_length: int = 0,
+    links: LinkMode = LinkMode.Drop,
 )
 ```
 
@@ -78,7 +80,8 @@ PreprocessOptions(
 | --- | --- | --- |
 | strip_quotes | `True` | Remove quoted reply chains |
 | strip_signature | `True` | Remove the trailing signature block and footer boilerplate |
-| max_body_length | `0` | Truncate the body after N characters. `0` means no limit |
+| max_body_length | `0` | Truncate the body after N characters, link targets included. `0` means no limit |
+| links | `LinkMode.Drop` | `LinkMode.Drop` renders a link as its text only (`[Security & access]`); `LinkMode.Inline` keeps `http`, `https`, `mailto` and `tel` targets (`[Security & access](https://example.com/settings)`). See [Concepts, Links](/library/concepts#links) |
 
 ## preprocess_gmail()
 
