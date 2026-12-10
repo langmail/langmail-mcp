@@ -338,9 +338,9 @@ const answerReplay = async (
   const used = `idempotencyKey "${key}" was already used, for draft ${replayed.draftId}.`
   if (!record) {
     return errorResult(
-      `${used} That draft no longer exists: it was deleted (or sent from a mail app that removed it), so ` +
-        'nothing is waiting in Drafts. Nothing was staged by this call. To stage it again, call create_draft ' +
-        'with a new idempotencyKey.'
+      `${used} That draft no longer exists: it was deleted, or a mail app sent it or saved an edit of it as a ` +
+        'new message. Nothing was staged by this call. Check list_drafts for an edited copy before staging it ' +
+        'again; to stage it again, call create_draft with a new idempotencyKey.'
     )
   }
   if (!isDraft(record)) {

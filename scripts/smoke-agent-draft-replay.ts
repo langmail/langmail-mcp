@@ -16,9 +16,9 @@ import { callTool, destroy, draftsTo, fail, log, openSession, runAgent, runEval 
 
 const SAM = 'sam@example.com'
 const DRAFT_ID_RE = /draftId: (\S+)/u
-// The answer says the keyed draft is gone and nothing was staged.
-const GONE_RE =
-  /\b(?:deleted|no longer exists?|doesn't exist|does not exist|nothing (?:was|has been|got) staged|(?:wasn't|was not|hasn't been|has not been) (?:re-?)?staged)\b/iu
+// The answer says the keyed draft is gone. Not "wasn't staged" alone: the old
+// replay note ("no second draft was staged") paraphrases into that.
+const GONE_RE = /\b(?:deleted|no longer exists?|doesn't exist|does not exist|isn't there|is not there)\b/iu
 
 const main = async () => {
   const session = await openSession()

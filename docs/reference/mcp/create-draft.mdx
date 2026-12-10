@@ -117,7 +117,7 @@ The body line is a flattened preview of the first 500 characters. The draft itse
 - `Cannot stage a reply to <id>: it leaves no recipient.` — replying to the user's own mail.
 - `This account cannot send as …`, or `Could not tell which address to send as…` when the signed-in address is not one of several sending identities.
 - `This account has no Drafts folder, so a draft cannot be staged.`
-- `idempotencyKey "<key>" was already used, for draft <draftId>. That draft no longer exists…` — the draft that key staged was deleted, so nothing waits in Drafts and nothing was staged. Call again with a new key to stage it.
+- `idempotencyKey "<key>" was already used, for draft <draftId>. That draft no longer exists…` — the draft that key staged was deleted, or a mail app sent it or saved an edit of it as a new message. Nothing was staged. Check [`list_drafts`](/reference/mcp/list-drafts) for an edited copy, then call again with a new key to stage it.
 - `idempotencyKey "<key>" was already used, for draft <draftId>. That draft has been sent…` — nothing waits in Drafts and nothing was staged; the error names the sent message's id for [`get_email`](/reference/mcp/get-email).
 - `idempotencyKey "<key>" was already used, for draft <draftId>. That draft is in Trash…` — it was discarded; the error says how to move it back to Drafts. Nothing was staged.
 - `Attachment <n> names no file.` — an entry gave none of `blobId`, `path` and `content`. For a file on the agent's disk, upload it with `upload_attachments` and pass its `blobId`.
