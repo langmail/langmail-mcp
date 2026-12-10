@@ -1,0 +1,18 @@
+# langmail library
+
+> langmail is an open-source library for Node.js (`npm install langmail`), Python (`pip install langmail`) and Rust (`cargo add langmail`) that turns raw email into clean Markdown for LLMs.
+> Use it on raw RFC 5322 / `.eml` messages or Gmail API messages (`format: "full"`) going into a prompt; it does not send mail, fetch it from a server or edit MIME.
+> Core calls: `preprocess` (or `preprocessGmail` / `preprocess_gmail`), then `toLlmContext` / `to_llm_context` (Rust: `ProcessedEmail::to_llm_context`).
+
+## Docs
+
+- [The langmail library](https://docs.langmail.me/library/index.md): What the library is and what it returns. It runs in your own code, with no Langmail account.
+- [Installation](https://docs.langmail.me/library/installation.md): Install for Node.js, Python or Rust. All three run the same pipeline and return the same output.
+- [Quickstart](https://docs.langmail.me/library/quickstart.md): Clean your first email from a raw .eml file or a Gmail API message.
+- [Concepts](https://docs.langmail.me/library/concepts.md): The pipeline, the ProcessedEmail fields, rendering modes and caveats.
+
+## API reference
+
+- [TypeScript / Node.js](https://docs.langmail.me/library/api/typescript.md): preprocess, preprocessGmail, toLlmContext, their options and the ProcessedEmail type.
+- [Python](https://docs.langmail.me/library/api/python.md): preprocess, preprocess_gmail, to_llm_context, their options, ProcessedEmail and ParseError.
+- [Rust](https://docs.langmail.me/library/api/rust.md): The crate's public API at a glance, with links to docs.rs.
