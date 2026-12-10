@@ -67,7 +67,7 @@ To draft a reply, pass `inReplyTo`. The recipients, the `Re:` subject, and the `
 </ParamField>
 
 <ParamField body="idempotencyKey" type="string">
-  Client-chosen key that makes the call safe to retry: a repeat with the same key returns the first call's answer instead of staging a second draft. Up to 200 characters. Keys are scoped to the account **and to this tool** — reusing this key on [`send_draft`](/reference/mcp/send-draft) is not a retry. Remembered for 15 minutes.
+  Client-chosen key that makes the call safe to retry: a repeat with the same key returns the first call's answer instead of staging a second draft. If that draft has since been sent, deleted or moved to Trash, the repeat stages nothing and returns an error saying which (see Errors). Up to 200 characters. Keys are scoped to the account **and to this tool** — reusing this key on [`send_draft`](/reference/mcp/send-draft) is not a retry. Remembered for 15 minutes.
 </ParamField>
 
 ## Example
@@ -117,6 +117,9 @@ The body line is a flattened preview of the first 500 characters. The draft itse
 - `Cannot stage a reply to <id>: it leaves no recipient.` — replying to the user's own mail.
 - `This account cannot send as …`, or `Could not tell which address to send as…` when the signed-in address is not one of several sending identities.
 - `This account has no Drafts folder, so a draft cannot be staged.`
+- `idempotencyKey "<key>" was already used, for draft <draftId>. That draft no longer exists…` — the draft that key staged was deleted, so nothing waits in Drafts and nothing was staged. Call again with a new key to stage it.
+- `idempotencyKey "<key>" was already used, for draft <draftId>. That draft has been sent…` — nothing waits in Drafts and nothing was staged; the error names the sent message's id for [`get_email`](/reference/mcp/get-email).
+- `idempotencyKey "<key>" was already used, for draft <draftId>. That draft is in Trash…` — it was discarded; the error says how to move it back to Drafts. Nothing was staged.
 - `Attachment <n> names no file.` — an entry gave none of `blobId`, `path` and `content`. For a file on the agent's disk, upload it with `upload_attachments` and pass its `blobId`.
 - ``<file> gives `blobId` and `content`, so it is ambiguous which file was meant…`` — and likewise for any two of `blobId`, `path` and `content`.
 - `<path> was not found. …` — `path` matched nothing in the user's file storage; the refusal lists what the nearest folder holds. It also says a path on the agent's disk is not one.

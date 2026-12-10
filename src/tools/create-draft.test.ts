@@ -1,11 +1,22 @@
 import { describe, expect, test } from 'bun:test'
 
 import { createIdempotencyStore } from '../drafts/idempotency.ts'
-import { type BlobUploadParams, type DraftCreateParams, type EmailSubmissionCreateParams } from '../jmap/index.ts'
-import { createDraft, createDraftInput } from './create-draft.ts'
-import { type DraftDepsOptions, draftDeps, receivedMessage, TEST_PRINCIPAL } from './draft-test-fixtures.ts'
+import {
+  type BlobUploadParams,
+  type DraftCreateParams,
+  type EmailComposeRecord,
+  type EmailSubmissionCreateParams,
+} from '../jmap/index.ts'
+import { type CreateDraftReplay, createDraft, createDraftInput } from './create-draft.ts'
+import {
+  type DraftDepsOptions,
+  draftDeps,
+  receivedMessage,
+  stagedDraft,
+  TEST_PRINCIPAL,
+} from './draft-test-fixtures.ts'
 
-const store = () => createIdempotencyStore<string>()
+const store = () => createIdempotencyStore<CreateDraftReplay>()
 
 const DRAFT_ID_RE = /draftId: (\S+)/u
 
@@ -16,6 +27,34 @@ const run = async (args: Record<string, unknown>, opts: DraftDepsOptions = {}) =
     token: 'tok',
   })
   return { result, text: result.content[0]?.text ?? '' }
+}
+
+const keyedArgs = createDraftInput.parse({ idempotencyKey: 'k1', text: 'hi', to: ['nadia@example.org'] })
+
+// The keywords create_draft gives a draft it staged.
+const staged = (draftId: string): Record<string, boolean> => ({
+  $draft: true,
+  $seen: true,
+  [`$draftid:${draftId}`]: true,
+})
+
+// Stage a draft with an idempotencyKey, put whatever became of it on the
+// server (or nothing, for a deleted draft), and repeat the call.
+const keyedTwice = async (after: (draftId: string) => EmailComposeRecord | null) => {
+  const creates: DraftCreateParams[] = []
+  const records: Record<string, EmailComposeRecord> = {}
+  const replays = store()
+  const deps = draftDeps({ creates, records })
+  const ctx = { args: keyedArgs, principal: TEST_PRINCIPAL, token: 'tok' }
+
+  const first = await createDraft(deps, replays, ctx)
+  const draftId = DRAFT_ID_RE.exec(first.content[0]?.text ?? '')?.[1] ?? ''
+  const record = after(draftId)
+  if (record) {
+    records[record.id] = record
+  }
+  const second = await createDraft(deps, replays, ctx)
+  return { creates, draftId, first, second }
 }
 
 describe('createDraftInput schema', () => {
@@ -303,32 +342,80 @@ describe('createDraft', () => {
     expect(creates).toEqual([])
   })
 
-  test('replays the first answer for a repeated idempotencyKey instead of staging twice', async () => {
+  test('replays the first answer for a repeated idempotencyKey while its draft still waits in Drafts', async () => {
+    const replay = await keyedTwice((draftId) => stagedDraft({ id: 'dNew1', keywords: staged(draftId) }))
+
+    expect(replay.creates).toHaveLength(1)
+    expect(replay.second.isError).toBeFalsy()
+    expect(replay.second.content[0]?.text).toContain('Replayed')
+    expect(replay.second.content[0]?.text).toContain('No second draft was staged')
+    expect(DRAFT_ID_RE.exec(replay.second.content[0]?.text ?? '')?.[1]).toBe(replay.draftId)
+    expect(replay.first.content[0]?.text).not.toContain('Replayed')
+  })
+
+  test('a repeated idempotencyKey whose draft was deleted stages nothing and says so', async () => {
+    const replay = await keyedTwice(() => null)
+
+    expect(replay.creates).toHaveLength(1)
+    expect(replay.second.isError).toBe(true)
+    const text = replay.second.content[0]?.text ?? ''
+    expect(text).toContain(replay.draftId)
+    expect(text).toContain('deleted')
+    expect(text).toContain('Nothing was staged')
+    expect(text).toContain('new idempotencyKey')
+    expect(text).not.toContain('Draft staged')
+  })
+
+  test('a repeated idempotencyKey whose draft was sent stages nothing and names the sent message', async () => {
+    const replay = await keyedTwice((draftId) =>
+      stagedDraft({
+        id: 'eSent1',
+        keywords: { $seen: true, [`$draftid:${draftId}`]: true },
+        mailboxIds: { mbSent: true },
+      })
+    )
+
+    expect(replay.creates).toHaveLength(1)
+    expect(replay.second.isError).toBe(true)
+    const text = replay.second.content[0]?.text ?? ''
+    expect(text).toContain('has been sent')
+    expect(text).toContain('nothing is waiting in Drafts')
+    expect(text).toContain('get_email, passing id eSent1')
+    expect(text).not.toContain('Draft staged')
+  })
+
+  test('a repeated idempotencyKey whose draft is in Trash stages nothing and says how to restore it', async () => {
+    const replay = await keyedTwice((draftId) =>
+      stagedDraft({ id: 'dNew1', keywords: staged(draftId), mailboxIds: { mbTrash: true } })
+    )
+
+    expect(replay.creates).toHaveLength(1)
+    expect(replay.second.isError).toBe(true)
+    const text = replay.second.content[0]?.text ?? ''
+    expect(text).toContain('in Trash')
+    expect(text).toContain('move_emails, passing id dNew1')
+    expect(text).not.toContain('Draft staged')
+  })
+
+  test('a repeated idempotencyKey fails the call when the draft cannot be looked up', async () => {
     const creates: DraftCreateParams[] = []
     const replays = store()
     const deps = draftDeps({ creates })
-    const args = createDraftInput.parse({ idempotencyKey: 'k1', text: 'hi', to: ['nadia@example.org'] })
-    const ctx = { args, principal: TEST_PRINCIPAL, token: 'tok' }
+    const ctx = { args: keyedArgs, principal: TEST_PRINCIPAL, token: 'tok' }
+    await createDraft(deps, replays, ctx)
+    deps.emailComposeGet = () => Promise.reject(new Error('JMAP unreachable'))
 
-    const first = await createDraft(deps, replays, ctx)
-    const second = await createDraft(deps, replays, ctx)
-
+    await expect(createDraft(deps, replays, ctx)).rejects.toThrow('JMAP unreachable')
     expect(creates).toHaveLength(1)
-    expect(second.content[0]?.text).toContain('Replayed')
-    expect(DRAFT_ID_RE.exec(second.content[0]?.text ?? '')?.[1]).toBe(
-      DRAFT_ID_RE.exec(first.content[0]?.text ?? '')?.[1]
-    )
-    expect(first.content[0]?.text).not.toContain('Replayed')
   })
 
   test('scopes idempotency keys by principal', async () => {
     const creates: DraftCreateParams[] = []
     const replays = store()
     const deps = draftDeps({ creates })
-    const args = createDraftInput.parse({ idempotencyKey: 'k1', text: 'hi', to: ['nadia@example.org'] })
 
-    await createDraft(deps, replays, { args, principal: TEST_PRINCIPAL, token: 'tok' })
-    await createDraft(deps, replays, { args, principal: 'other@langmail.me', token: 'tok2' })
+    await createDraft(deps, replays, { args: keyedArgs, principal: TEST_PRINCIPAL, token: 'tok' })
+    await createDraft(deps, replays, { args: keyedArgs, principal: 'other@langmail.me', token: 'tok2' })
 
     expect(creates).toHaveLength(2)
   })
