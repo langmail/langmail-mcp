@@ -27,6 +27,7 @@ Raw emails are noisy. They contain quoted reply chains, signatures, tracking pix
 langmail removes it in two steps. `preprocess()` parses the raw email and strips everything irrelevant. `toLlmContext()` renders the result as a clean, deterministic text block for a prompt.
 
 - **HTML to Markdown:** converts HTML email bodies to clean Markdown, keeping their semantic structure and stripping tracking pixels.
+- **Hidden-text removal:** drops text the reader never sees, such as `display:none` preheaders and `font-size:0` prompt injections, so it never reaches your model.
 - **Reply detection:** identifies and removes quoted content from Gmail, Outlook, Apple Mail and non-standard clients.
 - **Signature stripping:** removes email signatures and trailing footer boilerplate (unsubscribe links, "You are receiving this", the sender's address) with heuristic pattern matching, without machine learning or training data.
 - **CTA extraction:** finds the primary call to action by its position and structure, and returns it as structured data your model can act on.
@@ -97,7 +98,7 @@ Tokens per email (`o200k_base`), as [`bench/run.sh`](https://github.com/langmail
 
 {/* TODO(langmail/langmail#68): paste the table bench/run.sh prints here before merge */}
 
-What langmail does not clean yet: quoted replies under non-English Outlook headers ([#64](https://github.com/langmail/langmail/issues/64)) and in English Outlook HTML replies ([#78](https://github.com/langmail/langmail/issues/78), `outlook-scope-change.eml` in the table), text hidden with CSS such as `display:none` ([#65](https://github.com/langmail/langmail/issues/65)), and footer boilerplate like unsubscribe links ([#66](https://github.com/langmail/langmail/issues/66)). Where the emails in the table contain them, langmail saves less.
+What langmail does not clean yet: quoted replies under non-English Outlook headers ([#64](https://github.com/langmail/langmail/issues/64)) and in English Outlook HTML replies ([#78](https://github.com/langmail/langmail/issues/78), `outlook-scope-change.eml` in the table), and footer boilerplate like unsubscribe links ([#66](https://github.com/langmail/langmail/issues/66)). Where the emails in the table contain them, langmail saves less.
 
 Reproduce it with `bench/run.sh` from a clone of [langmail](https://github.com/langmail/langmail) ([`bench/README.md`](https://github.com/langmail/langmail/tree/main/bench)).
 
