@@ -4,7 +4,8 @@
 # container and its volumes.
 #
 # Stalwart's HTTP, JMAP and admin listener is container port 8080, mapped to
-# 9090 on the host. STALWART_RECOVERY_ADMIN pins the admin, so the Basic auth
+# 9090 on the host. Its IMAPS listener, 993, is 9993 on the host, for the tests
+# that read a staged draft the way a mail client does. STALWART_RECOVERY_ADMIN pins the admin, so the Basic auth
 # header is always base64("admin:devpassword").
 #
 # STALWART_HOSTNAME and STALWART_PUBLIC_URL are read on first boot. PUBLIC_URL
@@ -28,6 +29,7 @@ services:
     restart: unless-stopped
     ports:
       - "9090:8080"
+      - "9993:993"
     environment:
       STALWART_RECOVERY_ADMIN: "admin:devpassword"
       STALWART_HOSTNAME: "127.0.0.1"

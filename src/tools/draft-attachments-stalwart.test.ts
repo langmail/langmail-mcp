@@ -40,6 +40,7 @@ import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
 import { createIdempotencyStore } from '../drafts/idempotency.ts'
 import { createSendGuard } from '../drafts/send-guard.ts'
 import { createFilesClient, type FilesClient } from '../files/webdav.ts'
+import { openImap } from '../imap-test-client.ts'
 import {
   blobDownload,
   blobRead,
@@ -61,6 +62,7 @@ import {
   makeJmapLive,
   threadMessageFind,
 } from '../jmap/index.ts'
+import { untilIndexed } from '../search-index-test-wait.ts'
 import { type CreateDraftReplay, createDraft, createDraftInput } from './create-draft.ts'
 import { attachmentsFromRecord, type DraftToolDeps } from './draft-common.ts'
 import { forwardMessage, forwardMessageInput } from './forward-message.ts'
@@ -74,6 +76,9 @@ const ADMIN_URL = process.env.STALWART_ADMIN_URL
 const ADMIN_AUTH =
   process.env.STALWART_ADMIN_AUTHORIZATION ?? `Basic ${Buffer.from('admin:devpassword').toString('base64')}`
 const DOMAIN = 'langmail.me'
+// The dev Stalwart's IMAPS listener, as infra/dev/stalwart/docker-compose.yml
+// maps it on the host.
+const IMAP_PORT = Number(process.env.STALWART_IMAP_PORT ?? 9993)
 const TOKEN = 'e2e-basic-auth' // ignored — the deps pin Basic auth (see header)
 
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:mail']
@@ -104,6 +109,8 @@ const CONTRACT_LINE_RE = /contract\.pdf — application\/pdf,[^\n]*blobId: (\S+)
 // The blobId get_draft prints for an attached file, which is the handle an
 // update_draft that keeps that file has to pass back.
 const DRAFT_BLOB_ID_RE = /blobId: (\S+)/u
+// The encoded size an IMAP BODYSTRUCTURE gives the one base64 part of a draft.
+const BODYSTRUCTURE_SIZE_RE = /"base64" (\d+)/u
 
 // Base64 wrapped at 76 columns, as RFC 2045 §6.8 wants it inside MIME.
 const base64Lines = (bytes: Uint8Array): string =>
@@ -139,6 +146,8 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
   const localPart = `mcp-draft-att-e2e-${run}`
   let address: string
   let authorization: string
+  // The app password, which IMAP logs in with.
+  let password: string
   let accountId: string
   let apiUrl: string
   let downloadUrl: string
@@ -302,6 +311,7 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
       throw new Error(`app password not created: ${JSON.stringify(minted)}`)
     }
     address = `${localPart}@${DOMAIN}`
+    password = secret
     authorization = `Basic ${Buffer.from(`${address}:${secret}`).toString('base64')}`
     toolCtx.principal = address
 
@@ -813,5 +823,158 @@ live('draft attachments against live Stalwart — attach, forward, edit, send', 
     const unzipped = unzipSync(new Uint8Array(await res.arrayBuffer()))
     expect(Object.keys(unzipped).sort()).toEqual(['a.pdf', 'b.txt'])
     expect(unzipped['a.pdf']).toEqual(invoiceBytes)
+  })
+
+  // --- what a mail client is served over IMAP (langmail/platform#1655) -------
+  //
+  // A person reviews a staged draft in their own mail client, which reads it
+  // over IMAP. Apple Mail showed such a draft's attachment as "Downloading"
+  // for good, then saved the draft back with the file at 0 bytes. Each case
+  // below stages a draft one way and reads it the way a client does: the
+  // structure first, then the attachment part, whole and in the 32 KB pieces
+  // clients fetch, encoded and decoded (BINARY), and the text part.
+
+  // About the size of the PDF in the report, so a part spans several of the
+  // partial fetches a client makes. The fixture's own bytes lead, so it is
+  // still a PDF; the rest is a fixed pattern, so a failure reproduces.
+  const REPORT_SIZE = 104 * 1024
+  const reportSizedPdf = (): Uint8Array<ArrayBuffer> => {
+    const bytes = new Uint8Array(REPORT_SIZE)
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = (i * 31 + 7) % 256
+    }
+    bytes.set(invoiceBytes, 0)
+    return bytes
+  }
+
+  const PARTIAL_BYTES = 32 * 1024
+
+  // Read the draft with this subject over IMAP and check what a client gets.
+  // `textPart` and `filePart` are the IMAP part numbers of the text/plain part
+  // and the attachment.
+  const expectServedOverImap = async (p: {
+    bytes: Uint8Array<ArrayBuffer>
+    filePart: string
+    subject: string
+    text: string
+    textPart: string
+  }): Promise<void> => {
+    const imap = await openImap({
+      host: new URL(ADMIN_URL as string).hostname,
+      mailbox: 'Drafts',
+      password,
+      port: IMAP_PORT,
+      user: address,
+    })
+    try {
+      const uids = await untilIndexed(
+        () => imap.searchSubject(p.subject),
+        (found) => found.length > 0,
+        `IMAP search for "${p.subject}"`
+      )
+      expect(uids).toHaveLength(1)
+      const uid = uids[0] ?? 0
+
+      // The structure names the part as an attachment with its real encoded size.
+      const structure = await imap.run(`UID FETCH ${uid} (BODYSTRUCTURE)`)
+      const encoded = new Uint8Array((await imap.fetchSection(uid, `BODY.PEEK[${p.filePart}]`)) ?? [])
+      expect(encoded.length).toBeGreaterThan(0)
+      expect(Number(BODYSTRUCTURE_SIZE_RE.exec(structure)?.[1])).toBe(encoded.length)
+      expect(new Uint8Array(Buffer.from(Buffer.from(encoded).toString('latin1'), 'base64'))).toEqual(p.bytes)
+
+      // The same part in the pieces a client asks for, reassembled.
+      const pieces: Uint8Array[] = []
+      for (let offset = 0; offset < encoded.length; offset += PARTIAL_BYTES) {
+        const piece = await imap.fetchSection(uid, `BODY.PEEK[${p.filePart}]<${offset}.${PARTIAL_BYTES}>`)
+        pieces.push(piece ?? Buffer.alloc(0))
+      }
+      expect(new Uint8Array(Buffer.concat(pieces))).toEqual(encoded)
+
+      // Decoded by the server, when it offers BINARY (RFC 3516).
+      if ((await imap.run('CAPABILITY')).includes(' BINARY')) {
+        expect(new Uint8Array((await imap.fetchSection(uid, `BINARY.PEEK[${p.filePart}]`)) ?? [])).toEqual(p.bytes)
+        expect(await imap.run(`UID FETCH ${uid} (BINARY.SIZE[${p.filePart}])`)).toContain(
+          `BINARY.SIZE[${p.filePart}] ${p.bytes.length}`
+        )
+      }
+
+      // The text part holds the draft's text.
+      const text = await imap.fetchSection(uid, `BODY.PEEK[${p.textPart}]`)
+      expect(text?.toString('utf8').trim()).toBe(p.text)
+    } finally {
+      imap.close()
+    }
+  }
+
+  test('over IMAP, a file uploaded and attached by blobId is served whole', async () => {
+    const bytes = reportSizedPdf()
+    const uploadTickets = createUploadTicketStore()
+    const upload = createAttachmentUpload(
+      {
+        getSession: () => Promise.resolve({ apiUrl, downloadUrl, primaryAccounts: {}, uploadUrl }),
+        resolveAccountId: () => Promise.resolve(accountId),
+      },
+      uploadTickets
+    )
+    const { token } = uploadTickets.mint({
+      accountId,
+      authorization,
+      filename: 'Angebot-2026.pdf',
+      type: 'application/pdf',
+    })
+    const res = await upload(
+      token,
+      new Request('http://mcp.test/attachments/uploads/t', { body: bytes, method: 'PUT' })
+    )
+    expect(res.status).toBe(200)
+    const uploaded = (await res.json()) as { blobId: string; filename: string; mimeType: string }
+    const subject = `IMAP blobId ${run}`
+    await stage({
+      attachments: [{ blobId: uploaded.blobId, filename: uploaded.filename, mimeType: uploaded.mimeType }],
+      subject,
+      text: 'The offer is attached.',
+      to: [CORRESPONDENT],
+    })
+    await expectServedOverImap({ bytes, filePart: '2', subject, text: 'The offer is attached.', textPart: '1' })
+  })
+
+  test('over IMAP, a file attached by path is served whole', async () => {
+    const bytes = reportSizedPdf()
+    await files.write(authorization, ['Angebot-imap.pdf'], bytes, {
+      condition: { create: true },
+      contentType: 'application/pdf',
+    })
+    const subject = `IMAP path ${run}`
+    await stage({ attachments: [{ path: '/Angebot-imap.pdf' }], subject, text: 'From my files.', to: [CORRESPONDENT] })
+    await expectServedOverImap({ bytes, filePart: '2', subject, text: 'From my files.', textPart: '1' })
+  })
+
+  test('over IMAP, a file attached as content is served whole', async () => {
+    const bytes = reportSizedPdf()
+    const subject = `IMAP content ${run}`
+    await stage({
+      attachments: [{ content: Buffer.from(bytes).toString('base64'), filename: 'generated.pdf' }],
+      subject,
+      text: 'Generated just now.',
+      to: [CORRESPONDENT],
+    })
+    await expectServedOverImap({ bytes, filePart: '2', subject, text: 'Generated just now.', textPart: '1' })
+  })
+
+  test('over IMAP, a draft edited with update_draft still serves its file whole', async () => {
+    const bytes = reportSizedPdf()
+    const { draftId } = await stage({
+      attachments: [{ content: Buffer.from(bytes).toString('base64'), filename: 'edited.pdf' }],
+      subject: `IMAP before edit ${run}`,
+      text: 'First wording.',
+      to: [CORRESPONDENT],
+    })
+    const subject = `IMAP after edit ${run}`
+    const edited = await updateDraft(deps, {
+      args: updateDraftInput.parse({ draftId, subject, text: 'Second wording.' }),
+      ...toolCtx,
+    })
+    expect(edited.isError).toBeUndefined()
+    await expectServedOverImap({ bytes, filePart: '2', subject, text: 'Second wording.', textPart: '1' })
   })
 })
