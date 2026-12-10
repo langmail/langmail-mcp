@@ -59,6 +59,7 @@
     "smoke:agent-contact-role": "bun run scripts/smoke-agent-contact-role.ts",
     "smoke:agent-contact-role-record": "bun run scripts/smoke-agent-contact-role-record.ts",
     "smoke:agent-create-task": "bun run scripts/smoke-agent-create-task.ts",
+    "smoke:agent-draft-replay": "bun run scripts/smoke-agent-draft-replay.ts",
     "smoke:agent-files": "bun run scripts/smoke-agent-files.ts",
     "smoke:agent-files-empty": "bun run scripts/smoke-agent-files-empty.ts",
     "smoke:agent-files-mail": "bun run scripts/smoke-agent-files-mail.ts",
