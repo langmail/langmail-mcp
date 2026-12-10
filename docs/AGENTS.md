@@ -46,7 +46,10 @@ together.
 - Every page needs `title` and `description` frontmatter (`description`
   feeds SEO and the generated `llms.txt`).
 - Voice: calm, exact, no hype; second person; sentence-case headings.
-- Do not hand-author `llms.txt`: Mintlify generates it.
+- Do not hand-author the root `llms.txt`: Mintlify generates it.
+  `library/llms.txt` is the exception, written by hand: the library's own
+  index for coding agents, which the langmail README links. A change to a
+  library page's title, URL or description updates it.
 
 ## Deployment
 

@@ -18,7 +18,7 @@ Raw email bytes go in, and a structured `ProcessedEmail` comes out. The pipeline
 5. **HTML to Markdown:** converts HTML to Markdown, keeping the structure (headings, lists, links with anchor text) and dropping presentational noise.
 6. **CTA extraction:** extracts the primary call-to-action link from the HTML (after the invisible-character and hidden-text steps), from JSON-LD when the message has it and by heuristic scoring otherwise. It runs on the HTML before stripping, so the result does not depend on where quotes and the signature start.
 7. **Quote stripping:** removes reply chains from Gmail, Outlook and Apple Mail, and common ad-hoc markers (`On <date>, <sender> wrote:` and similar), from the body.
-8. **Signature stripping:** removes a trailing signature, detected heuristically, and returns it in a separate `signature` field.
+8. **Footer and signature stripping:** drops trailing footer boilerplate (unsubscribe and preference links, "You are receiving this because…", the sender's postal address and copyright line), then removes a trailing signature, detected heuristically, and returns it in a separate `signature` field. A lone unsubscribe link, or an address that is not part of such a footer, stays in the body.
 9. **Thread extraction:** extracts quoted replies from HTML `<blockquote>` blocks into `threadMessages`, oldest first.
 
 ## ProcessedEmail
@@ -27,7 +27,7 @@ Raw email bytes go in, and a structured `ProcessedEmail` comes out. The pipeline
 
 | Field | Meaning | Empty when |
 | --- | --- | --- |
-| body | Cleaned body text, quotes and signature removed | the source had no body |
+| body | Cleaned body text, quotes, footer and signature removed | the source had no body |
 | subject | Subject line | absent on the source message |
 | from | Sender address | absent on the source message |
 | to | Recipient addresses | no `To:` header present |
