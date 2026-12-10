@@ -171,8 +171,7 @@ repository's own conventions for tools are in `docs/tool-conventions.md`.
 
 - The mode is `McpHandlerConfig.mode` (`src/mode.ts`), set by the entrypoint,
   never guessed from environment variables. A tool whose wording or schema
-  differs takes a `mode` argument that defaults to `hosted`; today
-  `search_emails` and the contact tools.
+  differs takes a `mode` argument that defaults to `hosted`.
 - No self-hosted tool text names Langmail; `src/mcp/instructions.test.ts`
   checks it.
 - Over stdio, stdout is the protocol: log through `logger`, which the
