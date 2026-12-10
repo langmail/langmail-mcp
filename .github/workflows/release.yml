@@ -108,27 +108,54 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       # `up -d` returns once the container exists, so Stalwart boots while
       # `bun install` runs.
+      # A second, throwaway Stalwart gets an OIDC auth directory, the shape
+      # production has, so the file tests check the hosted bearer too
+      # (src/files/files-stalwart.test.ts, header). It uses the compose
+      # file's pinned dev admin, not a secret.
       - name: Start Stalwart
         run: |
-          STALWART_VERSION=$(jq -r .stalwart infra/dev/stalwart/version.json) \
-            docker compose -f infra/dev/stalwart/docker-compose.yml up -d
+          version=$(jq -r .stalwart infra/dev/stalwart/version.json)
+          STALWART_VERSION=$version docker compose -f infra/dev/stalwart/docker-compose.yml up -d
+          docker run -d --name stalwart-oidc --network stalwart_default -p 9191:8080 \
+            -e STALWART_RECOVERY_ADMIN=admin:devpassword -e STALWART_HOSTNAME=127.0.0.1 \
+            -e STALWART_PUBLIC_URL=http://127.0.0.1:9191 "stalwartlabs/stalwart:v$version"
       - run: bun install --frozen-lockfile
       - name: Wait for Stalwart
         run: |
-          for _ in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9090/jmap/session || true)
-            if [ "$code" = "401" ] || [ "$code" = "200" ]; then echo "stalwart up (HTTP $code)"; exit 0; fi
-            sleep 2
+          for target in stalwart-dev:9090 stalwart-oidc:9191; do
+            name=${target%:*}; port=${target#*:}
+            for _ in $(seq 1 30); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/jmap/session" || true)
+              if [ "$code" = "401" ] || [ "$code" = "200" ]; then echo "$name up (HTTP $code)"; continue 2; fi
+              sleep 2
+            done
+            echo "$name did not become ready"; docker logs "$name"; exit 1
           done
-          echo "stalwart did not become ready"; docker logs stalwart-dev; exit 1
       # Finishes first-boot setup and creates the domain the tests provision
       # their throwaway accounts under.
       - run: bun run stalwart:setup
         env:
           STALWART_ADMIN_URL: http://127.0.0.1:9090
+      # Stalwart reads the issuer's discovery document when its config loads,
+      # so the fake issuer serves while setup builds the directory, on the
+      # address the container reaches the runner on. The test then serves its
+      # own on the same port, so this one stops with the step.
+      - name: Set up the OIDC Stalwart
+        run: |
+          gateway=$(docker network inspect stalwart_default -f '{{(index .IPAM.Config 0).Gateway}}')
+          [ -n "$gateway" ] || { docker network inspect stalwart_default; exit 1; }
+          export STALWART_OIDC_ISSUER_URL="http://$gateway:9555"
+          bun run src/test-support/fake-oidc-issuer.ts &
+          issuer=$!
+          trap 'kill "$issuer"' EXIT
+          bun run stalwart:setup
+        env:
+          STALWART_ADMIN_URL: http://127.0.0.1:9191
+          STALWART_CONTAINER: stalwart-oidc
       - run: bun run test:stalwart
         env:
           STALWART_ADMIN_URL: http://127.0.0.1:9090
+          STALWART_OIDC_URL: http://127.0.0.1:9191
           # The dev container's pinned admin, base64("admin:devpassword"), not
           # a secret (infra/dev/stalwart/docker-compose.yml).
           STALWART_ADMIN_AUTHORIZATION: "Basic YWRtaW46ZGV2cGFzc3dvcmQ="

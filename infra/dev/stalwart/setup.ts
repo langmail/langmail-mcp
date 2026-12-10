@@ -21,7 +21,8 @@
 //   8. With STALWART_OIDC_ISSUER_URL set (process-compose does), make Better Auth
 //      the sole auth directory — the same shape
 //      infra/bootstrap/08-oidc-directory.json.tmpl gives production, so MCP
-//      bearer tokens validate locally. Skipped in CI (no issuer there).
+//      bearer tokens validate locally. CI does it only on a second container
+//      (.github/workflows/release.yml, job stalwart).
 //
 // Idempotent: re-running once set up is a no-op. Talks raw JMAP (the admin
 // contract) so the harness needs no stalwart-cli — see stalwart-admin-contract.md.
@@ -445,7 +446,7 @@ async function main(): Promise<void> {
   if (oidcIssuerUrl) {
     restarted = await applyOidcDirectory(session, oidcIssuerUrl)
   } else {
-    console.log('\nℹ️  STALWART_OIDC_ISSUER_URL not set — internal directory stays primary (CI mode).')
+    console.log('\nℹ️  STALWART_OIDC_ISSUER_URL not set — internal directory stays primary.')
   }
   if (!restarted && (tracerChanged || corsChanged || vCardChanged || editionChanged)) {
     // applyOidcDirectory restarts only when it changed something; otherwise
