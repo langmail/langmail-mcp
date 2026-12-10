@@ -73,4 +73,4 @@ By default a link renders as its text in brackets, `[Security & access]`, withou
 - **Quote detection is heuristic.** It is accurate for Gmail, Outlook and Apple Mail, and less so for non-standard clients. If precision matters, check the output before you pass it to a production model.
 - **The Gmail adapter decodes bodies as UTF-8.** It does not read the `charset` parameter of each part, so legacy encodings come out garbled. Raw MIME input is decoded with each part's charset.
 - **Attachments are skipped.** langmail is a text pipeline and does not extract binary parts.
-- **URLs are stripped from the body; anchor text is kept.** This keeps the body readable for the model. The one exception is `primaryCta`, which keeps its URL.
+- **By default, URLs are stripped from the body and anchor text is kept.** This keeps the body readable for the model. `links: Inline` keeps them (see [Links](#links)), and `primaryCta` always keeps its URL.
