@@ -53,3 +53,7 @@ The URLs are credentials: do not show them to the user or paste them anywhere el
 ## Errors
 
 From the tool, per file, under `Not issued`: a name already taken, a name with a slash, or a declared size over 25 MB. The call is an error, with no URL issued, when no file gets a URL, when the folder is not found, or when the declared sizes together do not fit in the storage's free space.
+
+From the upload URL (JSON with `error` and `message`), besides the answers under How the URL works:
+
+- `503 busy` — the server is handling too many uploads at once. Nothing was saved, the URL still works, and a `Retry-After` header says how many seconds to wait before retrying the same URL.

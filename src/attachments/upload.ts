@@ -12,6 +12,12 @@
 //
 // Logging carries only status/size — never tokens or filenames (REVIEW.md: no
 // PII in logs).
+//
+// Buffering whole bodies is bounded across the process by an upload budget
+// (langmail/langmail-mcp#142): each upload reserves its declared size, or the
+// ticket's limit when it declares none, before its ticket is spent, and an
+// upload that does not fit is turned away with `503 busy` and a URL that still
+// works, so many uploads at once cannot run the server out of memory.
 
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
 import { conditionHeaders, MAX_FILE_BYTES, unansweredWrite, writeStatusMessage } from '../files/webdav.ts'
@@ -46,9 +52,43 @@ const FILE_REQUEST_TIMEOUT_MS = 60_000
 export const attachEntry = (blobId: string, filename: string, mimeType: string): string =>
   JSON.stringify({ blobId, filename, mimeType })
 
-const json = (body: Record<string, unknown>, status: number): Response =>
+// The bytes all upload bodies may hold at once: eight full-size uploads. An
+// upload briefly holds about twice its size while readCapped joins its chunks,
+// so the peak is near 400 MB; sized to fit the hosted container's memory with
+// room for everything else.
+export const UPLOAD_BUDGET_BYTES = 200 * 1024 * 1024
+
+// Seconds a `busy` answer asks the client to wait before retrying.
+const BUSY_RETRY_SECONDS = 5
+
+export interface UploadBudget {
+  release(bytes: number): void
+  // Holds `bytes` of the budget; false, holding nothing, when they don't fit.
+  reserve(bytes: number): boolean
+}
+
+export const createUploadBudget = (maxBytes: number): UploadBudget => {
+  let held = 0
+  return {
+    release: (bytes) => {
+      held -= bytes
+    },
+    reserve: (bytes) => {
+      if (held + bytes > maxBytes) {
+        return false
+      }
+      held += bytes
+      return true
+    },
+  }
+}
+
+// One budget for the process, shared by every handler that does not bring its own.
+const processBudget = createUploadBudget(UPLOAD_BUDGET_BYTES)
+
+const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}): Response =>
   new Response(`${JSON.stringify(body)}\n`, {
-    headers: { 'cache-control': 'no-store', 'content-type': 'application/json' },
+    headers: { 'cache-control': 'no-store', 'content-type': 'application/json', ...headers },
     status,
   })
 
@@ -90,6 +130,28 @@ const tooLarge = (ticket: UploadTicket, spent: boolean): Response =>
   )
 
 const limitFor = (ticket: UploadTicket): number => ('fileUrl' in ticket ? MAX_FILE_BYTES : MAX_ATTACHMENT_BYTES)
+
+// Refused before the ticket is spent, like a declared oversize body: the
+// refusal has nothing to do with the file, so the same URL is retried.
+const busy = (): Response =>
+  json(
+    {
+      error: 'busy',
+      message:
+        'The server is handling too many uploads right now, so nothing was stored. ' +
+        'Retry this same URL in a few seconds; it still works.',
+    },
+    503,
+    { 'retry-after': String(BUSY_RETRY_SECONDS) }
+  )
+
+// What an upload reserves: its declared Content-Length, or the ticket's limit
+// when it declares none (or one that is not a byte count).
+const reservationFor = (req: Request, limit: number): number => {
+  const declared = req.headers.get('content-length')
+  const bytes = declared === null || declared.trim() === '' ? Number.NaN : Number(declared)
+  return Number.isSafeInteger(bytes) && bytes >= 0 ? Math.min(bytes, limit) : limit
+}
 
 // Stalwart's answer to a refused write, as the error code the agent reads.
 const FILE_ERRORS: Record<number, string> = {
@@ -152,8 +214,8 @@ const writeFile = async (ticket: FileUploadTicket, bytes: Uint8Array): Promise<R
 }
 
 // The body, or null once it runs past `limit` — read chunk by chunk, so an
-// oversized upload that lied about (or omitted) its Content-Length is cut off
-// at the cap rather than buffered whole.
+// upload that lied about (or omitted) its Content-Length is cut off at what it
+// reserved rather than buffered whole.
 const readCapped = async (body: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array | null> => {
   const chunks: Uint8Array[] = []
   let total = 0
@@ -167,55 +229,86 @@ const readCapped = async (body: ReadableStream<Uint8Array>, limit: number): Prom
   return Buffer.concat(chunks)
 }
 
-export const createAttachmentUpload = (live: JmapLive, tickets: UploadTicketStore): AttachmentUpload => {
+export const createAttachmentUpload = (
+  live: JmapLive,
+  tickets: UploadTicketStore,
+  budget: UploadBudget = processBudget
+): AttachmentUpload => {
   return async (token, req) => {
     // Unknown, used, and expired tokens are indistinguishable on purpose.
     const looked = tickets.lookup(token)
     if (!looked) {
       return notFound()
     }
+    const limit = limitFor(looked)
     // Refused before the ticket is spent, so a caller who picked the wrong
     // file can retry the same URL with the right one.
-    if (Number(req.headers.get('content-length') ?? 0) > limitFor(looked)) {
+    if (Number(req.headers.get('content-length') ?? 0) > limit) {
       return tooLarge(looked, false)
     }
-    const ticket = tickets.take(token)
-    if (!ticket) {
-      return notFound()
+    const reserved = reservationFor(req, limit)
+    if (!budget.reserve(reserved)) {
+      logger.warn({ reserved, status: 503 }, 'upload refused: budget full')
+      return busy()
     }
-    let bytes: Uint8Array | null
     try {
-      bytes = req.body ? await readCapped(req.body, limitFor(ticket)) : new Uint8Array()
-    } catch (err) {
-      // The client went away mid-PUT (reset, curl killed). Routine on a flaky
-      // network, so a warn and a plain answer rather than the server's
-      // error-level handler and an error-tracking alert.
-      logger.warn({ ...describeError(err), status: 400 }, 'attachment upload body incomplete')
-      return json(
-        {
-          error: 'incomplete',
-          message: `The upload was cut off before it finished, so nothing was stored. ${usedNow(ticket)}`,
-        },
-        400
-      )
+      const ticket = tickets.take(token)
+      if (!ticket) {
+        return notFound()
+      }
+      return await redeem(live, ticket, req, reserved)
+    } finally {
+      budget.release(reserved)
     }
-    if (!bytes) {
+  }
+}
+
+// Read the body, at most `reserved` bytes of it, and store it as the ticket says.
+const redeem = async (live: JmapLive, ticket: UploadTicket, req: Request, reserved: number): Promise<Response> => {
+  let bytes: Uint8Array | null
+  try {
+    bytes = req.body ? await readCapped(req.body, reserved) : new Uint8Array()
+  } catch (err) {
+    // The client went away mid-PUT (reset, curl killed). Routine on a flaky
+    // network, so a warn and a plain answer rather than the server's
+    // error-level handler and an error-tracking alert.
+    logger.warn({ ...describeError(err), status: 400 }, 'attachment upload body incomplete')
+    return json(
+      {
+        error: 'incomplete',
+        message: `The upload was cut off before it finished, so nothing was stored. ${usedNow(ticket)}`,
+      },
+      400
+    )
+  }
+  if (!bytes) {
+    // Past the ticket's limit it is too large; short of it, the body ran past
+    // the Content-Length it declared, which the HTTP servers we run on already
+    // refuse, so this answer is a backstop.
+    if (reserved >= limitFor(ticket)) {
       return tooLarge(ticket, true)
     }
-    // An empty attachment is a mistake; an empty file is a file.
-    if (bytes.byteLength === 0 && !('fileUrl' in ticket)) {
-      return json(
-        {
-          error: 'empty',
-          message:
-            'The upload had no bytes, so nothing was stored. Send the file as the request body, e.g. ' +
-            `curl -T '<file>' '<url>'. ${usedNow(ticket)}`,
-        },
-        400
-      )
-    }
-    return 'fileUrl' in ticket ? writeFile(ticket, bytes) : storeBlob(live, ticket, bytes)
+    return json(
+      {
+        error: 'bad_length',
+        message: `The upload was longer than its Content-Length, so nothing was stored. ${usedNow(ticket)}`,
+      },
+      400
+    )
   }
+  // An empty attachment is a mistake; an empty file is a file.
+  if (bytes.byteLength === 0 && !('fileUrl' in ticket)) {
+    return json(
+      {
+        error: 'empty',
+        message:
+          'The upload had no bytes, so nothing was stored. Send the file as the request body, e.g. ' +
+          `curl -T '<file>' '<url>'. ${usedNow(ticket)}`,
+      },
+      400
+    )
+  }
+  return 'fileUrl' in ticket ? writeFile(ticket, bytes) : storeBlob(live, ticket, bytes)
 }
 
 // An attachment ticket's store: the body as a blob in the ticket's account.

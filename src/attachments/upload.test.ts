@@ -3,7 +3,7 @@ import { describe, expect, mock, test } from 'bun:test'
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
 import { MAX_FILE_BYTES } from '../files/webdav.ts'
 import { type JmapLive } from '../jmap/index.ts'
-import { createAttachmentUpload } from './upload.ts'
+import { createAttachmentUpload, createUploadBudget, type UploadBudget } from './upload.ts'
 import { createUploadTicketStore, type FileUploadTicketInput, type UploadTicketInput } from './upload-tickets.ts'
 
 const STALWART = 'https://mail.example.com'
@@ -306,5 +306,178 @@ describe('file upload', () => {
     expect(res.status).toBe(413)
     expect(((await res.json()) as { message: string }).message).toContain("a file in the user's files can be")
     expect(f).not.toHaveBeenCalled()
+  })
+})
+
+describe('upload budget', () => {
+  const FILE_URL = `${STALWART}/dav/file/ada%40example.com/Scans/scan.pdf`
+
+  // A budget that records what it holds, so a test can see it come back to zero.
+  const recording = (maxBytes: number) => {
+    const inner = createUploadBudget(maxBytes)
+    let held = 0
+    const budget: UploadBudget = {
+      release: (bytes) => {
+        held -= bytes
+        inner.release(bytes)
+      },
+      reserve: (bytes) => {
+        const ok = inner.reserve(bytes)
+        if (ok) {
+          held += bytes
+        }
+        return ok
+      },
+    }
+    return { budget, held: () => held }
+  }
+
+  const setupBudget = (maxBytes: number) => {
+    const tickets = createUploadTicketStore()
+    const rec = recording(maxBytes)
+    const upload = createAttachmentUpload(live, tickets, rec.budget)
+    const mintAttachment = () => tickets.mint(INPUT).token
+    const mintFile = () =>
+      tickets.mint({
+        authorization: 'Bearer stalwart-tok',
+        condition: { create: true },
+        fileUrl: FILE_URL,
+        path: '/Scans/scan.pdf',
+        type: 'application/pdf',
+      }).token
+    return { ...rec, mintAttachment, mintFile, tickets, upload }
+  }
+
+  // A body that sends `size` bytes once `go` is called, so an upload can be held mid-read.
+  const heldBody = (size: number) => {
+    const { promise: started, resolve: go } = Promise.withResolvers<void>()
+    const stream = new ReadableStream<Uint8Array>({
+      pull: async (controller) => {
+        await started
+        controller.enqueue(new Uint8Array(size))
+        controller.close()
+      },
+    })
+    return { go, stream }
+  }
+
+  test('past the bound, one more upload is a 503 busy that keeps its URL, and its retry succeeds', async () => {
+    const { mintAttachment, tickets, upload } = setupBudget(10)
+    const f = stalwartAccepts()
+    await withFetch(f, async () => {
+      const first = heldBody(8)
+      const running = upload(mintAttachment(), put(first.stream, { 'content-length': '8' }))
+
+      const token = mintAttachment()
+      const refused = await upload(token, put('abc', { 'content-length': '3' }))
+      expect(refused.status).toBe(503)
+      expect(refused.headers.get('retry-after')).toBe('5')
+      const body = (await refused.json()) as { error: string; message: string }
+      expect(body.error).toBe('busy')
+      expect(body.message).toContain('nothing was stored')
+      expect(body.message).toContain('Retry this same URL in a few seconds')
+      expect(tickets.lookup(token)).not.toBeNull()
+
+      first.go()
+      expect((await running).status).toBe(200)
+      expect((await upload(token, put('abc', { 'content-length': '3' }))).status).toBe(200)
+    })
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  test('a body without a Content-Length reserves the ticket limit', async () => {
+    const { budget, mintAttachment, upload } = setupBudget(MAX_ATTACHMENT_BYTES + 10)
+    expect(budget.reserve(11)).toBe(true)
+    const f = stalwartAccepts()
+    const stream = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(new Uint8Array([1]))
+        controller.close()
+      },
+    })
+    const res = await withFetch(f, () => upload(mintAttachment(), put(stream)))
+    expect(res.status).toBe(503)
+    budget.release(11)
+    expect((await withFetch(f, () => upload(mintAttachment(), put('a')))).status).toBe(200)
+  })
+
+  test('an upload never buffers more than it reserved', async () => {
+    const { held, mintAttachment, upload } = setupBudget(100)
+    const f = stalwartAccepts()
+    const res = await withFetch(f, () => upload(mintAttachment(), put('abcdef', { 'content-length': '3' })))
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { error: string }).error).toBe('bad_length')
+    expect(f).not.toHaveBeenCalled()
+    expect(held()).toBe(0)
+  })
+
+  test('the reservation is released however the upload ends', async () => {
+    const { held, mintAttachment, mintFile, upload } = setupBudget(MAX_ATTACHMENT_BYTES)
+    const cutOff = () =>
+      new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          controller.error(new Error('connection reset'))
+        },
+      })
+    const oversize = () => {
+      const chunk = new Uint8Array(1024 * 1024)
+      let sent = 0
+      return new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          sent += chunk.byteLength
+          if (sent > MAX_ATTACHMENT_BYTES + 2 * chunk.byteLength) {
+            controller.close()
+            return
+          }
+          controller.enqueue(chunk)
+        },
+      })
+    }
+    const cases: [string, () => Promise<Response>, number][] = [
+      ['stored', () => withFetch(stalwartAccepts(), () => upload(mintAttachment(), put('a'))), 200],
+      [
+        'refused by the mail server',
+        () =>
+          withFetch(
+            mock(() => Promise.resolve(new Response(null, { status: 507 }))),
+            () => upload(mintFile(), put('a'))
+          ),
+        507,
+      ],
+      ['too large', () => withFetch(stalwartAccepts(), () => upload(mintAttachment(), put(oversize()))), 413],
+      ['cut off', () => withFetch(stalwartAccepts(), () => upload(mintAttachment(), put(cutOff()))), 400],
+      [
+        'upstream error',
+        () =>
+          withFetch(
+            mock(() => Promise.reject(new Error('down'))),
+            () => upload(mintFile(), put('a'))
+          ),
+        502,
+      ],
+      ['spent URL', () => upload('garbage', put('a')), 404],
+    ]
+    for (const [name, run, status] of cases) {
+      expect([name, (await run()).status]).toEqual([name, status])
+      expect([name, held()]).toEqual([name, 0])
+    }
+    // The whole budget is free again: a full-size upload fits.
+    const full = await withFetch(stalwartAccepts(), () =>
+      upload(mintAttachment(), put(new Uint8Array(MAX_ATTACHMENT_BYTES)))
+    )
+    expect(full.status).toBe(200)
+  })
+
+  test('one full-size upload works on an idle server, for attachments and for files', async () => {
+    const { mintAttachment, mintFile, upload } = setupBudget(200 * 1024 * 1024)
+    const attachment = await withFetch(stalwartAccepts(), () =>
+      upload(mintAttachment(), put(new Uint8Array(MAX_ATTACHMENT_BYTES)))
+    )
+    expect(attachment.status).toBe(200)
+    const file = await withFetch(
+      mock(() => Promise.resolve(new Response(null, { status: 201 }))),
+      () => upload(mintFile(), put(new Uint8Array(MAX_FILE_BYTES)))
+    )
+    expect(file.status).toBe(200)
   })
 })
