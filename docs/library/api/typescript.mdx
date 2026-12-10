@@ -14,6 +14,7 @@ import {
   toLlmContext,
   toLlmContextWithOptions,
   RenderMode,
+  LinkMode,
 } from "langmail"
 import type {
   ProcessedEmail,
@@ -75,7 +76,8 @@ Optional fields are declared with `?:` in the generated `.d.ts`, so their type i
 | --- | --- | --- | --- |
 | stripQuotes | boolean | `true` | Remove quoted reply chains |
 | stripSignature | boolean | `true` | Remove the trailing signature block and footer boilerplate |
-| maxBodyLength | number | `0` | Truncate the body after N characters. `0` means no limit |
+| maxBodyLength | number | `0` | Truncate the body after N characters, link targets included. `0` means no limit |
+| links | `LinkMode.Drop` \| `LinkMode.Inline` | `Drop` | `Drop` renders a link as its text only (`[Security & access]`); `Inline` keeps `http`, `https`, `mailto` and `tel` targets (`[Security & access](https://example.com/settings)`). See [Concepts, Links](/library/concepts#links) |
 
 ## preprocessGmail()
 

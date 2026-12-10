@@ -20,14 +20,15 @@ This table lists the entry points and options. The payload structs (`Address`, `
 | [`ProcessedEmail`](https://docs.rs/langmail/latest/langmail/struct.ProcessedEmail.html) | The parsed output struct |
 | [`ProcessedEmail::to_llm_context`](https://docs.rs/langmail/latest/langmail/struct.ProcessedEmail.html#method.to_llm_context) | Method on `ProcessedEmail` that returns the context string for a prompt |
 | [`ProcessedEmail::to_llm_context_with_options`](https://docs.rs/langmail/latest/langmail/struct.ProcessedEmail.html#method.to_llm_context_with_options) | As above, with `LlmContextOptions` |
-| [`PreprocessOptions`](https://docs.rs/langmail/latest/langmail/struct.PreprocessOptions.html) | `strip_quotes`, `strip_signature`, `max_body_length` |
+| [`PreprocessOptions`](https://docs.rs/langmail/latest/langmail/struct.PreprocessOptions.html) | `strip_quotes`, `strip_signature`, `max_body_length`, `links: LinkMode` |
 | [`LlmContextOptions`](https://docs.rs/langmail/latest/langmail/struct.LlmContextOptions.html) | `render_mode: RenderMode` |
 | [`RenderMode`](https://docs.rs/langmail/latest/langmail/enum.RenderMode.html) | `LatestOnly` \| `ThreadHistory` |
+| [`LinkMode`](https://docs.rs/langmail/latest/langmail/enum.LinkMode.html) | `Drop` (default, link text only) \| `Inline` (`[text](url)`) |
 | [`LangmailError`](https://docs.rs/langmail/latest/langmail/enum.LangmailError.html) | Error variants returned by `preprocess` |
 
 ## Notes
 
 - `preprocess` returns a `Result`; unlike the Node.js and Python bindings, it throws no exceptions.
 - `to_llm_context` is a method on `ProcessedEmail`, not a free function.
-- All data types (`ProcessedEmail`, `Address`, `CallToAction`, `ThreadMessage`, `PreprocessOptions`, `LlmContextOptions`, `RenderMode`) derive `serde::Serialize` and `Deserialize` for JSON round trips, with camelCase field names in JSON. `LangmailError` does not.
+- All data types (`ProcessedEmail`, `Address`, `CallToAction`, `ThreadMessage`, `PreprocessOptions`, `LlmContextOptions`, `RenderMode`, `LinkMode`) derive `serde::Serialize` and `Deserialize` for JSON round trips, with camelCase field names in JSON. `LangmailError` does not.
 - Provider adapters live under `langmail::adapters`. They take the provider's JSON as `&str`: serialize a Gmail `users.messages.get` response with `serde_json::to_string` and pass the result. The adapter walks `payload.parts`, base64url-decodes the bodies and feeds them into the same cleaning pipeline as `preprocess`. `is_newsletter` is always `false` on this path, because newsletter detection needs the raw headers. Gmail-specific errors are `LangmailError::InvalidGmailMessage` and `LangmailError::BodyRequiresAttachmentFetch`.

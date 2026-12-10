@@ -15,7 +15,7 @@ Raw email bytes go in, and a structured `ProcessedEmail` comes out. The pipeline
 2. **Body selection:** if the message has both a `text/html` and a `text/plain` part, HTML wins. Attachments are skipped.
 3. **Invisible-character normalization:** strips zero-width joiners, byte order marks and soft hyphens from the raw HTML before it is converted.
 4. **Hidden-text removal:** drops HTML the reader never sees: elements hidden by `display:none`, `visibility:hidden`, the `hidden` attribute, `opacity:0` or a zero `height` or `max-height` with `overflow:hidden`, text with a zero `font-size`, and white text on a white background, or on an unset one unless a `<style>` block paints a non-white background. Text that inherits a zero `font-size` is kept when a `<style>` block sets a font size, since it may reset it. Such text is a common way to hide prompt injections from the person reading the mail. Only inline styles and attributes count; rules in `<style>` blocks are not evaluated. The body, the CTA and the thread messages all read the HTML after this step.
-5. **HTML to Markdown:** converts HTML to Markdown, keeping the structure (headings, lists, links with anchor text) and dropping presentational noise.
+5. **HTML to Markdown:** converts HTML to Markdown, keeping the structure (headings, lists, link text in brackets) and dropping presentational noise. Link targets are dropped unless you ask for them (see [Links](#links)).
 6. **CTA extraction:** extracts the primary call-to-action link from the HTML (after the invisible-character and hidden-text steps), from JSON-LD when the message has it and by heuristic scoring otherwise. It runs on the HTML before stripping, so the result does not depend on where quotes and the signature start.
 7. **Quote stripping:** removes reply chains from Gmail, Outlook and Apple Mail, and common ad-hoc markers (`On <date>, <sender> wrote:` and similar), from the body.
 8. **Footer and signature stripping:** drops trailing footer boilerplate (unsubscribe and preference links, "You are receiving this because…", the sender's postal address and copyright line), then removes a trailing signature, detected heuristically, and returns it in a separate `signature` field. A lone unsubscribe link, or an address that is not part of such a footer, stays in the body.
@@ -44,6 +44,20 @@ Raw email bytes go in, and a structured `ProcessedEmail` comes out. The pipeline
 | isNewsletter | `true` if detected as a newsletter or bulk marketing email (from the headers; platform notifications are excluded). Always `false` from the Gmail adapter, which has no raw headers | always present |
 
 An `Address` carries an optional display name and an email address. A `CallToAction` has a URL, anchor text and a confidence score in `[0.0, 1.0]`. A `ThreadMessage` has a sender, an optional ISO 8601 timestamp and a cleaned body with no nested quotes.
+
+## Links
+
+By default a link renders as its text in brackets, `[Security & access]`, without its target: email links are mostly click-tracking URLs that cost tokens and tell the model nothing. An agent that should act on a mail ("open the invoice link", "confirm the booking") needs the targets, so set the `links` option of `PreprocessOptions` to `Inline` (`LinkMode.Inline` in TypeScript and Python, `LinkMode::Inline` in Rust):
+
+```text
+[Security & access](https://example.com/settings)
+```
+
+- Only `http`, `https`, `mailto` and `tel` targets are kept. A link to any other scheme (`javascript:`, `data:`, a relative path) renders as in the default.
+- A link whose text is its URL shows the URL once. Spaces, parentheses, angle brackets and backslashes in a target are percent-encoded, so each link stays one Markdown link.
+- Quotes, signature and footer are stripped exactly as in the default; only the targets are added. Links inside hidden HTML never appear in either mode.
+- `maxBodyLength` counts the targets, and a target that would not fit whole is left out.
+- Plain-text bodies and `primaryCta` are the same in both modes. The thread messages follow the option too.
 
 ## Rendering modes
 
