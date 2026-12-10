@@ -41,3 +41,7 @@ Replaced /Projects/Alpha/notes.md (42 B, text/markdown). The previous contents a
 - `/Projects/Alpha/notes.md changed or was removed since it was read. Nothing was replaced. Tell the user; replace it only if they still want to, after reading the current version with read_file.`
 - `The user's file storage is full (507). Nothing was replaced; the file is as it was. …`
 - A path that is not found lists what the nearest folder holds, and names `save_file` and `upload_files` for a new file.
+
+From a `localFile` upload URL, besides the answers [`upload_files`](/reference/mcp/upload-files) lists:
+
+- `503 busy` — the server is handling too many uploads at once. Nothing was replaced, the URL still works, and a `Retry-After` header says how many seconds to wait before retrying the same URL.

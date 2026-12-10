@@ -62,5 +62,7 @@ From the upload URL (JSON with `error` and `message`):
 
 - `404 not_found` — unknown, expired, or already used.
 - `413 too_large` — over 25 MB.
+- `503 busy` — the server is handling too many uploads at once. Nothing was stored, the URL still works, and a `Retry-After` header says how many seconds to wait before retrying the same URL.
 - `400 empty` / `400 incomplete` — no bytes, or the connection dropped mid-upload. The URL is spent.
+- `400 bad_length` — the body ran past the `Content-Length` it declared. Nothing was stored and the URL is spent.
 - `502 upstream_error` — the mail server refused the file. Nothing was stored.
