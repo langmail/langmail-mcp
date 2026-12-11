@@ -22,9 +22,10 @@
 // (langmail/langmail-mcp#155): a body that stalls or trickles in is answered
 // `408 timeout` once it passes, and its reservation comes back then, so a few
 // stalled uploads cannot hold the budget for as long as their connections
-// stay open. The deadline lives here, not in the entrypoints, because neither
-// Bun.serve nor node:http bounds how long a body may take, and an idle timeout
-// never fires on a body that sends a byte now and then.
+// stay open. The deadline lives here, not in the entrypoints, because Bun.serve
+// does not bound how long a body may take, node:http only at 5 minutes by
+// default, and an idle timeout never fires on a body that sends a byte now and
+// then.
 
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
 import { conditionHeaders, MAX_FILE_BYTES, unansweredWrite, writeStatusMessage } from '../files/webdav.ts'
@@ -233,26 +234,31 @@ const TIMED_OUT = Symbol('timed out')
 
 // The body; null once it runs past `limit`, read chunk by chunk, so an upload
 // that lied about (or omitted) its Content-Length is cut off at what it
-// reserved rather than buffered whole; TIMED_OUT once `deadlineMs` passes. The
-// deadline races each read rather than trusting the stream to end, and a body
-// left unfinished is cancelled, so what it buffered is let go.
+// reserved rather than buffered whole; TIMED_OUT once `deadlineMs` passes. At
+// the deadline the body is cancelled, which ends the pending read whether or
+// not the client ever sends again; a body left unfinished otherwise is
+// cancelled too, so what it buffered is let go.
 const readCapped = async (
   body: ReadableStream<Uint8Array>,
   limit: number,
   deadlineMs: number
 ): Promise<Uint8Array | null | typeof TIMED_OUT> => {
   const reader = body.getReader()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const expired = new Promise<typeof TIMED_OUT>((resolve) => {
-    timer = setTimeout(() => resolve(TIMED_OUT), deadlineMs)
-  })
+  // Not awaited: a stalled source may never settle its cancel, and the answer
+  // must not wait for it. Cancelling an errored stream rejects.
+  const cancel = () => reader.cancel().catch(() => undefined)
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    cancel()
+  }, deadlineMs)
   const chunks: Uint8Array[] = []
   let total = 0
   let finished = false
   try {
     while (true) {
-      const next = await Promise.race([reader.read(), expired])
-      if (next === TIMED_OUT) {
+      const next = await reader.read()
+      if (timedOut) {
         return TIMED_OUT
       }
       if (next.done) {
@@ -267,10 +273,8 @@ const readCapped = async (
     }
   } finally {
     clearTimeout(timer)
-    if (!finished) {
-      // Not awaited: a stalled source may never settle its cancel, and the
-      // answer must not wait for it. Cancelling an errored stream rejects.
-      reader.cancel().catch(() => undefined)
+    if (!(finished || timedOut)) {
+      cancel()
     }
   }
 }
