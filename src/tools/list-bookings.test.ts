@@ -102,6 +102,19 @@ describe('listBookings', () => {
     expect(txt).not.toContain('id: b1')
   })
 
+  test('a window that ends before it starts is refused', async () => {
+    const result = await run({ end: '2026-06-15T00:00:00Z', start: '2026-06-16T00:00:00Z' })
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toBe('end must be after start.')
+  })
+
+  test('a full query says older bookings may be missing', async () => {
+    const deps = fakeBookingDeps(pages, bookings)
+    const capped = { ...deps, bookings: async () => ({ ...(await deps.bookings('tok')), capped: true }) }
+    const txt = (await listBookings(capped, { args: {}, now: NOW, token: 'tok' })).content[0]?.text ?? ''
+    expect(txt).toContain('Only the newest 500 bookings per status were read, so older ones may be missing.')
+  })
+
   test('start without end is refused', async () => {
     const result = await run({ start: '2026-06-15T00:00:00Z' })
     expect(result.isError).toBe(true)

@@ -7,7 +7,7 @@
 import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
-import { type BookingPageRecord, type BookingRecord, type BookingStatus } from '../jmap/index.ts'
+import { BOOKINGS_QUERY_LIMIT, type BookingPageRecord, type BookingRecord, type BookingStatus } from '../jmap/index.ts'
 import { READ_ONLY } from './annotations.ts'
 import { type BookingDeps, formatBookingTime, minutes, statusWords } from './booking-common.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
@@ -149,6 +149,9 @@ export const listBookings = async (deps: BookingDeps, ctx: ListBookingsContext):
   if ((args.start === undefined) !== (args.end === undefined)) {
     return errorResult('Provide both start and end, or neither.')
   }
+  if (args.start && args.end && new Date(args.start).getTime() >= new Date(args.end).getTime()) {
+    return errorResult('end must be after start.')
+  }
   const status = args.status ?? 'active'
   const [pages, timeZone] = await Promise.all([deps.pages(token), deps.timeZone(token)])
 
@@ -171,19 +174,22 @@ export const listBookings = async (deps: BookingDeps, ctx: ListBookingsContext):
     }
     return new Date(b.end).getTime() > nowMs
   }
-  const bookings = (
-    await deps.bookings(token, {
-      ...(page ? { pageId: page.id } : {}),
-      ...(args.booker ? { text: args.booker } : {}),
-      status: [...STATUS_FILTERS[status]],
-    })
-  )
+  const found = await deps.bookings(token, {
+    ...(page ? { pageId: page.id } : {}),
+    ...(args.booker ? { text: args.booker } : {}),
+    status: [...STATUS_FILTERS[status]],
+  })
+  const bookings = found.bookings
     .filter(inScope)
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
 
   const scope = describeScope(args, page)
+  // Only the newest bookings were read: an older window may be missing some.
+  const capped = found.capped
+    ? `\n\nOnly the newest ${BOOKINGS_QUERY_LIMIT} bookings per status were read, so older ones may be missing. Pass page or booker to narrow.`
+    : ''
   if (bookings.length === 0) {
-    return textResult(`No ${STATUS_HEADINGS[status]} ${scope}.`)
+    return textResult(`No ${STATUS_HEADINGS[status]} ${scope}.${capped}`)
   }
   const pagesById = new Map(pages.map((p) => [p.id, p]))
   const shown = bookings.slice(0, MAX_BOOKINGS)
@@ -193,7 +199,7 @@ export const listBookings = async (deps: BookingDeps, ctx: ListBookingsContext):
       ? `\n\nShowing the first ${MAX_BOOKINGS}. Narrow start/end, or pass page or booker, to see the rest.`
       : ''
   return textResult(
-    `${bookings.length} ${STATUS_HEADINGS[status]} ${scope}, times in ${timeZone ?? 'UTC'}:\n\n${lines.join('\n\n')}${truncated}`
+    `${bookings.length} ${STATUS_HEADINGS[status]} ${scope}, times in ${timeZone ?? 'UTC'}:\n\n${lines.join('\n\n')}${truncated}${capped}`
   )
 }
 

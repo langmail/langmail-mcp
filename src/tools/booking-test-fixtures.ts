@@ -43,14 +43,15 @@ export const fakeBookingDeps = (
   bookings: (_token, filter = {}) => {
     calls.push(filter)
     const text = filter.text?.toLowerCase()
-    return Promise.resolve(
-      bookings.filter(
+    return Promise.resolve({
+      bookings: bookings.filter(
         (b) =>
           (!filter.pageId || b.pageId === filter.pageId) &&
           (!filter.status?.length || (filter.status as string[]).includes(b.status)) &&
           (!text || b.bookerName.toLowerCase().includes(text) || b.bookerEmail.toLowerCase().includes(text))
-      )
-    )
+      ),
+      capped: false,
+    })
   },
   pages: () => Promise.resolve(pages),
   timeZone: () => Promise.resolve(timeZone),

@@ -7,11 +7,13 @@ export {
   readBounded,
 } from './blob.ts'
 export {
+  BOOKINGS_QUERY_LIMIT,
   type BookingCall,
   type BookingPageRecord,
   type BookingRecord,
   type BookingStatus,
   type BookingsFilter,
+  type BookingsResult,
   bookingAvailable,
   bookingPagesGet,
   bookingsQuery,

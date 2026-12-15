@@ -3,7 +3,13 @@ import { describe, expect, test } from 'bun:test'
 import { type FetchEventsParams } from '../caldav/client.ts'
 import { buildInvite } from '../caldav/ical.ts'
 import { type CalendarObject, type DiscoveredAccount } from '../caldav/types.ts'
-import { type ListCalendarEventsArgs, listCalendarEvents, listCalendarEventsInput } from './list-calendar-events.ts'
+import { booking, fakeBookingDeps, page } from './booking-test-fixtures.ts'
+import {
+  type ListCalendarEventsArgs,
+  listCalendarEvents,
+  listCalendarEventsInput,
+  withBookingMarkers,
+} from './list-calendar-events.ts'
 
 const CAL = 'https://m/dav/cal/u/default/'
 
@@ -720,5 +726,26 @@ describe('listCalendarEvents booking marker', () => {
     expect(result.isError).toBeUndefined()
     expect(result.content[0]?.text).toContain('2 event(s)')
     expect(result.content[0]?.text).not.toContain('booking:')
+  })
+})
+
+describe('withBookingMarkers', () => {
+  test('the newest booking on an event names it', async () => {
+    const deps = withBookingMarkers(
+      makeDeps(account(), []),
+      fakeBookingDeps(
+        [page()],
+        [
+          booking({ id: 'new', start: '2026-06-20T09:00:00Z', status: 'confirmed' }),
+          booking({ id: 'old', start: '2026-06-10T09:00:00Z', status: 'cancelled' }),
+        ]
+      )
+    )
+    const markers = await deps.bookingMarkers?.('tok')
+    expect(markers?.get('stalwart-booking-1@example.com')).toEqual({
+      id: 'new',
+      page: 'Intro call',
+      status: 'confirmed',
+    })
   })
 })

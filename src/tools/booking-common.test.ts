@@ -58,6 +58,26 @@ describe('makeBookingAvailability', () => {
     expect(counter.calls).toBe(1)
   })
 
+  test('a rate limit or a server failure is no answer, not a no', async () => {
+    answer(query, () => new Response(null, { status: 429 }))
+    const available = makeBookingAvailability(live, 0)
+    expect(await available('t1')).toBe(true)
+    expect(await available('t1')).toBe(true)
+
+    answer(query, () => Response.json({ methodResponses: [['error', { type: 'serverFail' }, '0']] }))
+    const again = makeBookingAvailability(live, 0)
+    expect(await again('t2')).toBe(true)
+    expect(await again('t2')).toBe(true)
+  })
+
+  test('a failed check is kept for a minute, so an outage is not asked again per request', async () => {
+    const counter = answer(() => new Response(null, { status: 503 }))
+    const available = makeBookingAvailability(live)
+    expect(await available('t1')).toBe(false)
+    expect(await available('t1')).toBe(false)
+    expect(counter.calls).toBe(1)
+  })
+
   test('a failed check keeps the last answer, or says no without one', async () => {
     answer(() => new Response(null, { status: 503 }))
     expect(await makeBookingAvailability(live)('t1')).toBe(false)

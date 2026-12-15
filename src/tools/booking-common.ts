@@ -6,8 +6,8 @@
 import { type AccountTimeZoneResolver } from '../caldav/account-settings.ts'
 import {
   type BookingPageRecord,
-  type BookingRecord,
   type BookingsFilter,
+  type BookingsResult,
   bearerAuthorization,
   bookingAvailable,
   bookingPagesGet,
@@ -17,7 +17,7 @@ import {
 import { logger } from '../logger/index.ts'
 
 export interface BookingDeps {
-  bookings: (token: string, filter?: BookingsFilter) => Promise<BookingRecord[]>
+  bookings: (token: string, filter?: BookingsFilter) => Promise<BookingsResult>
   pages: (token: string) => Promise<BookingPageRecord[]>
   // The account's time zone, or null for UTC.
   timeZone: (token: string) => Promise<string | null>
@@ -51,11 +51,13 @@ export const statusWords = (status: string): string => STATUS_WORDS[status] ?? s
 export type BookingAvailability = (token: string) => Promise<boolean>
 
 const DEFAULT_TTL_SECONDS = 300
+const FAILURE_TTL_SECONDS = 60
 
 // Per-token answer to "does this account have booking?", kept for a few
 // minutes so each MCP request does not ask Stalwart again. When Stalwart does
 // not answer, the last answer for the token stands, so a hiccup does not take
-// the tools away mid-session; with none yet, the tools are left out.
+// the tools away mid-session; with none yet, the tools are left out. Either is
+// kept for a minute, so an outage does not make every request wait on a check.
 export const makeBookingAvailability = (
   live: JmapLive,
   ttlSeconds: number = DEFAULT_TTL_SECONDS
@@ -80,7 +82,9 @@ export const makeBookingAvailability = (
       return available
     } catch (err) {
       logger.warn({ err }, 'booking availability check failed; keeping the last answer')
-      return hit?.available ?? false
+      const available = hit?.available ?? false
+      cache.set(token, { available, exp: nowSec + Math.min(ttlSeconds, FAILURE_TTL_SECONDS) })
+      return available
     }
   }
 }

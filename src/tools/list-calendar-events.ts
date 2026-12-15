@@ -242,11 +242,12 @@ export const makeLiveDeps = (cfg: CalDavConfig): ListCalendarEventsDeps => ({
 export const withBookingMarkers = (deps: ListCalendarEventsDeps, booking: BookingDeps): ListCalendarEventsDeps => ({
   ...deps,
   bookingMarkers: async (token) => {
-    const [bookings, pages] = await Promise.all([booking.bookings(token), booking.pages(token)])
+    const [{ bookings }, pages] = await Promise.all([booking.bookings(token), booking.pages(token)])
     const pageNames = new Map(pages.map((p) => [p.id, p.name]))
     const markers = new Map<string, BookingMarker>()
     for (const b of bookings) {
-      if (b.eventUid) {
+      // Newest first: a later booking on the same event wins over an older one.
+      if (b.eventUid && !markers.has(b.eventUid)) {
         markers.set(b.eventUid, { id: b.id, page: pageNames.get(b.pageId) ?? 'a deleted page', status: b.status })
       }
     }

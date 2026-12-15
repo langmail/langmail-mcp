@@ -227,14 +227,21 @@ export interface BookingsFilter {
   text?: string
 }
 
-// Stalwart's query has no time filter; the caller applies its window. The
-// newest first, so a window from now on is always inside the limit.
-const QUERY_LIMIT = 1000
+// Stalwart's query has no time filter; the caller applies its window. Newest
+// first, so a window from now on is inside the limit unless that many
+// bookings lie ahead. Stalwart gets at most 500 objects per call.
+export const BOOKINGS_QUERY_LIMIT = 500
+
+export interface BookingsResult {
+  bookings: BookingRecord[]
+  // A query came back full: older bookings were not read.
+  capped: boolean
+}
 
 export const bookingsQuery = async (
   { authorization, session }: BookingCall,
   filter: BookingsFilter = {}
-): Promise<BookingRecord[]> => {
+): Promise<BookingsResult> => {
   const base: Record<string, unknown> = {}
   if (filter.text) {
     base.text = filter.text
@@ -255,7 +262,7 @@ export const bookingsQuery = async (
         {
           accountId: account,
           ...(Object.keys(conditions).length > 0 ? { filter: conditions } : {}),
-          limit: QUERY_LIMIT,
+          limit: BOOKINGS_QUERY_LIMIT,
           sort: [{ isAscending: false, property: 'start' }],
         },
         `q${i}`,
@@ -272,18 +279,28 @@ export const bookingsQuery = async (
     ] satisfies [string, Record<string, unknown>, string][]
   })
   const resp = await jmapCall({ apiUrl: session.apiUrl, authorization }, { methodCalls, using: USING })
-  return statuses.flatMap((_, i) => {
-    methodResponse(resp, 'x:Booking/query', `q${i}`)
+  let capped = false
+  const bookings = statuses.flatMap((_, i) => {
+    const ids = methodResponse<{ ids?: string[] }>(resp, 'x:Booking/query', `q${i}`).ids ?? []
+    capped ||= ids.length >= BOOKINGS_QUERY_LIMIT
     return methodResponse<{ list?: RawBooking[] }>(resp, 'x:Booking/get', `g${i}`).list?.map(toBooking) ?? []
   })
+  return { bookings, capped }
 }
 
+// The answers that mean "this server has no booking for this account": a
+// Stalwart before 1.3 does not know the method or the capability, and one with
+// booking turned off forbids it. Anything else (a 5xx, a rate limit, a
+// timeout, serverFail) is no answer, and throws.
+const NO_BOOKING_ERRORS = new Set(['accountNotSupportedByMethod', 'forbidden', 'unknownCapability', 'unknownMethod'])
+const NO_BOOKING_STATUSES = new Set([400, 403])
+
+// The check runs before every first request of a token, so it gets a short
+// deadline of its own rather than the 30 s every other JMAP call has.
+const PROBE_TIMEOUT_MS = 5000
+
 // Whether the server offers booking to this account: true when it answers a
-// booking-page query; false when it refuses it, with a method error (unknown
-// method before Stalwart 1.3, forbidden with booking turned off) or a 4xx for
-// the whole request (a server that does not know `urn:stalwart:jmap`). A
-// transport failure or a 5xx throws, so the caller can tell "no booking" from
-// "no answer".
+// booking-page query, false on one of the answers above.
 export const bookingAvailable = async ({ authorization, session }: BookingCall): Promise<boolean> => {
   let resp: Awaited<ReturnType<typeof jmapCall>>
   try {
@@ -292,10 +309,11 @@ export const bookingAvailable = async ({ authorization, session }: BookingCall):
       {
         methodCalls: [['x:BookingPage/query', { accountId: accountId(session), limit: 1 }, '0']],
         using: USING,
-      }
+      },
+      PROBE_TIMEOUT_MS
     )
   } catch (error) {
-    if (error instanceof JmapError && error.status >= 400 && error.status < 500) {
+    if (error instanceof JmapError && NO_BOOKING_STATUSES.has(error.status)) {
       return false
     }
     throw error
@@ -304,7 +322,7 @@ export const bookingAvailable = async ({ authorization, session }: BookingCall):
     methodResponse(resp, 'x:BookingPage/query', '0')
     return true
   } catch (error) {
-    if (error instanceof JmapError && error.errorType !== undefined) {
+    if (error instanceof JmapError && NO_BOOKING_ERRORS.has(error.errorType ?? '')) {
       return false
     }
     throw error

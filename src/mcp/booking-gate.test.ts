@@ -55,6 +55,7 @@ const surface = async (bookingAvailable: ((token: string) => Promise<boolean>) |
 }
 
 const BOOKING_TOOLS = ['list_booking_pages', 'list_bookings']
+const LANGMAIL_RE = /langmail/iu
 
 describe('booking gate', () => {
   for (const selfHosted of [false, true]) {
@@ -69,6 +70,10 @@ describe('booking gate', () => {
       expect(on.tools.map((t) => t.name)).toEqual(expect.arrayContaining(BOOKING_TOOLS))
       expect(on.tools.find((t) => t.name === 'list_calendar_events')?.description).toContain('list_bookings')
       expect(tokens).toContain('token')
+      if (selfHosted) {
+        const named = on.tools.filter((t) => LANGMAIL_RE.test(t.description)).map((t) => t.name)
+        expect(named).toEqual([])
+      }
     })
 
     test(`leaves the surface as it was without booking (${label})`, async () => {
