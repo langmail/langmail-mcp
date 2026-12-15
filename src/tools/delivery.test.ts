@@ -11,10 +11,11 @@ import { McpServer } from '@modelcontextprotocol/server'
 
 import { type DownloadSource } from '../attachments/download.ts'
 import { type EmailDetailRecord } from '../jmap/index.ts'
+import { buildInstructions } from '../mcp/instructions.ts'
 import { makeSaveToFolder } from '../shared-folder/save.ts'
 import { fakeFiles } from '../test-support/fake-files.ts'
 import { ACCOUNT_WRITE, READ_ONLY } from './annotations.ts'
-import { type FileDelivery } from './delivery.ts'
+import { type FileDelivery, folderFailureText } from './delivery.ts'
 import { downloadAttachment, registerDownloadAttachment } from './download-attachment.ts'
 import { downloadEmail, registerDownloadEmail } from './download-email.ts'
 import { downloadFiles, registerDownloadFiles } from './download-files.ts'
@@ -161,6 +162,23 @@ describe('with a shared folder', () => {
     }) as typeof server.registerTool
     registerDownloadAttachment(server, mailDeps(noLinks).deps, () => TOKEN)
     expect(seen).toEqual([READ_ONLY])
+  })
+})
+
+describe('folderFailureText', () => {
+  test('a stalled or dropped transfer blames the mail server, a disk error the folder', () => {
+    const coded = (code: string) => Object.assign(new Error(code), { code })
+    expect(folderFailureText(coded('ABORT_ERR'))).toContain('mail server')
+    expect(folderFailureText(coded('UND_ERR_SOCKET'))).toContain('mail server')
+    expect(folderFailureText(coded('ENOSPC'))).toContain('shared folder could not be written (ENOSPC)')
+  })
+})
+
+describe('server instructions', () => {
+  test('a self-hosted server says download_files gets files to the user only with a folder', () => {
+    const opts = { booking: false, domains: false, level: 'everything', mode: 'self-hosted', sharing: false } as const
+    expect(buildInstructions(opts)).toContain('download_files gives links')
+    expect(buildInstructions({ ...opts, sharedFolder: true })).toContain('download_files gets files to the user')
   })
 })
 

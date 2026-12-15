@@ -286,6 +286,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
         domains: customDomains !== undefined,
         level,
         mode,
+        sharedFolder: cfg.sharedFolder !== undefined,
         sharing: calendarShares !== undefined,
       })
       instructionsByKey.set(key, text)
