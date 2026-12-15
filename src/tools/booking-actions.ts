@@ -41,7 +41,7 @@ export interface BookingActionContext {
 // What a tool does with one booking, decided from its current state.
 export type BookingDecision =
   | { kind: 'change'; status: BookingStatusChange['status']; done: string }
-  // Already where the call would put it: nothing is sent.
+  // Already where the call would put it: nothing is sent, and it counts as done.
   | { kind: 'unchanged'; why: string }
   | { kind: 'refused'; why: string }
 
@@ -85,6 +85,7 @@ export const runBookingAction = async (
   const refusedByServer = new Map(set.notUpdated.map((e) => [e.id, e]))
 
   let changed = 0
+  let settled = 0
   const lines = args.bookings.map((id) => {
     const booking = byId.get(id)
     const decision = decisions.get(id)
@@ -93,6 +94,7 @@ export const runBookingAction = async (
     }
     const name = label(booking, timeZone)
     if (decision.kind === 'unchanged') {
+      settled += 1
       return `- ${name}: ${decision.why}`
     }
     if (decision.kind === 'refused') {
@@ -100,6 +102,7 @@ export const runBookingAction = async (
     }
     if (updated.has(id)) {
       changed += 1
+      settled += 1
       return `- ${name}: ${decision.done}`
     }
     const err = refusedByServer.get(id)
@@ -108,7 +111,9 @@ export const runBookingAction = async (
   })
   // A line per booking, not only per refused one as the mail batch tools
   // print: the user asked about people, and each booker is told something
-  // different. As there, the call is an error only when nothing changed.
+  // different. As there, the call is an error only when no booking is where
+  // the call puts it: a re-run on bookings already there reads as done, the
+  // way archiving archived mail does.
   const text = `${action.verb} ${changed} of ${args.bookings.length} booking(s).\n${lines.join('\n')}`
-  return changed === 0 ? errorResult(text) : textResult(text)
+  return settled === 0 ? errorResult(text) : textResult(text)
 }

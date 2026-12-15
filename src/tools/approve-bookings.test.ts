@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { type BookingStatusChange } from '../jmap/index.ts'
 import { approveBookings } from './approve-bookings.ts'
+import { bookingActionInput } from './booking-actions.ts'
 import { booking, fakeBookingDeps, page } from './booking-test-fixtures.ts'
 
 const NOW = new Date('2026-06-15T12:00:00Z')
@@ -54,12 +55,28 @@ describe('approveBookings', () => {
     expect(result.isError).toBeUndefined()
   })
 
-  test('is an error when nothing changed, and then writes nothing', async () => {
+  test('is an error when nothing could be approved, and then writes nothing', async () => {
     const sets: BookingStatusChange[][] = []
-    const result = await run(['b2', 'b3'], undefined, sets)
+    const result = await run(['b3', 'b4'], undefined, sets)
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toStartWith('Approved 0 of 2 booking(s).')
     expect(sets).toEqual([[]])
+  })
+
+  test('a re-run on a booking already confirmed is not an error, and sends nothing', async () => {
+    const sets: BookingStatusChange[][] = []
+    const result = await run(['b2'], undefined, sets)
+    expect(result.isError).toBeUndefined()
+    expect(result.content[0]?.text).toContain('already confirmed; nothing was sent.')
+    expect(sets).toEqual([[]])
+  })
+
+  test('the input collapses duplicate ids and caps the batch and the note', () => {
+    const input = bookingActionInput('note')
+    expect(input.parse({ bookings: ['b1', ' b1', 'b2'] }).bookings).toEqual(['b1', 'b2'])
+    expect(input.safeParse({ bookings: Array.from({ length: 51 }, (_, i) => `b${i}`) }).success).toBe(false)
+    expect(input.safeParse({ bookings: ['b1'], message: 'x'.repeat(1001) }).success).toBe(false)
+    expect(input.safeParse({ bookings: [] }).success).toBe(false)
   })
 
   test('reports a booking the server refused', async () => {

@@ -241,7 +241,7 @@ describe('server instructions per access level', () => {
       'cancelling bookings (approve_bookings, decline_or_cancel_bookings)'
     )
     expect(await sentInstructions('on')).not.toContain('booking')
-    expect(await sentInstructions('booking', 'no-send')).toContain('answering bookings')
+    expect(await sentInstructions('booking', 'no-send')).toContain('answering or cancelling bookings')
     expect(await sentInstructions('on', 'no-send')).not.toContain('booking')
   })
 

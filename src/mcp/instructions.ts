@@ -116,7 +116,7 @@ const accessLine = (level: Exclude<AccessLevel, 'everything'>, mode: ServerMode,
   const can =
     level === 'read-only'
       ? 'You can read the account but not change or send anything.'
-      : `You can file mail, stage drafts, create, change and delete personal events and mail rules, and edit contacts, but not send mail or reach anyone else: events with attendees (meetings, invitations)${booking ? ', answering bookings' : ''} and rules that forward mail need Everything. The user sends staged drafts themselves.`
+      : `You can file mail, stage drafts, create, change and delete personal events and mail rules, and edit contacts, but not send mail or reach anyone else: events with attendees (meetings, invitations)${booking ? ', answering or cancelling bookings' : ''} and rules that forward mail need Everything. The user sends staged drafts themselves.`
   return `Access: ${ACCESS_LEVEL_NAMES[level]}. ${can} When the user asks for something else, do the part you can, then say you cannot do the rest and that they can change the access level ${whereToChange(mode)}.`
 }
 

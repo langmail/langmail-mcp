@@ -10,7 +10,7 @@ By default this deletes the **entire** event — for a recurring event, every oc
 
 It returns what was cancelled and whether attendees are notified. To change an event instead, use [`update_calendar_event`](/reference/mcp/update-calendar-event).
 
-A meeting someone booked through the user's booking page is cancelled with [`decline_or_cancel_bookings`](/reference/mcp/decline-or-cancel-bookings), which tells the booker and frees the time. When the mail server has booking pages for the account, this tool refuses the event of a booking that is confirmed, waiting for approval or waiting for a new time, and changes nothing.
+A meeting someone booked through the user's booking page is cancelled with [`decline_or_cancel_bookings`](/reference/mcp/decline-or-cancel-bookings), which tells the booker and frees the time. When the mail server has booking pages for the account, this tool refuses the event of a booking that is confirmed, waiting for approval or waiting for a new time and not over yet, and changes nothing. A booked meeting that is over can be deleted here.
 
 ## Parameters
 

@@ -48,6 +48,7 @@ import { isSeriesOccurrence, resolveRecurrenceId, seriesTimeZone } from '../cald
 import { type CalendarObject, type DiscoveredAccount } from '../caldav/types.ts'
 import { parseEvents } from '../ical/index.ts'
 import { type BookingStatus } from '../jmap/index.ts'
+import { logger } from '../logger/index.ts'
 import { type ServerMode } from '../mode.ts'
 import { ACCOUNT_DESTRUCTIVE, OUTWARD_DESTRUCTIVE } from './annotations.ts'
 import { type BookingDeps } from './booking-common.ts'
@@ -218,7 +219,10 @@ export const deleteCalendarEvent = async (
   // A booked meeting goes through its booking: deleting the event alone would
   // tell the booker nothing Stalwart's booking emails say, and leave the
   // booking standing.
-  const booking = await deps.activeBooking?.(token, args.uid)
+  // Only at Everything, where decline_or_cancel_bookings is offered; below
+  // it the meeting refusal above covers a booked meeting, which has the
+  // booker on it.
+  const booking = ctx.narrowed ? null : await deps.activeBooking?.(token, args.uid)
   if (booking) {
     return errorResult(
       `Event ${args.uid} is the meeting ${booking.bookerName || 'someone'} booked through the user’s booking ` +
@@ -254,10 +258,19 @@ const ACTIVE: BookingStatus[] = ['confirmed', 'awaitingApproval', 'rescheduleReq
 // The deps with the booking lookup the refusal above needs.
 export const withActiveBookings = (deps: DeleteCalendarEventDeps, booking: BookingDeps): DeleteCalendarEventDeps => ({
   ...deps,
+  // A booking whose meeting is over stays confirmed, and its event is the
+  // user's to delete: decline_or_cancel_bookings refuses a past booking. A
+  // failed lookup lets the delete go ahead rather than blocking every event.
   activeBooking: async (token, uid) => {
-    const { bookings } = await booking.bookings(token, { status: ACTIVE })
-    const found = bookings.find((b) => b.eventUid === uid)
-    return found ? { bookerName: found.bookerName, id: found.id } : null
+    try {
+      const { bookings } = await booking.bookings(token, { status: ACTIVE })
+      const now = Date.now()
+      const found = bookings.find((b) => b.eventUid === uid && new Date(b.end).getTime() > now)
+      return found ? { bookerName: found.bookerName, id: found.id } : null
+    } catch (err) {
+      logger.warn({ err }, 'booking lookup for delete_calendar_event failed; deleting without it')
+      return null
+    }
   },
 })
 

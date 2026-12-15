@@ -4536,7 +4536,7 @@ exports[`tool surface per access level no-send, hosted, sharing on 1`] = `
   "instructions": 
 "Langmail is the user’s own account: email, calendar, contacts, files and the rules that file incoming mail. Every tool acts on it.
 
-Access: Change, never send. You can file mail, stage drafts, create, change and delete personal events and mail rules, and edit contacts, but not send mail or reach anyone else: events with attendees (meetings, invitations), answering bookings and rules that forward mail need Everything. The user sends staged drafts themselves. When the user asks for something else, do the part you can, then say you cannot do the rest and that they can change the access level under Access in Langmail.
+Access: Change, never send. You can file mail, stage drafts, create, change and delete personal events and mail rules, and edit contacts, but not send mail or reach anyone else: events with attendees (meetings, invitations), answering or cancelling bookings and rules that forward mail need Everything. The user sends staged drafts themselves. When the user asks for something else, do the part you can, then say you cannot do the rest and that they can change the access level under Access in Langmail.
 
 Where to start:
 - Mail: search_emails finds messages (read: false finds all unread mail, in every folder; each hit names its folders). A hit in Junk is mail the server filtered as spam: leave it there unless the user says it is not spam. Read one with get_email, a conversation with get_thread. preview_email shows one to the user, rendered (tickets, invoices).

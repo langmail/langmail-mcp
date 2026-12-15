@@ -257,6 +257,7 @@ live('booking writers against live Stalwart', () => {
     for (const b of bookings) {
       ids[b.bookerName.split(' ')[0] as string] = b.id
     }
+    expect(Object.keys(ids).sort()).toEqual(['Anna', 'Ben', 'Carl'])
     // A visitor that books three times is asked to wait or to solve a proof of work.
   }, 120_000)
 
@@ -293,7 +294,11 @@ live('booking writers against live Stalwart', () => {
   test('decline_or_cancel_bookings declines a request and cancels a booking, freeing the time', async () => {
     const carlEvent = (await statusOf(ids.Carl as string))?.eventUid as string
     const benEvent = (await statusOf(ids.Ben as string))?.eventUid as string
-    expect(await eventUids()).toContain(benEvent)
+    expect(carlEvent).toBeString()
+    expect(benEvent).toBeString()
+    const before = await eventUids()
+    expect(before).toContain(carlEvent)
+    expect(before).toContain(benEvent)
     const result = await declineOrCancelBookings(deps(), {
       // No message: Stalwart takes the cleared note (null).
       args: { bookings: [ids.Carl as string, ids.Ben as string] },

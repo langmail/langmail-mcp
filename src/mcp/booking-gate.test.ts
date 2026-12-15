@@ -107,6 +107,7 @@ describe('booking gate', () => {
       const description = (s: typeof on, name: string) => s.tools.find((t) => t.name === name)?.description ?? ''
       expect(names(on)).toEqual(expect.arrayContaining([...BOOKING_TOOLS, ...BOOKING_WRITERS]))
       expect(description(on, 'respond_to_event')).toContain('decline_or_cancel_bookings')
+      expect(description(on, 'respond_to_event')).toContain('approve_bookings')
       expect(description(on, 'delete_calendar_event')).toContain('decline_or_cancel_bookings')
       expect(on.instructions).toContain('approve_bookings')
       for (const name of BOOKING_WRITERS) {

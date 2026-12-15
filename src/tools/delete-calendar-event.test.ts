@@ -593,12 +593,13 @@ describe('registerDeleteCalendarEvent per level', () => {
 
 describe('deleteCalendarEvent on a booked meeting', () => {
   const BOOKED_UID = 'stalwart-booking-1@example.com'
+  const AHEAD = { end: '2099-06-16T09:30:00Z', start: '2099-06-16T09:00:00Z' }
 
   test('refuses the event of an active booking, changes nothing, and names decline_or_cancel_bookings', async () => {
     const cap = captured()
     const deps = withActiveBookings(
       makeDeps(account(), storedEvent({ url: `${CAL}${BOOKED_UID}` }), cap),
-      fakeBookingDeps([page()], [booking({ eventUid: BOOKED_UID, id: 'b1', status: 'awaitingApproval' })])
+      fakeBookingDeps([page()], [booking({ ...AHEAD, eventUid: BOOKED_UID, id: 'b1', status: 'awaitingApproval' })])
     )
     const result = await deleteCalendarEvent(deps, { args: args({ uid: BOOKED_UID }), token: 'tok' })
     expect(result.isError).toBe(true)
@@ -614,7 +615,7 @@ describe('deleteCalendarEvent on a booked meeting', () => {
     await deleteCalendarEvent(
       withActiveBookings(
         makeDeps(account(), storedEvent(), cancelled),
-        fakeBookingDeps([page()], [booking({ eventUid: UID, status: 'cancelled' })])
+        fakeBookingDeps([page()], [booking({ ...AHEAD, eventUid: UID, status: 'cancelled' })])
       ),
       { args: args(), token: 'tok' }
     )
@@ -625,5 +626,32 @@ describe('deleteCalendarEvent on a booked meeting', () => {
       { args: args(), token: 'tok' }
     )
     expect(plain.deleted).toHaveLength(1)
+  })
+})
+
+describe('deleteCalendarEvent on a booked meeting that is over or below Everything', () => {
+  test('deletes the event of a confirmed booking whose time has passed', async () => {
+    const cap = captured()
+    await deleteCalendarEvent(
+      withActiveBookings(
+        makeDeps(account(), storedEvent(), cap),
+        fakeBookingDeps(
+          [page()],
+          [booking({ end: '2020-06-16T09:30:00Z', eventUid: UID, start: '2020-06-16T09:00:00Z' })]
+        )
+      ),
+      { args: args(), token: 'tok' }
+    )
+    expect(cap.deleted).toHaveLength(1)
+  })
+
+  test('deletes when the booking lookup fails', async () => {
+    const cap = captured()
+    const deps = withActiveBookings(makeDeps(account(), storedEvent(), cap), {
+      ...fakeBookingDeps([page()], []),
+      bookings: () => Promise.reject(new Error('down')),
+    })
+    await deleteCalendarEvent(deps, { args: args(), token: 'tok' })
+    expect(cap.deleted).toHaveLength(1)
   })
 })
