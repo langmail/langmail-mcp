@@ -292,7 +292,9 @@ export const createPinnedFetch =
           // request was pinned to, skipping `lookup`.
           agent: false,
           ca: options.ca,
-          headers: { 'accept-encoding': 'br, gzip, deflate' },
+          // A generic User-Agent, as fetch sends one: some image hosts refuse
+          // a request without it.
+          headers: { 'accept-encoding': 'br, gzip, deflate', 'user-agent': 'Mozilla/5.0 (compatible; image-proxy)' },
           lookup: pinnedLookup,
           servername: url.hostname,
           signal,

@@ -58,12 +58,14 @@ const PNG = Buffer.from('\x89PNG fake image bytes', 'latin1')
 describe('createPinnedFetch', () => {
   const { cert, key } = makeCertificate()
   const hosts: string[] = []
+  const agents: string[] = []
   let server: Server
   let port = 0
 
   before(async () => {
     server = createServer({ cert, key }, (req, res) => {
       hosts.push(req.headers.host ?? '')
+      agents.push(req.headers['user-agent'] ?? '')
       if (req.url === '/redirect.png') {
         res.writeHead(302, { location: 'https://other.example.com/x.png' }).end()
         return
@@ -93,6 +95,7 @@ describe('createPinnedFetch', () => {
     assert.equal(res.headers.get('content-type'), 'image/png')
     assert.deepEqual(Buffer.from(await res.arrayBuffer()), PNG)
     assert.equal(hosts.at(-1), `${HOSTNAME}:${port}`)
+    assert.ok(agents.at(-1), 'sends a User-Agent')
   })
 
   test('fails when the certificate is for another name', async () => {
