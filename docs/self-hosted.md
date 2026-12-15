@@ -114,7 +114,7 @@ list.
 | `MCP_HOST` | `--host` | `127.0.0.1` | Where the HTTP listener binds |
 | `MCP_PORT` | `--port` | `8080` for http; a free port for stdio | The HTTP listener's port |
 | `MCP_PUBLIC_URL` | `--public-url` | `http://<host>:<port>`, with a wildcard host as `127.0.0.1` | Base URL the attachment and image links are minted under |
-| `MCP_LINKS` | `--links` | `on` | `on`, `off` or `auto`: whether the server makes links ([Files without links](#files-without-links)) |
+| `MCP_LINKS` | `--links` | `on` | `on`, `off` or `auto`: whether the server serves the links its tools make ([Files without links](#files-without-links)) |
 | `MCP_SHARED_DIR` | `--shared-dir` | unset | A folder the user shares with the server, as the server sees it; it must exist and be writable |
 | `MCP_CLIENT_SHARED_DIR` | `--client-shared-dir` | `MCP_SHARED_DIR` | The same folder as the user's computer sees it; needs `MCP_SHARED_DIR` |
 | `MCP_AUTH_TOKEN` | none | required for http | The bearer every `/mcp` request must carry |
@@ -155,15 +155,18 @@ container without a published port is not. Two settings change that:
   save to the folder. Their access level stays read-only. The folder wins
   over links when both are on.
 - **`MCP_LINKS=off`**: nothing listens over stdio, and over http only `/mcp`
-  and `/healthz` are served. Without a folder, each of the six tools
-  returns an error that says nothing was saved or uploaded and names
-  `MCP_SHARED_DIR` and another way to the goal (`save_attachments`, or a
-  stored file's `path` in `create_draft`). `replace_file` with `text` still
-  works. The upload tools return that error with a folder too: uploads
-  through the folder are
-  https://github.com/langmail/langmail-mcp/issues/197. `MCP_LINKS=auto` is on
-  only when `MCP_HOST` is not loopback (`127.0.0.0/8`, `::1`, `localhost`)
-  or `MCP_PUBLIC_URL` is set.
+  and `/healthz` are served. Without a folder, each download tool returns
+  an error that says nothing was saved and names `MCP_SHARED_DIR` and
+  another way to the goal (`save_attachments`, `get_email`, or a stored
+  file's `path` in `create_draft`). The upload tools return an error that
+  says nothing was uploaded and names `MCP_LINKS`, with or without a folder,
+  since the folder takes no uploads yet
+  (https://github.com/langmail/langmail-mcp/issues/197); `replace_file` with
+  `text` still works. `preview_email` still renders, but its images and
+  attachment links do not open
+  (https://github.com/langmail/langmail-mcp/issues/196). `MCP_LINKS=auto` is
+  on only when `MCP_HOST` is not loopback (`127.0.0.0/8`, `::1`,
+  `localhost`) or `MCP_PUBLIC_URL` is set.
 
 With neither setting, every tool behaves as on the hosted server.
 

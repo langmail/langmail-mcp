@@ -72,7 +72,9 @@ const mailDeps = (delivery: FileDelivery) => {
 const storage = () =>
   fakeFiles({ 'Home/Lease 2024.pdf': { bytes: 'lease', contentType: 'application/pdf' }, Home: null })
 
-const NO_LINKS_RE = /^Nothing was (saved|uploaded): this server makes no links \(MCP_LINKS is off\).*MCP_SHARED_DIR/su
+const NO_LINKS_RE =
+  /^Nothing was saved: this server makes no links \(MCP_LINKS is off, or auto on a loopback address\).*MCP_SHARED_DIR to a folder/su
+const NO_UPLOAD_RE = /^Nothing was (uploaded|replaced): this server makes no links .*set MCP_LINKS to on/su
 
 describe('with a shared folder', () => {
   test('download_attachment saves the attachment and answers with the path on the user’s computer', async () => {
@@ -190,19 +192,19 @@ describe('with links off and no folder', () => {
       { links: false, mintUploadTicket, publicUrl: '', resolveAccountId: () => Promise.resolve('acct') },
       { args: { files: [{ filename: 'scan.pdf' }] }, token: TOKEN }
     )
-    expect(text(attachments)).toMatch(NO_LINKS_RE)
+    expect(text(attachments)).toMatch(NO_UPLOAD_RE)
     expect(text(attachments)).toContain('create_draft')
     const upload = await uploadFiles(
       { files: storage(), links: false, mintUploadTicket, publicUrl: '' },
       { args: { files: [{ name: 'scan.pdf' }] }, token: TOKEN }
     )
-    expect(text(upload)).toMatch(NO_LINKS_RE)
+    expect(text(upload)).toMatch(NO_UPLOAD_RE)
     const replace = await replaceFile(
       { files: storage(), links: false, mintUploadTicket, publicUrl: '' },
       { args: { localFile: {}, path: '/Home/Lease 2024.pdf' }, token: TOKEN }
     )
-    expect(text(replace)).toMatch(NO_LINKS_RE)
-    expect(text(replace)).toContain('Nothing was replaced')
+    expect(text(replace)).toMatch(NO_UPLOAD_RE)
+    expect(text(replace)).toStartWith('Nothing was replaced')
     expect(minted).toEqual([])
   })
 

@@ -75,8 +75,12 @@ const RULES =
 
 const FILES =
   '- Files: list_files lists or searches the user’s stored files (not mail); read_file reads one; download_files gives links.'
+// A self-hosted download_files may save into a shared folder instead of
+// giving links (tools/delivery.ts).
+const SELF_HOSTED_FILES = FILES.replace('download_files gives links', 'download_files gets files to the user')
 // Every level that writes adds files; read-only does not.
-const FILES_WRITE = `${FILES} save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.`
+const filesWrite = (files: string): string =>
+  `${files} save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.`
 
 const DRAFTS_READ = '- Drafts: list_drafts shows every draft, including ones the user wrote; get_draft reads one.'
 
@@ -143,6 +147,7 @@ export const buildInstructions = ({ booking, domains, level, mode, sharing }: In
   const withSharing = sharing && !selfHosted
   const withDomains = domains && !selfHosted
   const domainLine = (line: string): string[] => (withDomains ? [line] : [])
+  const files = selfHosted ? SELF_HOSTED_FILES : FILES
 
   if (level === 'everything') {
     return [
@@ -153,7 +158,7 @@ export const buildInstructions = ({ booking, domains, level, mode, sharing }: In
       withSharing ? CALENDAR_WITH_SHARING : CALENDAR_WITHOUT_SHARING,
       TASKS_WRITE,
       CONTACTS,
-      FILES_WRITE,
+      filesWrite(files),
       RULES,
       ...domainLine(DOMAIN),
       '',
@@ -190,7 +195,7 @@ export const buildInstructions = ({ booking, domains, level, mode, sharing }: In
       calendar,
       TASKS_READ,
       CONTACTS_READ,
-      FILES,
+      files,
       RULES_READ,
       ...domainLine(DOMAIN_READ),
       DRAFTS_READ,
@@ -211,7 +216,7 @@ export const buildInstructions = ({ booking, domains, level, mode, sharing }: In
     calendar,
     TASKS_WRITE,
     CONTACTS,
-    FILES_WRITE,
+    filesWrite(files),
     RULES_NO_SEND,
     ...domainLine(DOMAIN_NO_SEND),
     '',

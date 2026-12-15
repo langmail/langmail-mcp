@@ -155,7 +155,7 @@ const HELP_SETTINGS: Setting[] = [
   {
     env: 'MCP_LINKS',
     flag: '--links',
-    what: 'on (default), off or auto: whether the server makes attachment, upload and image links. Off, nothing listens over stdio and http serves only /mcp and /healthz; auto is on only when MCP_HOST is not loopback or MCP_PUBLIC_URL is set',
+    what: 'on (default), off or auto: whether the server serves the attachment, upload and image links its tools make. Off, nothing listens over stdio and http serves only /mcp and /healthz; auto is on only when MCP_HOST is not loopback or MCP_PUBLIC_URL is set',
   },
   {
     env: 'MCP_SHARED_DIR',

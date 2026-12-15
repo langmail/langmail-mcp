@@ -91,7 +91,7 @@
         },
         {
           "name": "MCP_LINKS",
-          "description": "Whether the server makes attachment, upload and image links: on, off (nothing listens over stdio, http serves only /mcp and /healthz) or auto (on only when MCP_HOST is not loopback or MCP_PUBLIC_URL is set)",
+          "description": "Whether the server serves the attachment, upload and image links its tools make: on, off (nothing listens over stdio, http serves only /mcp and /healthz) or auto (on only when MCP_HOST is not loopback or MCP_PUBLIC_URL is set)",
           "format": "string",
           "default": "on",
           "choices": ["on", "off", "auto"],

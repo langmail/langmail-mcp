@@ -4508,7 +4508,7 @@ Where to start:
 - Calendar: list_calendar_events for what is on the calendar; list_calendars for the calendars themselves.
 - Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app. The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.
 - Contacts: search_contacts finds people and their addresses, also by what they are to the user ("my lawyer"); list_upcoming_birthdays for birthdays.
-- Files: list_files lists or searches the user’s stored files (not mail); read_file reads one; download_files gives links.
+- Files: list_files lists or searches the user’s stored files (not mail); read_file reads one; download_files gets files to the user.
 - Mail rules: list_mail_rules for what is set up; preview_mail_rule checks what a rule would match.
 - Drafts: list_drafts shows every draft, including ones the user wrote; get_draft reads one.
 
@@ -4725,7 +4725,7 @@ Where to start:
 - Calendar: list_calendar_events for what is on the calendar; list_calendars for the calendars themselves. create_calendar_event adds a personal event, such as an appointment.
 - Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app; create_task adds one ("remind me to pay this invoice by Friday"); complete_tasks ticks tasks off or reopens them; update_task changes one ("push the dentist call to Monday", "move it to my Work list"). The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either. update_task_list renames or recolors a task list; a task list is not a calendar.
 - Contacts: search_contacts finds people and their addresses, also by what they are to the user ("my lawyer"); list_upcoming_birthdays for birthdays. When the user names or confirms such a role, record it with update_contact.
-- Files: list_files lists or searches the user’s stored files (not mail); read_file reads one; download_files gives links. save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.
+- Files: list_files lists or searches the user’s stored files (not mail); read_file reads one; download_files gets files to the user. save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.
 - Mail rules: list_mail_rules for what is set up; preview_mail_rule before create_mail_rule to check what a rule would match. A delete action moves every match to Trash, so confirm what the rule matches with the user first. A rule cannot forward mail at this level.
 
 Writing mail:
@@ -4995,7 +4995,7 @@ Where to start:
 - Calendar: list_calendar_events for what is on the calendar; list_calendars for the calendars themselves.
 - Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app; create_task adds one ("remind me to pay this invoice by Friday"); complete_tasks ticks tasks off or reopens them; update_task changes one ("push the dentist call to Monday", "move it to my Work list"). The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either. update_task_list renames or recolors a task list; a task list is not a calendar.
 - Contacts: search_contacts finds people and their addresses, also by what they are to the user ("my lawyer"); list_upcoming_birthdays for birthdays. When the user names or confirms such a role, record it with update_contact.
-- Files: list_files lists or searches the user’s stored files (not mail); read_file reads one; download_files gives links. save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.
+- Files: list_files lists or searches the user’s stored files (not mail); read_file reads one; download_files gets files to the user. save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.
 - Mail rules: list_mail_rules for what is set up; preview_mail_rule before create_mail_rule to check what a rule would match. A forward action (create_mail_rule, update_mail_rule) copies every matching future message to another address: confirm that address with the user.
 
 Writing and sending mail:

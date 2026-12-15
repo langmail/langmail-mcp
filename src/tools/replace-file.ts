@@ -76,7 +76,7 @@ export const replaceFile = async (
     )
   }
   if (args.localFile && deps.links === false) {
-    return noLinksResult('uploaded', 'Nothing was replaced. For a text file, pass its new contents as text instead.')
+    return noLinksResult('replaced', 'For a text file, pass its new contents as text instead.')
   }
   const bytes = args.text === undefined ? undefined : new TextEncoder().encode(args.text)
   const size = bytes?.length ?? args.localFile?.sizeBytes

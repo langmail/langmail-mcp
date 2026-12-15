@@ -38,6 +38,10 @@ export interface SavedFile {
 // Refused before anything is written: the text says what to do next.
 export class SharedFolderError extends Error {}
 
+// A transfer that receives nothing for this long is given up, and the
+// partial file removed: the tool call would otherwise hang.
+const IDLE_TIMEOUT_MS = 60_000
+
 // Filesystems cap a name at 255 bytes; the suffix and extension need room.
 const MAX_NAME_BYTES = 255
 const MAX_SUFFIX = 99
@@ -136,16 +140,22 @@ export const saveIntoFolder = async (
     }
     const out = createWriteStream('', { fd })
     let size = 0
+    const idle = new AbortController()
+    let timer = setTimeout(() => idle.abort(new Error('the mail server stopped sending')), IDLE_TIMEOUT_MS)
     try {
       const source = body ? Readable.fromWeb(body as import('node:stream/web').ReadableStream) : Readable.from([])
       source.on('data', (chunk: Uint8Array) => {
         size += chunk.length
+        clearTimeout(timer)
+        timer = setTimeout(() => idle.abort(new Error('the mail server stopped sending')), IDLE_TIMEOUT_MS)
       })
-      await pipeline(source, out)
+      await pipeline(source, out, { signal: idle.signal })
     } catch (error) {
       out.destroy()
       await unlink(target).catch(() => undefined)
       throw error
+    } finally {
+      clearTimeout(timer)
     }
     return { clientPath: clientPath(folder.clientDir, candidate), name: candidate, size }
   }
@@ -164,5 +174,11 @@ export const makeSaveToFolder =
     // The name is checked before anything is fetched.
     folderFilename(source.name, fallback)
     const res = await fetchDownload(source)
-    return saveIntoFolder(folder, source.name, res.body, fallback)
+    try {
+      return await saveIntoFolder(folder, source.name, res.body, fallback)
+    } catch (error) {
+      // Refused before the body was read: release the connection to Stalwart.
+      await res.body?.cancel().catch(() => undefined)
+      throw error
+    }
   }

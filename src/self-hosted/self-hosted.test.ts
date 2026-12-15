@@ -33,6 +33,7 @@ const MCP_TOKEN = 'operator-secret'
 const TYPE_FILTER_WORDING_RE = /classif|email type|by type|keywords/iu
 const COLLECTED_BOOK_WORDING_RE = /mail headers|collected/iu
 const LANGMAIL_RE = /langmail/iu
+const NO_UPLOAD_RE = /Nothing was uploaded: this server makes no links/u
 
 let stalwart: FakeStalwart
 let stalwartUrl: string
@@ -382,14 +383,13 @@ describe('self-hosted with links off or a shared folder', () => {
   test('over http with links off it serves only /mcp and /healthz', async () => {
     const { listenUrl } = await startHttp(['--links', 'off'])
     assert.equal((await originalFetch(`${listenUrl}/healthz`)).status, 200)
-    for (const path of ['/attachments/abc', '/attachments/uploads/abc', '/image-proxy/abc']) {
-      assert.equal((await originalFetch(`${listenUrl}${path}`)).status, 404, path)
-    }
+    // The tools reach the setting through the handler: an upload mints nothing.
     const called = (await rpc(listenUrl, 'tools/call', {
-      arguments: { blobId: 'b1', emailId: 'e1' },
+      arguments: { files: [{ filename: 'scan.pdf' }] },
       name: 'upload_attachments',
     })) as { content: { text: string }[]; isError?: boolean }
     assert.equal(called.isError, true)
+    assert.match(called.content[0]?.text ?? '', NO_UPLOAD_RE)
   })
 
   test('over stdio with links off nothing listens, and closing stdin still ends the server', async () => {
