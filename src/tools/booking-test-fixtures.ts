@@ -9,8 +9,12 @@ import {
   type BookingSetError,
   type BookingSetOutcome,
   type BookingSetResult,
+  type BookingSlotsQuery,
   type BookingStatusChange,
   type BookingsFilter,
+  type BookingUpdate,
+  type BookingUpdateOutcome,
+  JmapError,
 } from '../jmap/index.ts'
 import { type BookingDeps } from './booking-common.ts'
 
@@ -101,7 +105,16 @@ export interface FakeBookingOptions {
   enableFails?: boolean
   profile?: BookingProfileRecord
   profileError?: BookingSetError
+  // Each slot query the tools made.
+  slotQueries?: BookingSlotsQuery[]
+  // The free starts per page, as Stalwart would offer them for any length the
+  // page has, the excluded booking already counted free; a length the page
+  // does not offer is refused as Stalwart refuses it.
+  slots?: string[]
   timeZone?: string | null
+  updateOutcome?: (id: string, update: BookingUpdate) => BookingUpdateOutcome | undefined
+  // Each update the writers sent.
+  updates?: { id: string; update: BookingUpdate }[]
   writes?: BookingWrites
 }
 
@@ -177,5 +190,24 @@ export const fakeBookingDeps = (
     sets.push(changes)
     return Promise.resolve(setResult(changes))
   },
+  slots: (_token, query) => {
+    options.slotQueries?.push(query)
+    const owner = pages.find((p) => p.id === query.pageId)
+    if (!owner) {
+      return Promise.reject(new JmapError(200, 'page not found', 'notFound'))
+    }
+    if (!owner.durations.includes(query.durationMs)) {
+      return Promise.reject(new JmapError(200, 'The page does not offer this duration', 'invalidArguments'))
+    }
+    const from = new Date(query.from).getTime()
+    const to = new Date(query.to).getTime()
+    return Promise.resolve(
+      (options.slots ?? []).filter((start) => new Date(start).getTime() >= from && new Date(start).getTime() < to)
+    )
+  },
   timeZone: () => Promise.resolve(timeZone),
+  update: (_token, id, update) => {
+    options.updates?.push({ id, update })
+    return Promise.resolve(options.updateOutcome?.(id, update) ?? { ok: true })
+  },
 })

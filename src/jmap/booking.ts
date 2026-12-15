@@ -656,6 +656,92 @@ export const bookingsSetStatus = async (
   }
 }
 
+export interface BookingSlotsQuery {
+  durationMs: number
+  // Counted as free: the booking being moved keeps its own time open.
+  excludeBookingId?: string
+  // Slot starts from `from` (inclusive) to `to` (exclusive), ISO 8601 UTC.
+  from: string
+  pageId: string
+  to: string
+}
+
+// The free start times a page offers for a length, under all its rules
+// (hours, notice, buffers, limits, other bookings), in order. A length the
+// page does not offer is a JmapError (invalidArguments).
+export const bookingSlotsQuery = async (
+  { authorization, session }: BookingCall,
+  q: BookingSlotsQuery
+): Promise<string[]> => {
+  const account = accountId(session)
+  const resp = await jmapCall(
+    { apiUrl: session.apiUrl, authorization },
+    {
+      methodCalls: [
+        [
+          'x:BookingSlot/query',
+          {
+            accountId: account,
+            filter: {
+              duration: q.durationMs,
+              pageId: q.pageId,
+              startIsGreaterThanOrEqual: q.from,
+              startIsLessThan: q.to,
+              ...(q.excludeBookingId ? { excludeBookingId: q.excludeBookingId } : {}),
+            },
+          },
+          '0',
+        ],
+        [
+          'x:BookingSlot/get',
+          { '#ids': { name: 'x:BookingSlot/query', path: '/ids', resultOf: '0' }, accountId: account },
+          '1',
+        ],
+      ],
+      using: USING,
+    }
+  )
+  methodResponse(resp, 'x:BookingSlot/query', '0')
+  const list = methodResponse<{ list?: { start?: unknown }[] }>(resp, 'x:BookingSlot/get', '1').list ?? []
+  return list
+    .flatMap((slot) => (typeof slot.start === 'string' ? [slot.start] : []))
+    .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
+}
+
+// What move_booking and ask_booker_to_reschedule write. Stalwart takes a host's
+// move without checking the page's rules, so the caller checks the time first
+// (bookingSlotsQuery), and it emails the booker on either change.
+export type BookingUpdate =
+  | { end: string; hostMessage: string | null; start: string }
+  | { hostMessage: string | null; status: 'rescheduleRequested'; suggestedTimes: string[] }
+
+export type BookingUpdateOutcome = { ok: true } | { error: BookingSetError; ok: false }
+
+export const bookingUpdate = async (
+  { authorization, session }: BookingCall,
+  id: string,
+  update: BookingUpdate
+): Promise<BookingUpdateOutcome> => {
+  const patch =
+    'status' in update
+      ? {
+          hostMessage: update.hostMessage,
+          status: update.status,
+          suggestedTimes: indexed(update.suggestedTimes.map((start) => ({ start }))),
+        }
+      : update
+  const resp = await jmapCall(
+    { apiUrl: session.apiUrl, authorization },
+    {
+      methodCalls: [['x:Booking/set', { accountId: accountId(session), update: { [id]: patch } }, '0']],
+      using: USING,
+    }
+  )
+  const set = methodResponse<{ notUpdated?: Record<string, unknown> | null }>(resp, 'x:Booking/set', '0')
+  const refused = set.notUpdated?.[id]
+  return refused ? { error: toSetError(refused), ok: false } : { ok: true }
+}
+
 // The answers that mean "this server has no booking for this account": a
 // Stalwart before 1.3 does not know the method or the capability, and one with
 // booking turned off forbids it. Anything else (a 5xx, a rate limit, a
