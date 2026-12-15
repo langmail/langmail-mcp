@@ -19,6 +19,7 @@ const todo = (...lines: string[]): string =>
 // breaks off after storing it.
 interface Fail {
   create?: boolean
+  createBreaks?: boolean
   delete?: boolean
   update?: boolean
   updateBreaks?: boolean
@@ -43,7 +44,10 @@ const store = (
     createTask: ({ calendarUrl, ical }) => {
       writes.push(`create ${calendarUrl}`)
       if (fail.create) {
-        return Promise.reject(new Error('500'))
+        return Promise.reject(new CalDavError(500, 'refused'))
+      }
+      if (fail.createBreaks) {
+        return Promise.reject(new Error('timed out'))
       }
       created += 1
       const url = `${calendarUrl}new-${created}.ics`
@@ -368,6 +372,20 @@ describe('update_task', () => {
       expect(textOf(result)).toContain('may or may not have happened')
       expect(writes).toEqual([`create ${REMINDERS.url}`, `update ${REMINDERS.url}sync.ics`])
       expect(stored('sync#2026-12-10')).toHaveLength(1)
+    })
+
+    test('this: a refused write changes nothing; one that broke off says to check first', async () => {
+      const refused = await run(fixture(undefined, { create: true }).deps, {
+        due: '2026-12-14',
+        id: 'sync',
+        occurrences: 'this',
+      })
+      expect(textOf(refused)).toContain('Nothing was changed')
+      const broke = fixture(undefined, { createBreaks: true })
+      const result = await run(broke.deps, { due: '2026-12-14', id: 'sync', occurrences: 'this' })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('may or may not have happened')
+      expect(broke.writes).toEqual([`create ${REMINDERS.url}`])
     })
 
     test('this-and-following moves the series to the new day', async () => {

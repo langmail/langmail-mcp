@@ -233,8 +233,8 @@ const repeatingRefusal = (id: string, outcome: Extract<UpdateOutcome, { kind: 'r
     default:
       return (
         `${task[0]?.toUpperCase()}${task.slice(1)} has an end date or changed, skipped or added occurrences, which ` +
-        `cannot move from a date to a time or back. ${NOTHING} Pass due in the form the task has (a date, or a ` +
-        `date-time). ${otherwise(outcome)}`
+        `cannot move from a date to a time or back, or off a time with no time zone. ${NOTHING} Pass due in the ` +
+        `form the task has (a date, or a date-time). ${otherwise(outcome)}`
       )
   }
 }
@@ -516,8 +516,16 @@ const writeSplit = async (
   let url: string
   try {
     url = await deps.createTask({ calendarUrl: list.url, ical: plan.create ?? '', token })
-  } catch {
-    return errorResult(refused)
+  } catch (err) {
+    if (err instanceof CalDavError) {
+      return errorResult(refused)
+    }
+    // It may be stored: a retry with the same id would then find it, not the series.
+    return errorResult(
+      'Writing the occurrence as a task of its own broke off and may or may not have happened. Check with ' +
+        `list_tasks before trying again: if a task with id ${id} is listed, it is the moved occurrence, and the ` +
+        'series still shows it too; the user can delete one in their task app.'
+    )
   }
   const series = await put(deps, token, located, plan.update ?? '')
   if (series === 'written') {

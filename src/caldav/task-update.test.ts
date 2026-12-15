@@ -345,6 +345,38 @@ describe('planUpdate', () => {
         expect(result.outcome).toMatchObject({ alerts: [new Date('2026-12-14T07:45:00Z')] })
       })
 
+      test('a fixed-time alert moves from the series start, also when the open occurrence is later', () => {
+        // Starts Thursday 3 December, the 3rd and 10th skipped: the open occurrence is the 17th.
+        const ical = todo(
+          'UID:sync',
+          'SUMMARY:Sync',
+          'DTSTART;TZID=Europe/Berlin:20261203T090000',
+          'DUE;TZID=Europe/Berlin:20261203T090000',
+          'RRULE:FREQ=WEEKLY;BYDAY=TH',
+          'EXDATE;TZID=Europe/Berlin:20261203T090000,20261210T090000',
+          'BEGIN:VALARM',
+          'ACTION:DISPLAY',
+          'TRIGGER;VALUE=DATE-TIME:20261203T074500Z',
+          'END:VALARM'
+        )
+        const result = following(ical, { at: new Date('2026-12-21T08:00:00Z'), timeZone: ZONE }, {}, 'sync')
+        expect(result.outcome).toMatchObject({ alerts: [new Date('2026-12-21T07:45:00Z')] })
+      })
+
+      test('a new time is written in the series’ own zone, so a series with an end keeps its form', () => {
+        const ical = todo(
+          'UID:sync',
+          'SUMMARY:Sync',
+          'DTSTART;TZID=America/New_York:20261210T090000',
+          'DUE;TZID=America/New_York:20261210T090000',
+          'RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20270201T000000Z'
+        )
+        // 15:00 in Berlin is 09:00 in New York.
+        const out = followed(ical, { at: new Date('2026-12-14T14:00:00Z'), timeZone: ZONE }, 'sync')
+        expect(out).toContain('DUE;TZID=America/New_York:20261214T090000')
+        expect(out).toContain('RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20270201T000000Z')
+      })
+
       test('a date cannot become a time on a series with overrides or skipped dates, earlier ones too', () => {
         const ical = calendar(
           'BEGIN:VTODO',

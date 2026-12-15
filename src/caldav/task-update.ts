@@ -62,7 +62,7 @@ import {
   wallMs,
   wallValue,
 } from './tasks.ts'
-import { toWallClockIso, UTC_TIME_ZONE } from './timezone.ts'
+import { isValidTimeZone, toWallClockIso, UTC_TIME_ZONE } from './timezone.ts'
 import { alarmLines, dueLine, escapeText, type TodoDue, writableDue } from './vtodo.ts'
 import {
   type Component,
@@ -542,6 +542,18 @@ const notOpenReason = (overrides: Stored[], newKey: number, rule: string): Repea
   return UNTIL_RE.test(rule) ? 'until' : 'rule'
 }
 
+// A due time written in the series' own zone (UTC for a UTC series), so the
+// moved series keeps one form; a date, or a floating series, as it is.
+const inSeriesZone = (due: TodoDue, series: TaskTime): TodoDue => {
+  if (!('at' in due) || series.allDay) {
+    return due
+  }
+  if (series.tzid && isValidTimeZone(series.tzid)) {
+    return { at: due.at, timeZone: series.tzid }
+  }
+  return series.value.endsWith('Z') ? { at: due.at, timeZone: UTC_TIME_ZONE } : due
+}
+
 // `this-and-following`: the series moved from its open occurrence on.
 const followingDue = (cal: StoredCalendar, master: Stored, all: Stored[], p: UpdateParams, due: TodoDue): DueEdit => {
   const { timeZone } = p
@@ -551,7 +563,7 @@ const followingDue = (cal: StoredCalendar, master: Stored, all: Stored[], p: Upd
     return { refused: step }
   }
   const { anchor } = step
-  const written = writableDue(due)
+  const written = writableDue(inSeriesZone(due, dueOf(master.todo) ?? anchor))
   const line = dueLine(written.due)
   const start = startFor(openSlot(master, step), dueTime(written.due), line, timeZone, true)
   const newAnchor = start?.time ?? dueTime(written.due)
@@ -576,7 +588,9 @@ const followingDue = (cal: StoredCalendar, master: Stored, all: Stored[], p: Upd
   const newRule = before > 0 ? lowerCount(rewritten.rule, before) : rewritten.rule
   const mapping = mappingFor(step, { from: rule, to: newRule }, toWall, timeZone)
   // Fixed-time alarms move by as much as the occurrence, each anchor read in its own zone.
-  const alarmBy = instantOf(newAnchor, timeZone) - instantOf(oldAnchor, timeZone)
+  // The master's alarms belong to its own start, which can be before the open occurrence.
+  const alarmBy =
+    instantOf(newAnchor, timeZone) - instantOf({ ...anchor, value: wallValue(step.anchorWall, anchor) }, timeZone)
   const masterBase = shiftedAlarms(mappedExdates(master.component, mapping), Number.isNaN(alarmBy) ? 0 : alarmBy)
   const mapped = movedOverrides(later, mapping, step.current.override, {
     due: line,
