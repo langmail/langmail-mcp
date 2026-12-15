@@ -13,6 +13,7 @@ const workHours: BookingSchedule = {
 const setup = (
   over: {
     keptPaused?: boolean
+    profileError?: boolean
     pages?: ReturnType<typeof page>[]
     profileEnabled?: boolean
     schedules?: BookingSchedule[]
@@ -28,6 +29,16 @@ const setup = (
   const deps = fakeBookingDeps(pages, [], [], 'Europe/Berlin', [], undefined, {
     keptPaused: over.keptPaused,
     profile: prof,
+    ...(over.profileError
+      ? {
+          profileError: {
+            description: 'too many schedules',
+            existingId: null,
+            properties: [],
+            type: 'invalidProperties',
+          },
+        }
+      : {}),
     writes,
   })
   return { deps, pages, prof, writes }
@@ -113,6 +124,26 @@ describe('updateBookingPages', () => {
       'hours: schedule Work hours: Mon–Fri 09:00–17:00 (Europe/Berlin) → schedule Coffee chat: Mon, Fri 10:00–16:00 (Europe/Berlin)'
     )
     expect(txt).toContain('on a new schedule, Coffee chat; no other page’s hours changed')
+  })
+
+  test('a refused new schedule keeps that page as it was and lists no new schedule', async () => {
+    const { deps, pages } = setup({ profileError: true, schedules: [workHours] })
+    const result = await updateBookingPages(deps, {
+      args: {
+        pages: [
+          { hours: { weekly: [{ days: ['monday'], from: '10:00', to: '16:00' }] }, page: 'Coffee chat' },
+          { newName: 'Office hours', page: 'Consulting' },
+        ],
+      },
+      token: 't',
+    })
+    const txt = text(result)
+    expect(txt).toStartWith('Updated 1 of 2 booking page(s).')
+    expect(txt).toContain(
+      '1. Coffee chat (slug: coffee-chat): not changed: the mail server refused its new schedule: too many schedules.'
+    )
+    expect(txt).not.toContain('New schedule(s)')
+    expect(pages.find((p) => p.id === 'p2')?.schedule).toBe('Work hours')
   })
 
   test('a new schedule whose default name is taken gets a number', async () => {
@@ -216,7 +247,7 @@ describe('updateBookingPages', () => {
         token: 't',
       })
     )
-    expect(txt).toContain('1. Consulting: not changed: no setting to change was given.')
+    expect(txt).toContain('1. Consulting: not changed: no setting to change was given; list_booking_pages shows')
     expect(txt).toContain('3. intro-call: not changed: Intro call is named twice in this call')
   })
 

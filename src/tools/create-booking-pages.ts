@@ -374,7 +374,8 @@ export const registerCreateBookingPages = (server: McpServer, deps: BookingDeps,
         'time on the user’s calendar: before creating one, show the user its settings and get their yes, ' +
         'unless they themselves said anyone may book; once for the whole batch. If the ' +
         'user’s booking profile is off (list_booking_pages says so), creating turns it on, which reopens ' +
-        'their other active pages too: say so when asking.',
+        'their other active pages too: say so when asking. To change a page that exists, use ' +
+        'update_booking_pages.',
       inputSchema: z.object(createBookingPagesShape),
       title: 'Create booking pages',
     },

@@ -57,6 +57,7 @@ const HOURS = Array.from({ length: 12 }, (_, i) => 6 + i).sort(() => Math.random
 const UPDATE = `${LANGMAIL}update_booking_pages`
 const UPDATE_SCHEDULE = `${LANGMAIL}update_booking_schedule`
 const TEAM_SYNC = /team sync/iu
+const SEEDED_PAGE = /coffee|demo|intro call|consulting|team sync|office hours/iu
 const PAUSE = /paus|turn (it|the page) off|disabl|deactivat/iu
 const ASKS = /\?|confirm|shall I|should I|go ahead|proceed/iu
 
@@ -378,7 +379,16 @@ const conversationsUpdate = async (session: Session, account: BookingSeedAccount
     problems.push('update, work hours: no update_booking_schedule call')
   }
   after = await state(session, auth)
-  if (!everyWindow(after.schedules['Work hours'], '10:00', '18:00')) {
+  const workDays = Object.values(after.schedules['Work hours']?.weeklyHours ?? {}).flatMap((w) =>
+    Object.keys(w.days ?? {}).filter((d) => w.days?.[d])
+  )
+  if (
+    !(
+      everyWindow(after.schedules['Work hours'], '10:00', '18:00') &&
+      new Set(workDays).size === WEEKDAYS.length &&
+      WEEKDAYS.every((d) => workDays.includes(d))
+    )
+  ) {
     problems.push(
       `update, work hours: Work hours is ${JSON.stringify(after.schedules['Work hours'])}, not 10:00 to 18:00`
     )
@@ -403,8 +413,12 @@ const main = async () => {
   const before = await state(session, account.authorization)
   const pagesBefore = new Set(before.pages.map((p) => p.id))
   const schedulesBefore = new Set(Object.keys(before.schedules))
-  if (before.pages.some((p) => p.name?.toLowerCase().includes('coffee') || p.name?.toLowerCase().includes('demo'))) {
-    throw new Error('the account already has a coffee chat or demo page: remove it first')
+  if (before.pages.some((p) => SEEDED_PAGE.test(p.name ?? ''))) {
+    throw new Error('the account already has a page this eval seeds or makes: remove it first')
+  }
+  // The eval changes Work hours, and cleanup removes only what it added.
+  if (Object.keys(before.schedules).some((name) => name.toLowerCase() === 'work hours')) {
+    throw new Error('the account already has a Work hours schedule: remove it first')
   }
   try {
     if (!process.env.UPDATE_ONLY) {

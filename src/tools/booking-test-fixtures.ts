@@ -113,6 +113,19 @@ const updatedRecord = (record: BookingPageRecord, update: BookingPageUpdate): Bo
   }
 }
 
+// As bookingPagesUpdate: a page whose new schedule was refused is not sent.
+const updateOutcome = (
+  options: FakeBookingOptions,
+  refused: Set<string>,
+  id: string,
+  update: BookingPageUpdate
+): BookingSetOutcome => {
+  if (options.profileError && update.schedule && refused.has(update.schedule)) {
+    return { error: options.profileError, ok: false }
+  }
+  return options.updateOutcome?.(id) ?? { id, ok: true }
+}
+
 // What the writers sent, for the tests to check.
 export interface BookingWrites {
   created: BookingPagesCreate[]
@@ -226,8 +239,9 @@ export const fakeBookingDeps = (
       options.profile.schedules.push(...request.schedules)
     }
     const outcomes = new Map<string, BookingSetOutcome>()
+    const refused = new Set(options.profileError ? request.schedules.map((sc) => sc.name) : [])
     for (const [id, update] of request.pages) {
-      const outcome = options.updateOutcome?.(id) ?? { id, ok: true }
+      const outcome = updateOutcome(options, refused, id, update)
       outcomes.set(id, outcome)
       const i = pages.findIndex((p) => p.id === id)
       const record = pages[i]

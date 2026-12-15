@@ -186,7 +186,7 @@ const planPage = (
     return { ok: false, reason: `${page.name} is named twice in this call; put all its changes in one entry.` }
   }
   if (!hasChange(args)) {
-    return { ok: false, reason: 'no setting to change was given.' }
+    return { ok: false, reason: 'no setting to change was given; list_booking_pages shows its current settings.' }
   }
   if (args.newSlug && args.newSlug !== page.slug) {
     const holder = state.slugs.get(args.newSlug)
@@ -250,11 +250,10 @@ const updatedLine = (
   pagesBefore: BookingPageRecord[]
 ): string => {
   if (!outcome.ok) {
-    const profileWhy =
-      profileError && planned.newSchedule
-        ? ` Its new schedule was refused too: ${profileError.description ?? profileError.type}.`
-        : ''
-    return `${head}: not changed: ${refusalWords(outcome.error, planned.update, pagesBefore)}${profileWhy}`
+    if (profileError && outcome.error === profileError) {
+      return `${head}: not changed: the mail server refused its new schedule: ${profileError.description ?? profileError.type}.`
+    }
+    return `${head}: not changed: ${refusalWords(outcome.error, planned.update, pagesBefore)}`
   }
   const record = after?.pages.find((p) => p.id === planned.page.id)
   if (!(after && record)) {
@@ -316,12 +315,16 @@ export const updateBookingPages = async (
   const lines: string[] = []
   let updated = 0
   const notes: string[] = []
+  // The schedules the mail server took, also when the page they were for was
+  // then refused.
+  let added: BookingSchedule[] = []
   if (toUpdate.size > 0) {
     const schedules = [...toUpdate.values()].flatMap((p) => p.newSchedule ?? [])
     const result = await deps.updatePages(token, {
       pages: new Map([...toUpdate.values()].map((p) => [p.page.id, p.update])),
       schedules,
     })
+    added = result.profileError ? [] : schedules
     let after: { pages: BookingPageRecord[]; profile: BookingProfileRecord } | null = null
     try {
       const [pagesAfter, profileAfter] = await Promise.all([deps.pages(token), deps.profile(token)])
@@ -356,9 +359,8 @@ export const updateBookingPages = async (
   })
 
   const parts = [`Updated ${updated} of ${args.pages.length} booking page(s).`, lines.join('\n\n'), ...notes]
-  const newSchedules = [...toUpdate.values()].flatMap((p) => p.newSchedule ?? [])
-  if (newSchedules.length > 0 && updated > 0) {
-    parts.push(`New schedule(s): ${newSchedules.map((s) => `${s.name}: ${formatSchedule(s)}`).join('; ')}.`)
+  if (added.length > 0) {
+    parts.push(`New schedule(s) added: ${added.map((s) => `${s.name}: ${formatSchedule(s)}`).join('; ')}.`)
   }
   parts.push(LEFT_TO_WEB)
   const text = parts.join('\n\n')
@@ -381,8 +383,8 @@ export const registerUpdateBookingPages = (server: McpServer, deps: BookingDeps,
         'link; newSlug moves it at once with no redirect, and audience anyone_with_link lets strangers book: ' +
         'confirm either with the user first. Weekly hours move only this page, to a schedule with those ' +
         'hours or a new one, and never change hours other pages use; to change a named schedule’s hours ' +
-        '("change my Work hours to 10 to 6"), use update_booking_schedule. To make a page use ' +
-        'create_booking_pages, to remove one delete_booking_pages; list_booking_pages shows the pages.',
+        '("change my Work hours to 10 to 6"), use update_booking_schedule. To make a page, use ' +
+        'create_booking_pages, to remove one, delete_booking_pages; list_booking_pages shows the pages.',
       inputSchema: z.object(updateBookingPagesShape),
       title: 'Update booking pages',
     },
