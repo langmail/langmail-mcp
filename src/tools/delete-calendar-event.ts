@@ -47,8 +47,10 @@ import { spliceOccurrenceCancellation } from '../caldav/occurrence.ts'
 import { isSeriesOccurrence, resolveRecurrenceId, seriesTimeZone } from '../caldav/recurrence.ts'
 import { type CalendarObject, type DiscoveredAccount } from '../caldav/types.ts'
 import { parseEvents } from '../ical/index.ts'
+import { type BookingStatus } from '../jmap/index.ts'
 import { type ServerMode } from '../mode.ts'
 import { ACCOUNT_DESTRUCTIVE, OUTWARD_DESTRUCTIVE } from './annotations.ts'
+import { type BookingDeps } from './booking-common.ts'
 import { eventCalendarUrlField, eventUidField } from './create-calendar-event.ts'
 import { hasOtherPeople, meetingRefusal } from './personal-event.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
@@ -87,7 +89,17 @@ export const deletePersonalEventInput = z.strictObject({
   ),
 })
 
+// The active booking an event was made by: its id and booker.
+export interface EventBooking {
+  bookerName: string
+  id: string
+}
+
 export interface DeleteCalendarEventDeps {
+  // The active booking (confirmed, waiting for approval, reschedule
+  // requested) behind an event uid; only when the server has booking
+  // (mcp/handler.ts).
+  activeBooking?: (token: string, uid: string) => Promise<EventBooking | null>
   deleteEvent: (params: DeleteEventParams) => Promise<void>
   discover: (token: string) => Promise<DiscoveredAccount>
   fetchEvent: (params: FetchEventParams) => Promise<CalendarObject | null>
@@ -203,6 +215,17 @@ export const deleteCalendarEvent = async (
   if (ctx.narrowed && hasOtherPeople(parseEvents(existing.data), account.organizer ?? '')) {
     return errorResult(meetingRefusal(args.uid, ctx.narrowed))
   }
+  // A booked meeting goes through its booking: deleting the event alone would
+  // tell the booker nothing Stalwart's booking emails say, and leave the
+  // booking standing.
+  const booking = await deps.activeBooking?.(token, args.uid)
+  if (booking) {
+    return errorResult(
+      `Event ${args.uid} is the meeting ${booking.bookerName || 'someone'} booked through the user’s booking ` +
+        `page (booking ${booking.id}). Nothing was deleted. Use decline_or_cancel_bookings with that id: it ` +
+        'tells the booker and frees the time.'
+    )
+  }
   const personal = ctx.narrowed !== undefined
 
   if (args.recurrenceId !== undefined) {
@@ -224,6 +247,18 @@ export const makeLiveDeps = (cfg: CalDavConfig): DeleteCalendarEventDeps => ({
   discover: (token) => discoverAccount(cfg, token),
   fetchEvent: (params) => fetchEvent(cfg, params),
   updateEvent: (params) => updateEvent(cfg, params),
+})
+
+const ACTIVE: BookingStatus[] = ['confirmed', 'awaitingApproval', 'rescheduleRequested']
+
+// The deps with the booking lookup the refusal above needs.
+export const withActiveBookings = (deps: DeleteCalendarEventDeps, booking: BookingDeps): DeleteCalendarEventDeps => ({
+  ...deps,
+  activeBooking: async (token, uid) => {
+    const { bookings } = await booking.bookings(token, { status: ACTIVE })
+    const found = bookings.find((b) => b.eventUid === uid)
+    return found ? { bookerName: found.bookerName, id: found.id } : null
+  },
 })
 
 // --- MCP registration ----------------------------------------------------
@@ -267,7 +302,11 @@ export const registerDeleteCalendarEvent = (
       description:
         'Cancel, delete or remove a calendar event or meeting the user organizes, identified by its uid ' +
         'from create_calendar_event or list_calendar_events, and send iMIP cancellations to its attendees. ' +
-        '(To decline an invitation someone else sent, use respond_to_event instead.) ' +
+        '(To decline an invitation someone else sent, use respond_to_event instead.' +
+        (deps.activeBooking
+          ? ' A meeting someone booked through the user’s booking page is cancelled with ' +
+            'decline_or_cancel_bookings; this tool refuses it.) '
+          : ') ') +
         'By default this deletes the ' +
         'ENTIRE event — for a recurring event that means every occurrence. To instead ' +
         'cancel ONE occurrence of a recurring series (e.g. skip this week’s standup), ' +
