@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { type MoveEventOutcome } from '../caldav/client.ts'
+import { CalDavError, type MoveEventOutcome } from '../caldav/client.ts'
 import { type CalendarObject, type CalendarSummary } from '../caldav/types.ts'
 import { parseTodos } from '../ical/index.ts'
 import { type UpdateTaskDeps, updateTask, updateTaskInput } from './update-task.ts'
@@ -15,10 +15,19 @@ const [REMINDERS, WORK] = LISTS as [CalendarSummary, CalendarSummary]
 const todo = (...lines: string[]): string =>
   ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VTODO', ...lines, 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n')
 
+// What the fake server fails: `update` refuses the series, `updateBreaks`
+// breaks off after storing it.
+interface Fail {
+  create?: boolean
+  delete?: boolean
+  update?: boolean
+  updateBreaks?: boolean
+}
+
 const store = (
   initial: Record<string, Record<string, string>>,
   moveOutcome?: MoveEventOutcome | Error,
-  fail: { create?: boolean; delete?: boolean; update?: boolean } = {}
+  fail: Fail = {}
 ) => {
   const objects = new Map<string, CalendarObject[]>()
   for (const [list, byName] of Object.entries(initial)) {
@@ -81,20 +90,20 @@ const store = (
     updateTask: ({ etag, ical, url }) => {
       writes.push(`update ${url}`)
       if (fail.update) {
-        return Promise.reject(new Error('500'))
+        return Promise.reject(new CalDavError(500, 'refused'))
       }
       for (const list of objects.values()) {
         const found = list.find((o) => o.url === url)
         if (found) {
           if (found.etag !== etag) {
-            return Promise.reject(new Error('412'))
+            return Promise.reject(new CalDavError(412, 'precondition failed'))
           }
           version += 1
           found.data = ical
           found.etag = `"${version}"`
         }
       }
-      return Promise.resolve()
+      return fail.updateBreaks ? Promise.reject(new Error('timed out')) : Promise.resolve()
     },
   }
   const stored = (uid: string) =>
@@ -109,10 +118,7 @@ const run = (deps: UpdateTaskDeps, args: Record<string, unknown>) =>
 
 const textOf = (result: { content: { text: string }[] }): string => result.content[0]?.text ?? ''
 
-const fixture = (
-  moveOutcome?: MoveEventOutcome | Error,
-  fail?: { create?: boolean; delete?: boolean; update?: boolean }
-) =>
+const fixture = (moveOutcome?: MoveEventOutcome | Error, fail?: Fail) =>
   store(
     {
       [REMINDERS.url]: {
@@ -355,6 +361,15 @@ describe('update_task', () => {
       expect(textOf(twice)).toContain('now shows twice')
     })
 
+    test('this: when the series write breaks off, the new task is kept', async () => {
+      const { deps, stored, writes } = fixture(undefined, { updateBreaks: true })
+      const result = await run(deps, { due: '2026-12-14', id: 'sync', occurrences: 'this' })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('may or may not have happened')
+      expect(writes).toEqual([`create ${REMINDERS.url}`, `update ${REMINDERS.url}sync.ics`])
+      expect(stored('sync#2026-12-10')).toHaveLength(1)
+    })
+
     test('this-and-following moves the series to the new day', async () => {
       const { deps, stored } = fixture()
       const result = await run(deps, { due: '2026-12-14', id: 'sync#2026-12-10', occurrences: 'this-and-following' })
@@ -363,6 +378,19 @@ describe('update_task', () => {
         due: '2026-12-14',
         recurrence: 'FREQ=WEEKLY;BYDAY=MO',
       })
+    })
+
+    test('a series that cannot move offers moving only this occurrence, if the user agrees', async () => {
+      const { deps, objects, writes } = fixture()
+      objects.get(REMINDERS.url)?.push({
+        data: todo('UID:pos', 'SUMMARY:Review', 'DUE;VALUE=DATE:20261210', 'RRULE:FREQ=MONTHLY;BYDAY=TH;BYSETPOS=2'),
+        etag: '"1"',
+        url: `${REMINDERS.url}pos.ics`,
+      })
+      const result = await run(deps, { due: '2026-12-14', id: 'pos', occurrences: 'this-and-following' })
+      expect(result.isError).toBe(true)
+      expect(textOf(result)).toContain('Moving only this occurrence (occurrences: "this") still works: ask the user')
+      expect(writes).toEqual([])
     })
 
     test('a date that has a record of its own already is refused', async () => {

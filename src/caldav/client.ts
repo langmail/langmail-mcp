@@ -28,7 +28,7 @@ import { parseEvents } from '../ical/index.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
 import { type CalendarObject, type CalendarSummary, type DiscoveredAccount } from './types.ts'
 
-class CalDavError extends Error {
+export class CalDavError extends Error {
   status: number
   constructor(status: number, message: string) {
     super(message)

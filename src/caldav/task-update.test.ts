@@ -299,11 +299,84 @@ describe('planUpdate', () => {
         expect(taskEntries(todos, 'open', ZONE).map((e) => e.id)).toEqual(['sync#2026-12-14'])
       })
 
+      test('an occurrence the moved series ends before goes, its override and skip with it', () => {
+        // Daily to the 20th, moved a day later: the old 19th becomes the 20th, the old 20th has no place.
+        const ical = calendar(
+          'BEGIN:VTODO',
+          'UID:sync',
+          'SUMMARY:Sync',
+          'DUE;VALUE=DATE:20261217',
+          'RRULE:FREQ=DAILY;UNTIL=20261220',
+          'EXDATE;VALUE=DATE:20261220',
+          'END:VTODO',
+          'BEGIN:VTODO',
+          'UID:sync',
+          'RECURRENCE-ID;VALUE=DATE:20261219',
+          'SUMMARY:S19',
+          'END:VTODO',
+          'BEGIN:VTODO',
+          'UID:sync',
+          'RECURRENCE-ID;VALUE=DATE:20261220',
+          'SUMMARY:S20',
+          'END:VTODO'
+        )
+        const out = followed(ical, { date: '2026-12-18' }, 'sync')
+        expect(out.match(/RECURRENCE-ID/gu)?.length).toBe(1)
+        expect(out).toContain('RECURRENCE-ID;VALUE=DATE:20261220')
+        expect(out).toContain('SUMMARY:S19')
+        expect(out).not.toContain('SUMMARY:S20')
+        expect(out).not.toContain('EXDATE')
+      })
+
+      test('a fixed-time alert moves by as much as the occurrence, in a series stored in another zone', () => {
+        const ical = todo(
+          'UID:sync',
+          'SUMMARY:Sync',
+          'DTSTART;TZID=America/New_York:20261210T090000',
+          'DUE;TZID=America/New_York:20261210T090000',
+          'RRULE:FREQ=WEEKLY;BYDAY=TH',
+          'BEGIN:VALARM',
+          'ACTION:DISPLAY',
+          'TRIGGER;VALUE=DATE-TIME:20261210T134500Z',
+          'END:VALARM'
+        )
+        // 09:00 in Berlin: 15 minutes before it.
+        const result = following(ical, { at: new Date('2026-12-14T08:00:00Z'), timeZone: ZONE }, {}, 'sync')
+        expect(result.outcome).toMatchObject({ alerts: [new Date('2026-12-14T07:45:00Z')] })
+      })
+
+      test('a date cannot become a time on a series with overrides or skipped dates, earlier ones too', () => {
+        const ical = calendar(
+          'BEGIN:VTODO',
+          'UID:sync',
+          'SUMMARY:Sync',
+          'DUE;VALUE=DATE:20261203',
+          'RRULE:FREQ=WEEKLY',
+          'END:VTODO',
+          'BEGIN:VTODO',
+          'UID:sync',
+          'RECURRENCE-ID;VALUE=DATE:20261203',
+          'STATUS:COMPLETED',
+          'END:VTODO'
+        )
+        const timed = { at: new Date('2026-12-14T08:00:00Z'), timeZone: ZONE }
+        expect(following(ical, timed, {}, 'sync').outcome).toMatchObject({ reason: 'form' })
+      })
+
+      test('a refusal on the last occurrence says so', () => {
+        const ical = todo('UID:sync', 'SUMMARY:Sync', 'DUE;VALUE=DATE:20261210', 'RRULE:FREQ=WEEKLY;UNTIL=20261210')
+        expect(following(ical, { date: '2026-12-14' }, {}, 'sync').outcome).toMatchObject({
+          last: true,
+          reason: 'until',
+        })
+      })
+
       test('rules it cannot move faithfully are refused', () => {
         for (const rule of [
           'FREQ=MONTHLY;BYDAY=TH;BYSETPOS=2',
           'FREQ=YEARLY;BYYEARDAY=344',
           'FREQ=YEARLY;BYWEEKNO=50;BYDAY=TH',
+          'FREQ=WEEKLY;INTERVAL=2;BYDAY=TH,SU',
         ]) {
           const ical = todo('UID:sync', 'SUMMARY:Sync', 'DUE;VALUE=DATE:20261210', `RRULE:${rule}`)
           expect(following(ical, { date: '2026-12-14' }, {}, 'sync').outcome).toMatchObject({ reason: 'rule' })

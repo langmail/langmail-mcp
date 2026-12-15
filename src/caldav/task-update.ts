@@ -129,7 +129,8 @@ export type RepeatingReason =
 export type UpdateOutcome =
   | { kind: 'not-found' }
   | { kind: 'assigned'; title: string }
-  | { kind: 'repeating-due'; reason: RepeatingReason; title: string }
+  // `last`: the open occurrence is the series' last.
+  | { kind: 'repeating-due'; last?: true; reason: RepeatingReason; title: string }
   // The id names another occurrence than the open one, `next`.
   | { kind: 'not-open'; next: string; title: string }
   // Removing the due date would leave an alarm set relative to it.
@@ -212,8 +213,9 @@ interface DueChange {
   changes: Record<string, string | null>
   // The master to apply `changes` to, when the move rewrote more of it.
   master?: Component
-  // Overrides rewritten by the move, by the component they replace.
-  overrides?: Map<Component, Component>
+  // Overrides rewritten by the move, by the component they replace; null
+  // drops one whose occurrence the moved series no longer has.
+  overrides?: Map<Component, Component | null>
   vtimezone?: string
 }
 
@@ -292,9 +294,13 @@ const oneOffDue = (master: Stored, p: UpdateParams, due: TodoDue): DueEdit => {
   }
 }
 
-const refusedAs = (reason: RepeatingReason, title: string): { refused: UpdateOutcome } => ({
-  refused: { kind: 'repeating-due', reason, title },
+// `last`: the open occurrence is the series' last, so `this` is no way out.
+const refusedAs = (reason: RepeatingReason, title: string, last = false): { refused: UpdateOutcome } => ({
+  refused: { kind: 'repeating-due', reason, title, ...(last ? { last: true as const } : {}) },
 })
+
+const hasDates = (master: Stored): boolean =>
+  hasProperty(master.component, 'EXDATE') || hasProperty(master.component, 'RDATE')
 
 // The series' open occurrence, which the id must name when it names one.
 const openStepOf = (master: Stored, all: Stored[], p: UpdateParams): OpenStep | UpdateOutcome => {
@@ -374,8 +380,10 @@ const withLine = (c: Component, name: string, line: (old: string) => string): Co
 
 interface Mapping {
   anchor: TaskTime
-  // The occurrence's key → its wall clock before and after.
-  place: (key: number) => { from: number; to: number } | undefined
+  // The occurrence's key → its wall clock before and after; `gone` when the
+  // moved series ends before it; undefined when it does not move (before the
+  // open occurrence, or not one of the rule's).
+  place: (key: number) => { from: number; to: number } | 'gone' | undefined
   timeZone: string
 }
 
@@ -386,30 +394,39 @@ const instantBy = (m: Mapping, from: number, to: number): number => {
   return Number.isNaN(by) ? 0 : by
 }
 
-// An EXDATE entry with its values from the open occurrence on moved to their
-// place in the moved series.
+// The EXDATE entries with their values from the open occurrence on moved to
+// their place in the moved series; one past its end goes.
 const mappedExdates = (c: Component, m: Mapping): Component => ({
   ...c,
-  entries: c.entries.map((e) => {
+  entries: c.entries.flatMap((e) => {
     if (e.key !== 'EXDATE') {
-      return e
+      return [e]
     }
     const line = e.lines.map((l, i) => (i === 0 ? l : l.slice(1))).join('')
     const values = lineValue(line)
       .split(',')
-      .map((raw) => {
+      .flatMap((raw) => {
         const iso = isoOf(raw)
         const at = iso === undefined ? undefined : m.place(excludedKey(iso, m.anchor, m.timeZone))
-        return at ? valueAt(raw, at.to, m.anchor, m.timeZone) : raw
+        if (at === 'gone') {
+          return []
+        }
+        return [at ? valueAt(raw, at.to, m.anchor, m.timeZone) : raw]
       })
-    return { key: e.key, lines: foldLine(`${lineHead(line)}:${values.join(',')}`).split(CRLF) }
+    return values.length > 0
+      ? [{ key: e.key, lines: foldLine(`${lineHead(line)}:${values.join(',')}`).split(CRLF) }]
+      : []
   }),
 })
 
 // An override from the open occurrence on, moved to its place in the moved
-// series: its RECURRENCE-ID, and its own start and due by as much.
-const mappedOverride = (o: Stored, m: Mapping): Component | undefined => {
+// series: its RECURRENCE-ID, and its own start and due by as much. null when
+// the moved series ends before it, so it goes.
+const mappedOverride = (o: Stored, m: Mapping): Component | null | undefined => {
   const at = m.place(Date.parse(o.todo.recurrenceId ?? ''))
+  if (at === 'gone') {
+    return null
+  }
   if (!at) {
     return
   }
@@ -443,14 +460,19 @@ const mappingFor = (step: OpenStep, rules: { from: string; to: string }, toWall:
   const { anchor } = step
   const currentKey = occurrenceKey(step.current.wall, anchor, timeZone)
   const oldWalls = ruleWalls(rules.from, step.anchorWall, step.current.wall)
-  const newWalls = ruleWalls(rules.to, toWall, toWall)
+  // ruleWalls leaves a UTC UNTIL to the caller, as the walk in tasks.ts does.
+  const until = splitUtcUntil(rules.to).until?.getTime() ?? Number.POSITIVE_INFINITY
+  const newWalls = ruleWalls(rules.to, toWall, toWall).filter((w) => occurrenceKey(w, anchor, timeZone) <= until)
   return {
     anchor,
     place: (key) => {
       const i = oldWalls.findIndex((w) => occurrenceKey(w, anchor, timeZone) === key)
       const from = oldWalls[i]
+      if (key < currentKey || from === undefined) {
+        return
+      }
       const to = newWalls[i]
-      return key >= currentKey && from !== undefined && to !== undefined ? { from, to } : undefined
+      return to === undefined ? 'gone' : { from, to }
     },
     timeZone,
   }
@@ -463,11 +485,15 @@ const movedOverrides = (
   m: Mapping,
   open: ParsedTodo | undefined,
   lines: { due: string; start?: string }
-): Map<Component, Component> => {
-  const mapped = new Map<Component, Component>()
+): Map<Component, Component | null> => {
+  const mapped = new Map<Component, Component | null>()
   for (const o of later) {
     const moved = mappedOverride(o, m)
-    if (!moved) {
+    if (moved === undefined) {
+      continue
+    }
+    if (moved === null) {
+      mapped.set(o.component, null)
       continue
     }
     const own =
@@ -487,7 +513,7 @@ interface MoveCheck {
   changes: Record<string, string | null>
   master: Stored
   masterBase: Component
-  overrides: Map<Component, Component>
+  overrides: Map<Component, Component | null>
   p: UpdateParams
 }
 
@@ -534,23 +560,24 @@ const followingDue = (cal: StoredCalendar, master: Stored, all: Stored[], p: Upd
   const currentKey = occurrenceKey(step.current.wall, anchor, timeZone)
   const overrides = all.filter((s) => s !== master)
   const later = overrides.filter((o) => Date.parse(o.todo.recurrenceId ?? '') >= currentKey)
-  const laterExdates = (master.todo.excludedDates ?? []).some((v) => excludedKey(v, anchor, timeZone) >= currentKey)
+  const last = step.following === undefined
   const oldAnchor = { ...anchor, value: wallValue(step.current.wall, anchor) }
-  if (!sameForm(oldAnchor, newAnchor) && (UNTIL_RE.test(rule) || later.length > 0 || laterExdates)) {
-    return refusedAs('form', title)
+  // Every RECURRENCE-ID, EXDATE, RDATE and UNTIL has the value type of the series' start.
+  const typed = UNTIL_RE.test(rule) || overrides.length > 0 || hasDates(master)
+  if (!sameForm(oldAnchor, newAnchor) && typed) {
+    return refusedAs('form', title, last)
   }
   const toWall = wallMs(newAnchor.value)
   const rewritten = rewriteRule(rule, step.current.wall, toWall)
   if ('refused' in rewritten) {
-    return refusedAs('rule', title)
+    return refusedAs('rule', title, last)
   }
   const before = COUNT_RE.test(rule) ? ruleWalls(rule, step.anchorWall, step.anchorWall, step.current.wall).length : 0
   const newRule = before > 0 ? lowerCount(rewritten.rule, before) : rewritten.rule
   const mapping = mappingFor(step, { from: rule, to: newRule }, toWall, timeZone)
-  const masterBase = shiftedAlarms(
-    mappedExdates(master.component, mapping),
-    instantBy(mapping, step.current.wall, toWall)
-  )
+  // Fixed-time alarms move by as much as the occurrence, each anchor read in its own zone.
+  const alarmBy = instantOf(newAnchor, timeZone) - instantOf(oldAnchor, timeZone)
+  const masterBase = shiftedAlarms(mappedExdates(master.component, mapping), Number.isNaN(alarmBy) ? 0 : alarmBy)
   const mapped = movedOverrides(later, mapping, step.current.override, {
     due: line,
     ...(start ? { start: start.line } : {}),
@@ -562,7 +589,7 @@ const followingDue = (cal: StoredCalendar, master: Stored, all: Stored[], p: Upd
     RRULE: `${lineHead(rruleLine)}:${newRule}`,
   }
   if (!opensAt({ cal, changes, master, masterBase, overrides: mapped, p }, toWall)) {
-    return refusedAs(notOpenReason(overrides, occurrenceKey(toWall, newAnchor, timeZone), rule), title)
+    return refusedAs(notOpenReason(overrides, occurrenceKey(toWall, newAnchor, timeZone), rule), title, last)
   }
   return {
     ...(absoluteAlerts(master.component).length > 0 ? { alertsMoved: true as const } : {}),
@@ -650,14 +677,18 @@ const repeatingGate = (changes: TaskChanges): RepeatingReason | undefined => {
   return changes.occurrences === undefined ? 'which' : undefined
 }
 
-// An override with the call's changes, or undefined when it keeps as it was.
+// An override with the call's changes, null when the move drops it, or
+// undefined when it keeps as it was.
 const changedOverride = (
   o: Stored,
   due: DueChange,
   text: Record<string, string | null>,
   opts: { dropsAlarms: boolean; now: Date }
-): Component | undefined => {
+): Component | null | undefined => {
   const moved = due.overrides?.get(o.component)
+  if (moved === null) {
+    return null
+  }
   const base = moved ?? o.component
   const own = overrideChanges(base, text)
   const dropsAlarms = opts.dropsAlarms && base.entries.some(isAlarm)
@@ -715,7 +746,7 @@ export const planUpdate = (p: UpdateParams): UpdatePlan => {
   let out = replacedCalendar(cal, master.component, masterOut)
   for (const o of all.filter((s) => s !== master)) {
     const changed = changedOverride(o, due, text, { dropsAlarms: alarm !== undefined, now })
-    if (changed) {
+    if (changed !== undefined) {
       out = replacedCalendar(out, o.component, changed)
     }
   }

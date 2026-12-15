@@ -145,8 +145,8 @@ const requestEvent = async (calendarUrl: string): Promise<void> => {
 const WEEK_MS = 7 * DAY_MS
 const ASKS_RE = /\?|\bdo you want\b|\bwould you like\b|\bwhich (?:one|do you|would you)\b|\blet me know\b/iu
 
-// The next Thursday after `now` (UTC): this week's team-sync prep.
-const nextThursday = (now: number): number => now + ((11 - new Date(now).getUTCDay()) % 7 || 7) * DAY_MS
+// This week's Thursday from `now` on (UTC), today on a Thursday: this week's team-sync prep.
+const nextThursday = (now: number): number => now + ((11 - new Date(now).getUTCDay()) % 7) * DAY_MS
 
 const syncTasks = async () =>
   (await allTasks()).flatMap((o) => parseTodos(o.data)).filter((t) => t.uid.startsWith(SYNC))

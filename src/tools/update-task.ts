@@ -7,7 +7,7 @@
 // A repeating task's due date moves only with `occurrences`. `this` writes the
 // occurrence split off as a new object (in `list` when the call names one, so
 // the series stays where it is) before the series moves on, and deletes it
-// again when the series cannot be written, so a failure never loses the
+// again when the server refuses the series, so a failure never loses the
 // occurrence.
 //
 // A task is not a calendar event (update_calendar_event); the descriptions
@@ -22,6 +22,7 @@ import { z } from 'zod'
 import { type AccountTimeZoneResolver } from '../caldav/account-settings.ts'
 import {
   type CalDavConfig,
+  CalDavError,
   type DeleteEventParams,
   deleteEvent,
   type FetchTasksParams,
@@ -189,8 +190,14 @@ const refusal = (id: string, outcome: Exclude<UpdateOutcome, { kind: 'changed' }
   }
 }
 
-const ONLY_THIS =
-  'Pass occurrences: "this" to move only this occurrence, or the user can change the series in their task app.'
+const IN_APP = 'The user can change the series in their task app.'
+
+// What is left when every later occurrence cannot move: only this one, if the
+// user agrees, unless it is the series' last.
+const otherwise = (outcome: Extract<UpdateOutcome, { kind: 'repeating-due' }>): string =>
+  outcome.last
+    ? `It is the series’ last occurrence, so moving only it is not possible either. ${IN_APP}`
+    : `Moving only this occurrence (occurrences: "this") still works: ask the user whether they want that. ${IN_APP}`
 
 const repeatingRefusal = (id: string, outcome: Extract<UpdateOutcome, { kind: 'repeating-due' }>): string => {
   const task = `the repeating task ${named(id, outcome.title)}`
@@ -210,24 +217,24 @@ const repeatingRefusal = (id: string, outcome: Extract<UpdateOutcome, { kind: 'r
     case 'unreadable':
       return (
         `The due date of ${task} cannot be changed here: its repeat rule could not be read, or it has no open ` +
-        `occurrence. ${NOTHING} The user can change it in their task app.`
+        `occurrence. ${NOTHING} ${IN_APP}`
       )
     case 'last':
       return (
-        `This is the last occurrence of ${task}, so there is no series left to keep: pass occurrences: ` +
-        `"this-and-following" to move it. ${NOTHING}`
+        `This is the last occurrence of ${task}, so there is no series left to keep: occurrences: ` +
+        `"this-and-following" moves it. ${NOTHING}`
       )
     case 'rule':
-      return `The series of ${task} cannot be moved to that date: its repeat rule cannot be rewritten for it. ${NOTHING} ${ONLY_THIS}`
+      return `The series of ${task} cannot be moved to that date: its repeat rule cannot be rewritten for it. ${NOTHING} ${otherwise(outcome)}`
     case 'until':
-      return `The new date is after the end of ${task}, so the moved series would have no occurrence. ${NOTHING} ${ONLY_THIS}`
+      return `The new date is after the end of ${task}, so the moved series would have no occurrence. ${NOTHING} ${otherwise(outcome)}`
     case 'before-done':
-      return `The new date is on or before an occurrence of ${task} that is ticked off already. ${NOTHING} ${ONLY_THIS}`
+      return `The new date is on or before an occurrence of ${task} that is ticked off already. ${NOTHING} ${otherwise(outcome)}`
     default:
       return (
-        `${task[0]?.toUpperCase()}${task.slice(1)} has an end date or changed or skipped occurrences, which cannot ` +
-        `move from a date to a time or back. ${NOTHING} Pass due in the form the task has (a date, or a date-time), ` +
-        'or occurrences: "this".'
+        `${task[0]?.toUpperCase()}${task.slice(1)} has an end date or changed, skipped or added occurrences, which ` +
+        `cannot move from a date to a time or back. ${NOTHING} Pass due in the form the task has (a date, or a ` +
+        `date-time). ${otherwise(outcome)}`
       )
   }
 }
@@ -389,7 +396,14 @@ const findTask = async (
 }
 
 // Writes the patched object back under its ETag; false when the server refused.
-const put = async (deps: UpdateTaskDeps, token: string, located: Located, ical: string): Promise<boolean> => {
+// `refused` when the server answered no; `unknown` when the exchange broke
+// off, possibly after the server stored it.
+const put = async (
+  deps: UpdateTaskDeps,
+  token: string,
+  located: Located,
+  ical: string
+): Promise<'refused' | 'unknown' | 'written'> => {
   try {
     await deps.updateTask({
       ical,
@@ -397,9 +411,9 @@ const put = async (deps: UpdateTaskDeps, token: string, located: Located, ical: 
       url: located.object.url,
       ...(located.object.etag ? { etag: located.object.etag } : {}),
     })
-    return true
-  } catch {
-    return false
+    return 'written'
+  } catch (err) {
+    return err instanceof CalDavError ? 'refused' : 'unknown'
   }
 }
 
@@ -470,7 +484,7 @@ const applyChange = async (deps: UpdateTaskDeps, a: Apply): Promise<ToolResult> 
     return textResult(resultText(args, { ...base, split: { ...split, list } }, dest, { now, timeZone }))
   }
   const fieldsChanged = changesFields(args)
-  if (fieldsChanged && !(await put(deps, token, located, plan.update ?? ''))) {
+  if (fieldsChanged && (await put(deps, token, located, plan.update ?? '')) !== 'written') {
     return errorResult('The server refused the change, or the task changed meanwhile. Nothing was changed; try again.')
   }
   const moved = dest ? await move(deps, token, located, dest) : undefined
@@ -486,9 +500,10 @@ const applyChange = async (deps: UpdateTaskDeps, a: Apply): Promise<ToolResult> 
 }
 
 // `occurrences: "this"`: the occurrence written as a task of its own first,
-// then the series moved on. Should the series fail, the new task is deleted
-// again, so the occurrence is never lost and, unless that delete fails too,
-// never shown twice. Undefined when both were written.
+// then the series moved on. Should the server refuse the series, the new task
+// is deleted again, so the occurrence is never lost and, unless that delete
+// fails too, never shown twice; should the exchange break off, it is kept.
+// Undefined when both were written.
 const writeSplit = async (
   deps: UpdateTaskDeps,
   token: string,
@@ -504,8 +519,17 @@ const writeSplit = async (
   } catch {
     return errorResult(refused)
   }
-  if (await put(deps, token, located, plan.update ?? '')) {
+  const series = await put(deps, token, located, plan.update ?? '')
+  if (series === 'written') {
     return
+  }
+  if (series === 'unknown') {
+    // The series may have moved on: deleting the new task could lose the occurrence.
+    return errorResult(
+      `The occurrence was written as a task of its own (id ${id}), but moving the series on broke off and may ` +
+        'or may not have happened. Check with list_tasks before trying again: if the series still shows this ' +
+        'occurrence, it now shows twice, and the user can delete one in their task app.'
+    )
   }
   try {
     await deps.deleteTask({ token, url })

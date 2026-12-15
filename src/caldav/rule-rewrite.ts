@@ -5,7 +5,8 @@
 //
 // The parts that pin a day or a time are rewritten for the new anchor (the
 // moved occurrence, wall clock read as UTC): weekly days shift by as many
-// weekdays as the anchor moved, so a series on several days keeps its spacing;
+// weekdays as the anchor moved, so a series on several days keeps its spacing
+// (every other week on several days is refused: there the shift would not);
 // a day of the month, an nth weekday of the month or year, a month of a yearly
 // rule and a time of day take the anchor's. A part that only filters a finer
 // rule (the weekdays of a daily rule, the months of a monthly one) stays when
@@ -48,6 +49,7 @@ interface Moved {
   freq: string
   from: Date
   hasByMonth: boolean
+  interval: number
   to: Date
 }
 
@@ -64,6 +66,11 @@ const byDay = (value: string, m: Moved): string | undefined => {
     return plain && parsed.some((p) => p.day === m.to.getUTCDay()) ? value : undefined
   }
   if (plain) {
+    // Every other week on several days: shifting them across the week's start
+    // changes the gaps between them.
+    if (m.interval > 1 && parsed.length > 1 && shift !== 0) {
+      return
+    }
     return parsed.map((p) => WEEKDAYS[mod(p.day + shift, 7)]).join(',')
   }
   const [only] = parsed
@@ -168,6 +175,7 @@ export const rewriteRule = (rrule: string, fromWall: number, toWall: number): Ru
         .toUpperCase() ?? '',
     from: new Date(fromWall),
     hasByMonth: parts.some((p) => p.name === 'BYMONTH'),
+    interval: Number(parts.find((p) => p.name === 'INTERVAL')?.value ?? 1),
     to: new Date(toWall),
   }
   const written: string[] = []
