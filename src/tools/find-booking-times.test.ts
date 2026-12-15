@@ -96,7 +96,7 @@ describe('findBookingTimes, a long list', () => {
       ).content[0]?.text ?? ''
     expect(await text(every(14))).not.toContain('Only the first')
     expect(await text(every(15))).toContain(
-      'Only the first 700 of 720 are listed, up to 2026-06-30T13:30:00Z; later times are free too but not shown'
+      'Only the first 700 of 720 are listed; later times are free too but not shown: pass start 2026-06-30T13:31:00 for them.'
     )
   })
 })

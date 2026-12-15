@@ -65,6 +65,8 @@ const ADMIN_AUTH =
 const DOMAIN = 'langmail.me'
 
 const live = ADMIN_URL ? describe : describe.skip
+// The number of free times find_booking_times reports.
+const COUNT_RE = /\((\d+), times in/u
 
 const adminCall = async (method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
   const res = await fetch(`${ADMIN_URL}/jmap/`, {
@@ -475,6 +477,19 @@ live('moving and rescheduling bookings against live Stalwart', () => {
     expect(day).toContain(' 10:00,')
     expect(day).toContain(' 11:30,')
     expect(day).not.toContain(' 12:00,')
+  })
+
+  test('find_booking_times lists two weeks of a page open all day, more slots than one read takes', async () => {
+    const result = await findBookingTimes(deps(), {
+      args: { booking: ids.Anna as string, end: slotAt(16, 0).toISOString(), start: slotAt(2, 0).toISOString() },
+      token: basic,
+    })
+    expect(result.isError).toBeUndefined()
+    const txt = result.content[0]?.text ?? ''
+    const count = Number(txt.match(COUNT_RE)?.[1])
+    expect(count).toBeGreaterThan(500)
+    expect(txt).not.toContain('Only the first')
+    expect(dayLine(txt, slotAt(15, 12))).toContain(' 13:00,')
   })
 
   test('move_booking refuses another booking’s time with free times nearby, and changes nothing', async () => {

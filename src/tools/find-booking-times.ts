@@ -8,6 +8,7 @@
 import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
+import { toWallClockIso } from '../caldav/timezone.ts'
 import { type BookingPageRecord } from '../jmap/index.ts'
 import { READ_ONLY } from './annotations.ts'
 import { type BookingDeps, minutes, resolvePage } from './booking-common.ts'
@@ -166,11 +167,13 @@ export const findBookingTimes = async (deps: BookingDeps, ctx: FindBookingTimesC
     return textResult(`${head}: none. Try a later or longer window.`)
   }
   const listed = slots.starts.slice(0, MAX_LISTED)
-  const last = iso(new Date(listed.at(-1) as string))
+  // The next start to ask from, a minute after the last listed one, in the
+  // form the list is printed in: wall clock in the account's zone.
+  const next = toWallClockIso(new Date(new Date(listed.at(-1) as string).getTime() + 60_000), zone)
   const more =
     slots.starts.length > listed.length
-      ? `\nOnly the first ${listed.length} of ${slots.starts.length} are listed, up to ${last}; later times are ` +
-        `free too but not shown: pass start after ${last} for them.`
+      ? `\nOnly the first ${listed.length} of ${slots.starts.length} are listed; later times are free too but not ` +
+        `shown: pass start ${next} for them.`
       : ''
   return textResult(
     `${head} (${slots.starts.length}, times in ${zone}):\n${formatStartsByDay(listed, timeZone).join('\n')}${more}`

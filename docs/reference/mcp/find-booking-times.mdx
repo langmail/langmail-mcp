@@ -8,7 +8,7 @@ Lists the free start times on one of the user's booking pages, so "when could An
 
 Pass a booking to get the free times for its page and length, with its own time counted as free, as for moving it. Or pass a page and a meeting length. The window defaults to the next 7 days; pass `start` and `end` for another, up to 31 days.
 
-The result lists the free starts per day in the user's time zone, each day with its date, so a time goes back to `move_booking` or `ask_booker_to_reschedule` as date and clock time without an offset. A list longer than 700 times, two weeks of a page open around the clock, stops there and says up to which time it lists.
+The result lists the free starts per day in the user's time zone, each day with its date, so a time goes back to `move_booking` or `ask_booker_to_reschedule` as date and clock time without an offset. A list longer than 700 times, two weeks of a page open around the clock, stops there and names the `start` to pass for the rest.
 
 Move a booking to one of the times with [`move_booking`](/reference/mcp/move-booking), or propose some to the booker with [`ask_booker_to_reschedule`](/reference/mcp/ask-booker-to-reschedule). The pages themselves are in [`list_booking_pages`](/reference/mcp/list-booking-pages).
 
