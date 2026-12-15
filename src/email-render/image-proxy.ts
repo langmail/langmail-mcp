@@ -239,7 +239,7 @@ const decoders: Record<string, () => Transform> = {
 // The node:https response as a web Response, its body decoded as fetch
 // would decode it.
 const toResponse = (res: IncomingMessage): Response => {
-  const encoding = (res.headers['content-encoding'] ?? 'identity').trim().toLowerCase()
+  const encoding = (res.headers['content-encoding'] ?? '').trim().toLowerCase() || 'identity'
   const decoder = decoders[encoding]
   if (!(decoder || encoding === 'identity')) {
     throw new Error('image proxy upstream used an unknown content encoding')
@@ -287,6 +287,10 @@ export const createPinnedFetch =
       const req = request(
         url,
         {
+          // No pooled socket: the agent keys sockets by host and port, so a
+          // kept-alive one would carry this request to the address an earlier
+          // request was pinned to, skipping `lookup`.
+          agent: false,
           ca: options.ca,
           headers: { 'accept-encoding': 'br, gzip, deflate' },
           lookup: pinnedLookup,
@@ -367,6 +371,8 @@ export const createImageProxy = (
     const length = Number(upstream.headers.get('content-length') ?? '0')
     if (!(upstream.ok && isRasterImageType(type)) || length > MAX_IMAGE_BYTES) {
       logger.warn({ status: upstream.status }, 'image proxy upstream not a usable image')
+      // Releases the upstream connection now rather than at the deadline.
+      upstream.body?.cancel().catch(() => undefined)
       return upstreamError()
     }
     const headers = new Headers({

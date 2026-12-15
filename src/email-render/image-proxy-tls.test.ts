@@ -84,12 +84,8 @@ describe('createPinnedFetch', () => {
     server.close()
   })
 
-  const fetchAt = (hostname: string, file: string): Promise<Response> =>
-    createPinnedFetch({ ca: cert })(
-      new URL(`https://${hostname}:${port}/${file}`),
-      '127.0.0.1',
-      AbortSignal.timeout(5000)
-    )
+  const fetchAt = (hostname: string, file: string, address = '127.0.0.1'): Promise<Response> =>
+    createPinnedFetch({ ca: cert })(new URL(`https://${hostname}:${port}/${file}`), address, AbortSignal.timeout(5000))
 
   test('connects to the pinned address and verifies the certificate against the hostname', async () => {
     const res = await fetchAt(HOSTNAME, 'qr.png')
@@ -114,5 +110,12 @@ describe('createPinnedFetch', () => {
     assert.equal(res.status, 200)
     assert.equal(res.headers.get('content-length'), null)
     assert.deepEqual(Buffer.from(await res.arrayBuffer()), PNG)
+  })
+
+  test('connects each request to its own pin, never to a kept-alive socket of an earlier one', async () => {
+    const first = await fetchAt(HOSTNAME, 'qr.png')
+    await first.arrayBuffer()
+    // Nothing listens on 127.0.0.2, so only a reused socket could answer.
+    await assert.rejects(fetchAt(HOSTNAME, 'qr.png', '127.0.0.2'))
   })
 })
