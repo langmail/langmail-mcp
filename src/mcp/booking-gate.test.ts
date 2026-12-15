@@ -1,6 +1,6 @@
 // The booking tools are offered only to an account the server has booking
 // for, in both modes; without it, the tool surface and the instructions are
-// what they were.
+// what they were. Everything, so the writers are in the surface too.
 
 import { describe, expect, test } from 'bun:test'
 
@@ -33,7 +33,7 @@ const rpc = async (
       headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
       method: 'POST',
     }),
-    { access: 'read-only', exp: 0, principal: 'user@example.com', token: 'token', userId: 'user_123' }
+    { access: 'everything', exp: 0, principal: 'user@example.com', token: 'token', userId: 'user_123' }
   )
   const data = (await res.text()).split('\n').find((line) => line.startsWith('data: '))
   if (!data) {
@@ -54,7 +54,7 @@ const surface = async (bookingAvailable: ((token: string) => Promise<boolean>) |
   return { instructions: init.instructions, tools: list.tools }
 }
 
-const BOOKING_TOOLS = ['list_booking_pages', 'list_bookings']
+const BOOKING_TOOLS = ['list_booking_pages', 'list_bookings', 'create_booking_pages', 'delete_booking_pages']
 const LANGMAIL_RE = /langmail/iu
 
 describe('booking gate', () => {
@@ -79,12 +79,15 @@ describe('booking gate', () => {
     test(`leaves the surface as it was without booking (${label})`, async () => {
       const off = await surface(() => Promise.resolve(false), selfHosted)
       const absent = await surface(undefined, selfHosted)
-      expect(off.tools.map((t) => t.name)).not.toContain('list_bookings')
-      expect(off.tools.map((t) => t.name)).not.toContain('list_booking_pages')
+      for (const name of BOOKING_TOOLS) {
+        expect(off.tools.map((t) => t.name)).not.toContain(name)
+      }
       expect(off.tools.find((t) => t.name === 'list_calendar_events')?.description).not.toContain('booking')
       expect(off).toEqual(absent)
+      // Only the confirm-first rule for the booking writers is added.
       const on = await surface(() => Promise.resolve(true), selfHosted)
-      expect(on.instructions).toBe(off.instructions)
+      expect(off.instructions).not.toContain('booking')
+      expect(on.instructions).toContain('delete_booking_pages')
     })
   }
 })

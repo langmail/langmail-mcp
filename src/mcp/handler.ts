@@ -40,6 +40,7 @@ import { makeLiveDeps as makeCompleteTasksDeps, registerCompleteTasks } from '..
 import { makeLiveDeps as makeContactWriteDeps } from '../tools/contact-common.ts'
 import { makeAttendeeWriteThrough } from '../tools/contact-write-through.ts'
 import { registerCopyFiles } from '../tools/copy-files.ts'
+import { registerCreateBookingPages } from '../tools/create-booking-pages.ts'
 import { makeLiveDeps as makeCreateCalendarDeps, registerCreateCalendar } from '../tools/create-calendar.ts'
 import {
   makeLiveDeps as makeCreateCalendarEventDeps,
@@ -51,6 +52,7 @@ import { registerCreateFolder } from '../tools/create-folder.ts'
 import { registerCreateMailRule } from '../tools/create-mail-rule.ts'
 import { makeLiveDeps as makeCreateTaskDeps, registerCreateTask } from '../tools/create-task.ts'
 import { defaultSenderFor } from '../tools/custom-domain-common.ts'
+import { registerDeleteBookingPages } from '../tools/delete-booking-pages.ts'
 import {
   makeLiveDeps as makeDeleteCalendarEventDeps,
   registerDeleteCalendarEvent,
@@ -126,8 +128,9 @@ import { instrumentToolLogging } from './tool-logging.ts'
 export interface McpHandlerConfig {
   // Whether the server offers booking pages to the account behind a
   // credential (booking-common.ts). createMcpHandler asks it per request and
-  // offers list_booking_pages and list_bookings only on a yes; left out, the
-  // two are never offered.
+  // offers the booking tools (list_booking_pages, list_bookings,
+  // create_booking_pages, delete_booking_pages) only on a yes; left out, they
+  // are never offered.
   bookingAvailable?: BookingAvailability
   // The calendar shares share_calendar, stop_sharing_calendar and
   // list_calendars work on; undefined without Auth's internal endpoints,
@@ -257,17 +260,19 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // every server this factory makes, so a confirming request finds them.
   const deleteFilesDeps = { codes: createDeleteCodeStore<DeleteBinding>(), files }
 
-  const instructionsByLevel = new Map<AccessLevel, string>()
-  const instructionsFor = (level: AccessLevel): string => {
-    let text = instructionsByLevel.get(level)
+  const instructionsByLevel = new Map<string, string>()
+  const instructionsFor = (level: AccessLevel, booking: boolean): string => {
+    const key = `${level}:${booking}`
+    let text = instructionsByLevel.get(key)
     if (text === undefined) {
       text = buildInstructions({
+        booking,
         domains: customDomains !== undefined,
         level,
         mode,
         sharing: calendarShares !== undefined,
       })
-      instructionsByLevel.set(level, text)
+      instructionsByLevel.set(key, text)
     }
     return text
   }
@@ -284,7 +289,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
         // semantic-release bumps package.json; the package bundle inlines it.
         version: packageJson.version,
       },
-      { instructions: instructionsFor(ctx.access) }
+      { instructions: instructionsFor(ctx.access, ctx.booking === true) }
     )
     // Before any registerTool call, and before the logging wrapper: a tool
     // outside the level is never registered, and a call to one is refused.
@@ -354,6 +359,8 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     if (ctx.booking) {
       registerListBookingPages(server, bookingDeps, () => ctx.token)
       registerListBookings(server, bookingDeps, () => ctx.token)
+      registerCreateBookingPages(server, bookingDeps, () => ctx.token)
+      registerDeleteBookingPages(server, bookingDeps, () => ctx.token)
     }
     registerCreateCalendarEvent(server, createCalendarEventDeps, () => ctx.token, ctx.access)
     registerUpdateCalendarEvent(server, updateCalendarEventDeps, () => ctx.token, ctx.access, mode)
