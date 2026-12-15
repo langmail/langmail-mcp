@@ -105,7 +105,7 @@ const EVENTS_NO_SEND =
 const BOOKING_CONFIRM = ', creating a booking page anyone can book (create_booking_pages)'
 const BOOKING_DELETE = ' Get a yes before delete_booking_pages, even when asked.'
 const BOOKING_NO_SEND =
-  '- Booking pages: list_booking_pages shows them. Confirm first before create_booking_pages makes a page anyone with the link can book, unless the user asked for exactly that. Get a yes before delete_booking_pages, even when asked.'
+  '- Booking pages: list_booking_pages shows them. Before create_booking_pages makes a page anyone with the link can book, show its settings and get a yes, unless the user said anyone may book. Get a yes before delete_booking_pages, even when asked.'
 
 const confirm = (sendsMail: string, removes: string, booking: boolean): string =>
   `Confirm first: delivering mail (reply_to_message, forward_message, send_draft${sendsMail}), unsubscribing the user from a mailing list (unsubscribe_from_list)${removes} and changing or cancelling a meeting other people are invited to (update_calendar_event, delete_calendar_event) cannot be undone. Confirm who it reaches and what it says (for an unsubscribe: which sender), unless the user asked for exactly that. A mail rule with a delete action (create_mail_rule, update_mail_rule) moves every match to Trash: confirm what it matches first.${booking ? BOOKING_DELETE : ''}`

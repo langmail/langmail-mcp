@@ -518,8 +518,9 @@ export const registerCreateBookingPages = (server: McpServer, deps: BookingDeps,
         '(list_booking_pages lists them) or gives weekly hours, which reuse a schedule with the same hours ' +
         'or create one; existing schedules are never changed. A setting left out takes the mail server’s ' +
         'default, and the result says which. A slug already in use refuses that page, so a re-run creates ' +
-        'nothing twice. When anyone with the link can book (audience anyone_with_link), first show the user ' +
-        'the settings and get a yes, unless they asked for exactly that; once for the whole batch. If the ' +
+        'nothing twice. A page anyone with the link can book (audience anyone_with_link) lets strangers put ' +
+        'time on the user’s calendar: before creating one, show the user its settings and get their yes, ' +
+        'unless they themselves said anyone may book; once for the whole batch. If the ' +
         'user’s booking profile is off (list_booking_pages says so), creating turns it on, which reopens ' +
         'their other active pages too: say so when asking.',
       inputSchema: z.object(createBookingPagesShape),
