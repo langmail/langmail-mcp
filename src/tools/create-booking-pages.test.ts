@@ -14,7 +14,7 @@ const weekdays: BookingSchedule = {
 const setup = (over: { pages?: ReturnType<typeof page>[]; schedules?: BookingSchedule[]; enabled?: boolean } = {}) => {
   const writes = emptyWrites()
   const prof = profile({ enabled: over.enabled ?? true, schedules: [...(over.schedules ?? [])] })
-  const deps = fakeBookingDeps(over.pages ?? [], [], [], 'Europe/Berlin', { profile: prof, writes })
+  const deps = fakeBookingDeps(over.pages ?? [], [], [], 'Europe/Berlin', [], undefined, { profile: prof, writes })
   return { deps, prof, writes }
 }
 
@@ -188,7 +188,7 @@ describe('createBookingPages', () => {
 
   test('a page Stalwart refuses to publish to anyone is reported as not created', async () => {
     const writes = emptyWrites()
-    const deps = fakeBookingDeps([], [], [], 'Europe/Berlin', {
+    const deps = fakeBookingDeps([], [], [], 'Europe/Berlin', [], undefined, {
       createOutcome: () => ({
         error: { description: 'Not allowed', existingId: null, properties: [], type: 'forbidden' },
         ok: false,
@@ -208,7 +208,11 @@ describe('createBookingPages', () => {
 
   test('a page Stalwart makes paused is removed again and reported as not created', async () => {
     const writes = emptyWrites()
-    const deps = fakeBookingDeps([], [], [], 'Europe/Berlin', { createdPaused: true, profile: profile(), writes })
+    const deps = fakeBookingDeps([], [], [], 'Europe/Berlin', [], undefined, {
+      createdPaused: true,
+      profile: profile(),
+      writes,
+    })
     const result = await createBookingPages(deps, {
       args: { pages: [{ audience: 'anyone_with_link', name: 'Public' }] },
       token: 't',
@@ -219,7 +223,7 @@ describe('createBookingPages', () => {
   })
 
   test('a refused schedule refuses its page and says why', async () => {
-    const deps = fakeBookingDeps([], [], [], 'Europe/Berlin', {
+    const deps = fakeBookingDeps([], [], [], 'Europe/Berlin', [], undefined, {
       createOutcome: () => ({
         error: {
           description: 'No schedule with this name',
@@ -238,7 +242,7 @@ describe('createBookingPages', () => {
   })
 
   test('a profile that cannot be turned on still reports the created page', async () => {
-    const deps = fakeBookingDeps([], [], [], 'Europe/Berlin', {
+    const deps = fakeBookingDeps([], [], [], 'Europe/Berlin', [], undefined, {
       enableFails: true,
       profile: profile({ enabled: false }),
     })

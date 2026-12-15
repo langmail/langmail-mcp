@@ -1,3 +1,35 @@
+# [1.0.0](https://github.com/langmail/langmail-mcp/compare/v0.22.1...v1.0.0) (2026-12-15)
+
+### Bug Fixes
+
+* load remote images in previews when the server runs under Node ([#201](https://github.com/langmail/langmail-mcp/issues/201)) ([f3d6972](https://github.com/langmail/langmail-mcp/commit/f3d6972fc758508d6953437f62ef27787341bf1e)), closes [#194](https://github.com/langmail/langmail-mcp/issues/194)
+
+### Features
+
+* **update_task:** move the due date of any repeating task ([#203](https://github.com/langmail/langmail-mcp/issues/203)) ([bda9f77](https://github.com/langmail/langmail-mcp/commit/bda9f77e7b356bf5e156e4fb8606543a8e3ae44a)), closes [#126](https://github.com/langmail/langmail-mcp/issues/126)
+
+### BREAKING CHANGES
+
+* **update_task:** changing the due date of a repeating task now needs
+  occurrences ("this" or "this-and-following"), also for a plain series
+  that moved as a whole before.
+
+## [0.22.1](https://github.com/langmail/langmail-mcp/compare/v0.22.0...v0.22.1) (2026-12-15)
+
+### Bug Fixes
+
+* **deps:** bump langmail to 0.16.0 so the hosted image boots ([#178](https://github.com/langmail/langmail-mcp/issues/178)) ([d35dde1](https://github.com/langmail/langmail-mcp/commit/d35dde1cbadbfd1e82aefd8386a587399f5319cc)), closes [langmail/platform#1675](https://github.com/langmail/platform/issues/1675)
+
+# [0.22.0](https://github.com/langmail/langmail-mcp/compare/v0.21.0...v0.22.0) (2026-12-15)
+
+### Bug Fixes
+
+* build the package bin in `bun run build` ([#193](https://github.com/langmail/langmail-mcp/issues/193)) ([09c63e3](https://github.com/langmail/langmail-mcp/commit/09c63e3b9f40a44b4a7661c53ecf3fedad61bf5d)), closes [#78](https://github.com/langmail/langmail-mcp/issues/78)
+
+### Features
+
+* **booking:** approve, decline or cancel bookings ([#183](https://github.com/langmail/langmail-mcp/issues/183)) ([a3a36f0](https://github.com/langmail/langmail-mcp/commit/a3a36f03870f8287ef865c04ed05c84701ee97a3)), closes [#171](https://github.com/langmail/langmail-mcp/issues/171)
+
 # [0.21.0](https://github.com/langmail/langmail-mcp/compare/v0.20.2...v0.21.0) (2026-12-15)
 
 ### Features

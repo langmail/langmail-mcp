@@ -6,7 +6,12 @@
 // availability check says yes, and that create_booking_pages and
 // delete_booking_pages work as Stalwart answers them: a new schedule added
 // beside the others, a page open at once (also when the profile was off), a
-// slug clash refused, and a page with upcoming bookings kept.
+// slug clash refused, and a page with upcoming bookings kept. A second account
+// proves approve_bookings and
+// decline_or_cancel_bookings move a booking the way the tools say: approved,
+// declined and cancelled in Stalwart, a declined or cancelled meeting off the
+// calendar and its time bookable again, and delete_calendar_event refusing a
+// booked meeting.
 //
 // Skips unless STALWART_ADMIN_URL is set, so a normal `bun test` run stays
 // hermetic. Run locally against the shared dev compose
@@ -16,7 +21,7 @@
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
-import { discoverAccount } from '../caldav/client.ts'
+import { discoverAccount, fetchEvents } from '../caldav/client.ts'
 import { makeJmapLive } from '../jmap/index.ts'
 import {
   type BookingSeedAccount,
@@ -25,9 +30,16 @@ import {
   slotAt,
   updateBookingPage,
 } from '../test-support/booking-seed.ts'
+import { approveBookings } from './approve-bookings.ts'
 import { makeBookingAvailability, makeLiveDeps } from './booking-common.ts'
 import { createBookingPages } from './create-booking-pages.ts'
+import { declineOrCancelBookings } from './decline-or-cancel-bookings.ts'
 import { deleteBookingPages } from './delete-booking-pages.ts'
+import {
+  deleteCalendarEvent,
+  makeLiveDeps as makeDeleteCalendarEventDeps,
+  withActiveBookings,
+} from './delete-calendar-event.ts'
 import { listBookingPages } from './list-booking-pages.ts'
 import { listBookings } from './list-bookings.ts'
 import { listCalendarEvents, makeLiveDeps as makeCalendarDeps, withBookingMarkers } from './list-calendar-events.ts'
@@ -119,7 +131,8 @@ live('booking tools against live Stalwart', () => {
       start: second,
     })
     await updateBookingPage(seed, office.id, { enable: false })
-  })
+    // Stalwart may ask a visitor that books often to wait before the next booking.
+  }, 120_000)
 
   afterAll(async () => {
     if (accountId) {
@@ -259,5 +272,136 @@ live('booking tools against live Stalwart', () => {
     const pages = (await listBookingPages(deps(), basic)).content[0]?.text ?? ''
     expect(pages).toContain('Intro call')
     expect(pages).not.toContain('slug: coffee-chat')
+  })
+})
+
+// A fresh account with an app password, and its seed handle.
+const makeAccount = async (localPart: string) => {
+  const domainQuery = await adminCall('x:Domain/query', { filter: { name: DOMAIN } })
+  const domainId = (domainQuery.ids as string[] | undefined)?.[0]
+  if (!domainId) {
+    throw new Error(`domain ${DOMAIN} missing — run 'bun run stalwart:setup' first`)
+  }
+  const created = await adminCall('x:Account/set', {
+    create: { a1: { '@type': 'User', domainId, name: localPart, roles: { '@type': 'User' } } },
+  })
+  const accountId = (created.created as { a1?: { id?: string } } | undefined)?.a1?.id ?? ''
+  const minted = await adminCall('x:AppPassword/set', {
+    accountId,
+    create: { ap1: { allowedIps: {}, description: 'mcp e2e', permissions: { '@type': 'Inherit' } } },
+  })
+  const secret = (minted.created as { ap1?: { secret?: string } } | undefined)?.ap1?.secret
+  const basic = `Basic ${Buffer.from(`${localPart}@${DOMAIN}:${secret}`).toString('base64')}`
+  const session = (await (
+    await fetch(`${ADMIN_URL}/.well-known/jmap`, { headers: { authorization: basic } })
+  ).json()) as { apiUrl: string; primaryAccounts: Record<string, string> }
+  const seed: BookingSeedAccount = {
+    accountId: session.primaryAccounts['urn:stalwart:jmap'] as string,
+    apiUrl: session.apiUrl,
+    authorization: basic,
+    baseUrl: ADMIN_URL as string,
+  }
+  return { accountId, basic, seed }
+}
+
+live('booking writers against live Stalwart', () => {
+  const localPart = `mcp-e2e-booking-write-${Date.now()}`
+  let accountId = ''
+  let basic = ''
+  let seed: BookingSeedAccount
+  let intro = { id: '', path: '' }
+  let open = { id: '', path: '' }
+  const anna = slotAt(2, 9)
+  const carl = slotAt(2, 11)
+  const ben = slotAt(3, 10)
+  const ids: Record<string, string> = {}
+
+  const deps = () => makeLiveDeps(makeJmapLive(ADMIN_URL as string), () => Promise.resolve('Europe/Berlin'))
+  const cfg = () => ({ authHeaders: () => ({ authorization: basic }), serverUrl: ADMIN_URL as string })
+  const eventUids = async (): Promise<string> => {
+    const account = await discoverAccount(cfg(), basic)
+    const events = await fetchEvents(cfg(), { calendarUrl: account.defaultCalendarUrl as string, token: basic })
+    return events.map((e) => e.data).join('\n')
+  }
+
+  beforeAll(async () => {
+    ;({ accountId, basic, seed } = await makeAccount(localPart))
+    intro = await createBookingPage(seed, {
+      durationsMinutes: [30],
+      name: 'Intro call',
+      requireApproval: true,
+      slug: 'intro',
+    })
+    open = await createBookingPage(seed, { durationsMinutes: [30], name: 'Office hours', slug: 'office' })
+    await bookAsVisitor(seed, intro.path, { email: 'anna@example.org', minutes: 30, name: 'Anna Example', start: anna })
+    await bookAsVisitor(seed, intro.path, { email: 'carl@example.net', minutes: 30, name: 'Carl Example', start: carl })
+    await bookAsVisitor(seed, open.path, { email: 'ben@example.org', minutes: 30, name: 'Ben Example', start: ben })
+    const { bookings } = await deps().bookings(basic)
+    for (const b of bookings) {
+      ids[b.bookerName.split(' ')[0] as string] = b.id
+    }
+    expect(Object.keys(ids).sort()).toEqual(['Anna', 'Ben', 'Carl'])
+    // A visitor that books three times is asked to wait or to solve a proof of work.
+  }, 120_000)
+
+  afterAll(async () => {
+    if (accountId) {
+      await adminCall('x:Account/set', { destroy: [accountId] })
+    }
+  })
+
+  const statusOf = async (id: string) => (await deps().get(basic, [id])).bookings[0]
+
+  test('approve_bookings confirms a request, with the note, and reports one already confirmed', async () => {
+    const result = await approveBookings(deps(), {
+      args: { bookings: [ids.Anna as string, ids.Ben as string], message: 'Looking forward to it' },
+      token: basic,
+    })
+    const txt = result.content[0]?.text ?? ''
+    expect(txt).toStartWith('Approved 1 of 2 booking(s).')
+    expect(txt).toContain('already confirmed; nothing was sent.')
+    expect((await statusOf(ids.Anna as string))?.status).toBe('confirmed')
+  })
+
+  test('delete_calendar_event refuses a booked meeting and leaves it on the calendar', async () => {
+    const booked = await statusOf(ids.Ben as string)
+    const result = await deleteCalendarEvent(withActiveBookings(makeDeleteCalendarEventDeps(cfg()), deps()), {
+      args: { uid: booked?.eventUid as string },
+      token: basic,
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toContain('decline_or_cancel_bookings')
+    expect(await eventUids()).toContain(booked?.eventUid as string)
+  })
+
+  test('decline_or_cancel_bookings declines a request and cancels a booking, freeing the time', async () => {
+    const carlEvent = (await statusOf(ids.Carl as string))?.eventUid as string
+    const benEvent = (await statusOf(ids.Ben as string))?.eventUid as string
+    expect(carlEvent).toBeString()
+    expect(benEvent).toBeString()
+    const before = await eventUids()
+    expect(before).toContain(carlEvent)
+    expect(before).toContain(benEvent)
+    const result = await declineOrCancelBookings(deps(), {
+      // No message: Stalwart takes the cleared note (null).
+      args: { bookings: [ids.Carl as string, ids.Ben as string] },
+      token: basic,
+    })
+    expect(result.content[0]?.text).toStartWith('Declined or cancelled 2 of 2 booking(s).')
+    expect((await statusOf(ids.Carl as string))?.status).toBe('declined')
+    expect((await statusOf(ids.Ben as string))?.status).toBe('cancelled')
+    const left = await eventUids()
+    expect(left).not.toContain(benEvent)
+    expect(left).not.toContain(carlEvent)
+    // The time is bookable again.
+    expect(
+      await bookAsVisitor(seed, open.path, { email: 'dana@example.com', minutes: 30, name: 'Dana Example', start: ben })
+    ).toBe('confirmed')
+  }, 120_000)
+
+  test('a second cancel is refused per booking and changes nothing', async () => {
+    const result = await declineOrCancelBookings(deps(), { args: { bookings: [ids.Ben as string] }, token: basic })
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toContain('not changed, it is already cancelled.')
   })
 })

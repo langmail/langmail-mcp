@@ -69,6 +69,8 @@ describe('listBookingPages', () => {
       [],
       [],
       'Europe/Berlin',
+      [],
+      undefined,
       {
         profile: profile({
           defaultSchedule: 'Work hours',

@@ -1,6 +1,6 @@
 {
   "name": "langmail-mcp",
-  "version": "0.21.0",
+  "version": "1.0.0",
   "description": "JMAP MCP server: gives your AI agent the mail, calendar and contacts of your own mailbox.",
   "keywords": [
     "mcp",
@@ -39,7 +39,7 @@
     "LICENSE-MIT"
   ],
   "scripts": {
-    "build": "tsc --noEmit && tsc --noEmit -p src/email-render/viewer",
+    "build": "bun run typecheck && bun run build:package",
     "build:package": "bun run scripts/build-package.ts",
     "check": "biome check .",
     "check:fix": "biome check --write .",
@@ -54,6 +54,7 @@
     "readme:tools": "bun run scripts/readme-tools.ts",
     "smoke:agent-apple-mail-draft": "bun run scripts/smoke-agent-apple-mail-draft.ts",
     "smoke:agent-booking": "bun run scripts/smoke-agent-booking.ts",
+    "smoke:agent-booking-actions": "bun run scripts/smoke-agent-booking-actions.ts",
     "smoke:agent-booking-write": "bun run scripts/smoke-agent-booking-write.ts",
     "smoke:agent-cancel-occurrence": "bun run scripts/smoke-agent-cancel-occurrence.ts",
     "smoke:agent-complete-tasks": "bun run scripts/smoke-agent-complete-tasks.ts",
@@ -100,7 +101,7 @@
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.4",
     "ical-generator": "^11.1.3",
-    "langmail": "^0.14.0",
+    "langmail": "^0.16.0",
     "mammoth": "^1.13.1",
     "pino": "^10.4.0",
     "read-excel-file": "^9.3.25",

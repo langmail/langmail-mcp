@@ -8,6 +8,8 @@ import {
   type BookingRecord,
   type BookingSetError,
   type BookingSetOutcome,
+  type BookingSetResult,
+  type BookingStatusChange,
   type BookingsFilter,
 } from '../jmap/index.ts'
 import { type BookingDeps } from './booking-common.ts'
@@ -112,6 +114,12 @@ export const fakeBookingDeps = (
   bookings: BookingRecord[],
   calls: BookingsFilter[] = [],
   timeZone: string | null = 'Europe/Berlin',
+  // Each setStatus call's changes, and what the server answers to one.
+  sets: BookingStatusChange[][] = [],
+  setResult: (changes: BookingStatusChange[]) => BookingSetResult = (changes) => ({
+    notUpdated: [],
+    updated: changes.map((c) => c.id),
+  }),
   options: FakeBookingOptions = {}
 ): BookingDeps => ({
   bookings: (_token, filter = {}) => {
@@ -158,7 +166,16 @@ export const fakeBookingDeps = (
     }
     return Promise.resolve()
   },
-  pages: () => Promise.resolve(pages),
   profile: () => Promise.resolve(options.profile ?? profile()),
+  get: (_token, ids) =>
+    Promise.resolve({
+      bookings: bookings.filter((b) => ids.includes(b.id)),
+      notFound: ids.filter((id) => !bookings.some((b) => b.id === id)),
+    }),
+  pages: () => Promise.resolve(pages),
+  setStatus: (_token, changes) => {
+    sets.push(changes)
+    return Promise.resolve(setResult(changes))
+  },
   timeZone: () => Promise.resolve(timeZone),
 })

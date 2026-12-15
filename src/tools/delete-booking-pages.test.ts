@@ -14,6 +14,8 @@ describe('deleteBookingPages', () => {
       [booking({ end: '2026-06-01T09:30:00Z', pageId: 'p2', start: '2026-06-01T09:00:00Z' })],
       [],
       'Europe/Berlin',
+      [],
+      undefined,
       { writes }
     )
     const result = await deleteBookingPages(deps, { args: { pages: ['old demo', 'intro-call'] }, now: NOW, token: 't' })
@@ -37,6 +39,8 @@ describe('deleteBookingPages', () => {
       ],
       [],
       'Europe/Berlin',
+      [],
+      undefined,
       { writes }
     )
     const result = await deleteBookingPages(deps, { args: { pages: ['Old demo'] }, now: NOW, token: 't' })
@@ -51,11 +55,11 @@ describe('deleteBookingPages', () => {
     )
     expect(txt).not.toContain('2026-06-25')
     expect(txt).toContain('the page can be paused instead')
-    expect(txt).toContain('this tool never cancels a booking')
+    expect(txt).toContain('This tool never cancels a booking.')
   })
 
   test('a miss lists every page; Stalwart’s own refusal for upcoming bookings is worded the same way', async () => {
-    const deps = fakeBookingDeps([page()], [], [], 'Europe/Berlin', {
+    const deps = fakeBookingDeps([page()], [], [], 'Europe/Berlin', [], undefined, {
       destroyOutcome: () => ({
         error: {
           description: 'Booking pages with upcoming bookings cannot be deleted until those bookings are cancelled',

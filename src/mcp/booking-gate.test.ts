@@ -1,9 +1,10 @@
 // The booking tools are offered only to an account the server has booking
 // for, in both modes; without it, the tool surface and the instructions are
-// what they were. Everything, so the writers are in the surface too.
+// what they were.
 
 import { describe, expect, test } from 'bun:test'
 
+import { type AccessLevel } from '../access/levels.ts'
 import { createTicketStore } from '../attachments/tickets.ts'
 import { createUploadTicketStore } from '../attachments/upload-tickets.ts'
 import { createImageProxyStore } from '../email-render/image-proxy.ts'
@@ -14,7 +15,8 @@ const rpc = async (
   bookingAvailable: ((token: string) => Promise<boolean>) | undefined,
   selfHosted: boolean,
   method: string,
-  params: Record<string, unknown>
+  params: Record<string, unknown>,
+  access: AccessLevel = 'read-only'
 ): Promise<unknown> => {
   const handler = createMcpHandler({
     ...(bookingAvailable ? { bookingAvailable } : {}),
@@ -33,7 +35,7 @@ const rpc = async (
       headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
       method: 'POST',
     }),
-    { access: 'everything', exp: 0, principal: 'user@example.com', token: 'token', userId: 'user_123' }
+    { access, exp: 0, principal: 'user@example.com', token: 'token', userId: 'user_123' }
   )
   const data = (await res.text()).split('\n').find((line) => line.startsWith('data: '))
   if (!data) {
@@ -42,19 +44,32 @@ const rpc = async (
   return (JSON.parse(data.slice('data: '.length)) as { result: unknown }).result
 }
 
-const surface = async (bookingAvailable: ((token: string) => Promise<boolean>) | undefined, selfHosted: boolean) => {
-  const init = (await rpc(bookingAvailable, selfHosted, 'initialize', {
-    capabilities: {},
-    clientInfo: { name: 'booking-gate-test', version: '0' },
-    protocolVersion: '2025-06-18',
-  })) as { instructions: string }
-  const list = (await rpc(bookingAvailable, selfHosted, 'tools/list', {})) as {
+const surface = async (
+  bookingAvailable: ((token: string) => Promise<boolean>) | undefined,
+  selfHosted: boolean,
+  access: AccessLevel = 'read-only'
+) => {
+  const init = (await rpc(
+    bookingAvailable,
+    selfHosted,
+    'initialize',
+    {
+      capabilities: {},
+      clientInfo: { name: 'booking-gate-test', version: '0' },
+      protocolVersion: '2025-06-18',
+    },
+    access
+  )) as { instructions: string }
+  const list = (await rpc(bookingAvailable, selfHosted, 'tools/list', {}, access)) as {
     tools: { description: string; name: string }[]
   }
   return { instructions: init.instructions, tools: list.tools }
 }
 
-const BOOKING_TOOLS = ['list_booking_pages', 'list_bookings', 'create_booking_pages', 'delete_booking_pages']
+const BOOKING_TOOLS = ['list_booking_pages', 'list_bookings']
+const BOOKING_WRITERS = ['approve_bookings', 'decline_or_cancel_bookings']
+// The page writers change only the account, so Change, never send offers them.
+const PAGE_WRITERS = ['create_booking_pages', 'delete_booking_pages']
 const LANGMAIL_RE = /langmail/iu
 
 describe('booking gate', () => {
@@ -79,15 +94,56 @@ describe('booking gate', () => {
     test(`leaves the surface as it was without booking (${label})`, async () => {
       const off = await surface(() => Promise.resolve(false), selfHosted)
       const absent = await surface(undefined, selfHosted)
-      for (const name of BOOKING_TOOLS) {
-        expect(off.tools.map((t) => t.name)).not.toContain(name)
-      }
+      expect(off.tools.map((t) => t.name)).not.toContain('list_bookings')
+      expect(off.tools.map((t) => t.name)).not.toContain('list_booking_pages')
       expect(off.tools.find((t) => t.name === 'list_calendar_events')?.description).not.toContain('booking')
       expect(off).toEqual(absent)
-      // Only the confirm-first rule for the booking writers is added.
       const on = await surface(() => Promise.resolve(true), selfHosted)
+      expect(on.instructions).toBe(off.instructions)
+    })
+
+    test(`at Everything, offers the writers and points the calendar tools at them, only with booking (${label})`, async () => {
+      const on = await surface(() => Promise.resolve(true), selfHosted, 'everything')
+      const off = await surface(() => Promise.resolve(false), selfHosted, 'everything')
+      const names = (s: typeof on) => s.tools.map((t) => t.name)
+      const description = (s: typeof on, name: string) => s.tools.find((t) => t.name === name)?.description ?? ''
+      expect(names(on)).toEqual(expect.arrayContaining([...BOOKING_TOOLS, ...BOOKING_WRITERS]))
+      expect(description(on, 'respond_to_event')).toContain('decline_or_cancel_bookings')
+      expect(description(on, 'respond_to_event')).toContain('approve_bookings')
+      expect(description(on, 'delete_calendar_event')).toContain('decline_or_cancel_bookings')
+      expect(on.instructions).toContain('approve_bookings')
+      for (const name of BOOKING_WRITERS) {
+        expect(names(off)).not.toContain(name)
+      }
+      expect(description(off, 'respond_to_event')).not.toContain('booking')
+      expect(description(off, 'delete_calendar_event')).not.toContain('booking')
       expect(off.instructions).not.toContain('booking')
-      expect(on.instructions).toContain('delete_booking_pages')
+    })
+
+    test(`from Change, never send, offers the page writers and their confirm rules, only with booking (${label})`, async () => {
+      for (const access of ['no-send', 'everything'] as const) {
+        const on = await surface(() => Promise.resolve(true), selfHosted, access)
+        const off = await surface(() => Promise.resolve(false), selfHosted, access)
+        expect(on.tools.map((t) => t.name)).toEqual(expect.arrayContaining(PAGE_WRITERS))
+        expect(on.instructions).toContain('delete_booking_pages')
+        expect(on.instructions).toContain('create_booking_pages')
+        for (const name of PAGE_WRITERS) {
+          expect(off.tools.map((t) => t.name)).not.toContain(name)
+        }
+      }
+      const readOnly = await surface(() => Promise.resolve(true), selfHosted, 'read-only')
+      for (const name of PAGE_WRITERS) {
+        expect(readOnly.tools.map((t) => t.name)).not.toContain(name)
+      }
+    })
+
+    test(`below Everything, the writers are not offered (${label})`, async () => {
+      for (const access of ['read-only', 'no-send'] as const) {
+        const on = await surface(() => Promise.resolve(true), selfHosted, access)
+        for (const name of BOOKING_WRITERS) {
+          expect(on.tools.map((t) => t.name)).not.toContain(name)
+        }
+      }
     })
   }
 })

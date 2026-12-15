@@ -32,6 +32,7 @@ import { type ServerMode } from '../mode.ts'
 import { makeLiveApplyIo, makeMailRulesApplier } from '../rules/apply.ts'
 import { makeLiveSieveIo, makeMailRulesStore } from '../rules/store.ts'
 import { registerAddEmailAddresses } from '../tools/add-email-addresses.ts'
+import { registerApproveBookings } from '../tools/approve-bookings.ts'
 import { registerArchiveEmails } from '../tools/archive-emails.ts'
 import { type BookingAvailability, makeLiveDeps as makeBookingDeps } from '../tools/booking-common.ts'
 import { makeLiveCalendarSharingDeps } from '../tools/calendar-share-common.ts'
@@ -52,10 +53,12 @@ import { registerCreateFolder } from '../tools/create-folder.ts'
 import { registerCreateMailRule } from '../tools/create-mail-rule.ts'
 import { makeLiveDeps as makeCreateTaskDeps, registerCreateTask } from '../tools/create-task.ts'
 import { defaultSenderFor } from '../tools/custom-domain-common.ts'
+import { registerDeclineOrCancelBookings } from '../tools/decline-or-cancel-bookings.ts'
 import { registerDeleteBookingPages } from '../tools/delete-booking-pages.ts'
 import {
   makeLiveDeps as makeDeleteCalendarEventDeps,
   registerDeleteCalendarEvent,
+  withActiveBookings,
 } from '../tools/delete-calendar-event.ts'
 import { registerDeleteContact } from '../tools/delete-contact.ts'
 import { registerDeleteDraft } from '../tools/delete-draft.ts'
@@ -128,9 +131,7 @@ import { instrumentToolLogging } from './tool-logging.ts'
 export interface McpHandlerConfig {
   // Whether the server offers booking pages to the account behind a
   // credential (booking-common.ts). createMcpHandler asks it per request and
-  // offers the booking tools (list_booking_pages, list_bookings,
-  // create_booking_pages, delete_booking_pages) only on a yes; left out, they
-  // are never offered.
+  // offers the booking tools only on a yes; left out, they are never offered.
   bookingAvailable?: BookingAvailability
   // The calendar shares share_calendar, stop_sharing_calendar and
   // list_calendars work on; undefined without Auth's internal endpoints,
@@ -229,6 +230,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const createCalendarEventDeps = makeCreateCalendarEventDeps(caldavCfg, resolveTimeZone, collectAttendees)
   const updateCalendarEventDeps = makeUpdateCalendarEventDeps(caldavCfg, resolveTimeZone, collectAttendees)
   const deleteCalendarEventDeps = makeDeleteCalendarEventDeps(caldavCfg)
+  const deleteCalendarEventWithBookings = withActiveBookings(deleteCalendarEventDeps, bookingDeps)
   const moveCalendarEventsDeps = makeMoveCalendarEventsDeps(caldavCfg)
   const respondToEventDeps = makeRespondToEventDeps(caldavCfg, collectAttendees)
   const searchContactsDeps = makeSearchContactsDeps(jmapLive, caldavCfg)
@@ -260,10 +262,10 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // every server this factory makes, so a confirming request finds them.
   const deleteFilesDeps = { codes: createDeleteCodeStore<DeleteBinding>(), files }
 
-  const instructionsByLevel = new Map<string, string>()
+  const instructionsByKey = new Map<string, string>()
   const instructionsFor = (level: AccessLevel, booking: boolean): string => {
     const key = `${level}:${booking}`
-    let text = instructionsByLevel.get(key)
+    let text = instructionsByKey.get(key)
     if (text === undefined) {
       text = buildInstructions({
         booking,
@@ -272,7 +274,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
         mode,
         sharing: calendarShares !== undefined,
       })
-      instructionsByLevel.set(key, text)
+      instructionsByKey.set(key, text)
     }
     return text
   }
@@ -359,14 +361,22 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     if (ctx.booking) {
       registerListBookingPages(server, bookingDeps, () => ctx.token)
       registerListBookings(server, bookingDeps, () => ctx.token)
+      registerApproveBookings(server, bookingDeps, () => ctx.token)
+      registerDeclineOrCancelBookings(server, bookingDeps, () => ctx.token)
       registerCreateBookingPages(server, bookingDeps, () => ctx.token)
       registerDeleteBookingPages(server, bookingDeps, () => ctx.token)
     }
     registerCreateCalendarEvent(server, createCalendarEventDeps, () => ctx.token, ctx.access)
     registerUpdateCalendarEvent(server, updateCalendarEventDeps, () => ctx.token, ctx.access, mode)
-    registerDeleteCalendarEvent(server, deleteCalendarEventDeps, () => ctx.token, ctx.access, mode)
+    registerDeleteCalendarEvent(
+      server,
+      ctx.booking ? deleteCalendarEventWithBookings : deleteCalendarEventDeps,
+      () => ctx.token,
+      ctx.access,
+      mode
+    )
     registerMoveCalendarEvents(server, moveCalendarEventsDeps, () => ctx.token)
-    registerRespondToEvent(server, respondToEventDeps, () => ctx.token)
+    registerRespondToEvent(server, respondToEventDeps, () => ctx.token, ctx.booking === true)
     registerListTasks(server, listTasksDeps, () => ctx.token)
     registerCreateTask(server, createTaskDeps, () => ctx.token)
     registerCompleteTasks(server, completeTasksDeps, () => ctx.token)

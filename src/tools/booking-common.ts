@@ -10,8 +10,11 @@ import {
   type BookingPagesCreate,
   type BookingPagesCreateResult,
   type BookingProfileRecord,
+  type BookingRecord,
   type BookingSchedule,
   type BookingSetOutcome,
+  type BookingSetResult,
+  type BookingStatusChange,
   type BookingsFilter,
   type BookingsResult,
   bearerAuthorization,
@@ -21,7 +24,9 @@ import {
   bookingPagesGet,
   bookingProfileEnable,
   bookingProfileGet,
+  bookingsGet,
   bookingsQuery,
+  bookingsSetStatus,
   type JmapLive,
   type WeeklyHours,
 } from '../jmap/index.ts'
@@ -32,8 +37,11 @@ export interface BookingDeps {
   createPages: (token: string, request: BookingPagesCreate) => Promise<BookingPagesCreateResult>
   destroyPages: (token: string, ids: string[]) => Promise<Map<string, BookingSetOutcome>>
   enableProfile: (token: string) => Promise<void>
+  get: (token: string, ids: string[]) => Promise<{ bookings: BookingRecord[]; notFound: string[] }>
   pages: (token: string) => Promise<BookingPageRecord[]>
   profile: (token: string) => Promise<BookingProfileRecord>
+  // Stalwart emails the booker on each change.
+  setStatus: (token: string, changes: BookingStatusChange[]) => Promise<BookingSetResult>
   // The account's time zone, or null for UTC.
   timeZone: (token: string) => Promise<string | null>
 }
@@ -48,8 +56,10 @@ export const makeLiveDeps = (live: JmapLive, resolveTimeZone: AccountTimeZoneRes
     createPages: async (token, request) => bookingPagesCreate(await call(token), request),
     destroyPages: async (token, ids) => bookingPagesDestroy(await call(token), ids),
     enableProfile: async (token) => bookingProfileEnable(await call(token)),
-    pages: async (token) => bookingPagesGet(await call(token)),
     profile: async (token) => bookingProfileGet(await call(token)),
+    get: async (token, ids) => bookingsGet(await call(token), ids),
+    pages: async (token) => bookingPagesGet(await call(token)),
+    setStatus: async (token, changes) => bookingsSetStatus(await call(token), changes),
     timeZone: resolveTimeZone,
   }
 }
