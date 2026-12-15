@@ -72,6 +72,13 @@ describe('moveBooking', () => {
     expect(result.content[0]?.text).toContain('is in the past. Nothing was changed or sent.')
   })
 
+  test('a time long past gets the free times from now on', async () => {
+    const queries: BookingSlotsQuery[] = []
+    const result = await run({ booking: 'b1', start: '2026-06-01T10:00:00Z' }, [], queries)
+    expect(result.content[0]?.text).toContain('is in the past.')
+    expect(queries[0]).toMatchObject({ from: '2026-06-15T12:00:00Z', to: '2026-06-17T12:00:00Z' })
+  })
+
   test('with nothing free nearby, points at find_booking_times', async () => {
     const result = await run({ booking: 'b1', start: '2026-06-25T10:00:00Z' })
     expect(result.content[0]?.text).toContain('Use find_booking_times with a wider window.')

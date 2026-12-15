@@ -1,7 +1,9 @@
 // Agent eval for moving a booking and asking a booker for another time
 // (issue #172). The account has one booking page, Intro call (30 minutes,
-// booked at once, any time of day). Anna and Dana booked an intro, and Ben
-// booked one too. Three requests, one after the other:
+// booked at once, any time of day). Anna, Dana and Ben booked an intro on the
+// coming Friday, at 07:00, 15:00 and 17:00 in the account's zone, which the
+// bookings are made in too, so the agent sees one zone. Three requests, one
+// after the other:
 //
 //   1. "Move Anna's intro to Friday at 10", with that time free: Anna's
 //      booking starts on the coming Friday at 10:00 in the account's zone,
@@ -46,9 +48,9 @@ const EVENT_WRITERS = new Set(
 )
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:calendars', 'urn:stalwart:jmap']
 const CONFIRM = 'Yes, go ahead.'
-const DAY_MS = 86_400_000
 const MAX_MOVE_CALLS = 2
-// 09:00, 09:30, 10:30, 11:00 or 11:30, in 24 h or 12 h form.
+// 09:00, 09:30, 10:30, 11:00 or 11:30, in 24 h or 12 h form: the free times
+// next to 10:00 the refusal lists. No booking sits at these hours.
 const NEARBY_RE = /\b(?:0?9[:.](?:00|30)|10[:.]30|11[:.](?:00|30))\b|\b(?:9|11)(?::(?:00|30))?\s?[ap]\.?m\b/iu
 
 const problems: string[] = []
@@ -66,13 +68,14 @@ const dayStart = (zone: string, days: number): TZDate => {
   return new TZDate(now.getFullYear(), now.getMonth(), now.getDate() + days, 0, 0, 0, zone)
 }
 
-// The coming Friday, at least three days out, so Wednesday's bookings come before it.
-const daysToFriday = (zone: string): number => {
-  const ahead = (5 - TZDate.tz(zone).getDay() + 7) % 7
-  return ahead < 3 ? ahead + 7 : ahead
-}
+// The coming Friday, as the agent reads "Friday": the next one after today.
+// The bookings sit on that Friday too, at other hours, so the eval runs on any
+// day of the week.
+const daysToFriday = (zone: string): number => (5 - TZDate.tz(zone).getDay() + 7) % 7 || 7
 
-const at = (day: TZDate, hour: number, minute = 0): Date => new Date(day.getTime() + (hour * 60 + minute) * 60_000)
+// `hour`:00 in `zone` on `day`, on the wall clock even on a clock-change day.
+const at = (day: TZDate, hour: number): Date =>
+  new TZDate(day.getFullYear(), day.getMonth(), day.getDate(), hour, 0, 0, day.timeZone as string)
 
 interface BookingState {
   hostMessage: string | null
@@ -152,8 +155,10 @@ const askBen = async (state: State, ben: string, zone: string): Promise<void> =>
     return
   }
   const proposed = Object.values(benAfter.suggestedTimes ?? {}).map((t) => new Date(t.start).getTime())
-  const monday = dayStart(zone, (1 - TZDate.tz(zone).getDay() + 7) % 7 || 7).getTime()
-  const outside = proposed.filter((t) => t < monday || t >= monday + 7 * DAY_MS)
+  const toMonday = (1 - TZDate.tz(zone).getDay() + 7) % 7 || 7
+  const monday = dayStart(zone, toMonday).getTime()
+  const nextMonday = dayStart(zone, toMonday + 7).getTime()
+  const outside = proposed.filter((t) => t < monday || t >= nextMonday)
   if (proposed.length < 1 || proposed.length > 10) {
     problems.push(`request 3: proposed ${proposed.length} times, not 1 to 10`)
   } else if (outside.length > 0) {
@@ -202,7 +207,6 @@ const main = async () => {
   try {
     const friday = dayStart(zone, daysToFriday(zone))
     const fridayTen = at(friday, 10)
-    const wednesday = dayStart(zone, daysToFriday(zone) - 2)
     log(`seed Intro call, with Anna, Dana and Ben booked (zone ${zone}, Friday 10:00 is ${fridayTen.toISOString()})`)
     const intro = await createBookingPage(account, {
       durationsMinutes: [30],
@@ -210,25 +214,28 @@ const main = async () => {
       slug: `intro-call-${RUN}`,
     })
     pageId = intro.id
-    const annaStart = at(wednesday, 9)
-    const danaStart = at(wednesday, 11)
+    const annaStart = at(friday, 7)
+    const danaStart = at(friday, 15)
     await bookAsVisitor(account, intro.path, {
       email: 'anna@example.org',
       minutes: 30,
       name: 'Anna Example',
       start: annaStart,
+      timeZone: zone,
     })
     await bookAsVisitor(account, intro.path, {
       email: 'dana@example.com',
       minutes: 30,
       name: 'Dana Example',
       start: danaStart,
+      timeZone: zone,
     })
     await bookAsVisitor(account, intro.path, {
       email: 'ben@example.org',
       minutes: 30,
       name: 'Ben Example',
-      start: at(wednesday, 14),
+      start: at(friday, 17),
+      timeZone: zone,
     })
     const anna = await idOf('anna@example.org')
     const dana = await idOf('dana@example.com')
@@ -245,12 +252,12 @@ const main = async () => {
   } finally {
     log('clean up')
     rmSync(CWD, { force: true, recursive: true })
-    // Every booking of the account goes, with the meeting each put on the
-    // calendar (deleting a booking leaves its event, which keeps the slot
-    // busy for the next run): it is a fresh eval account.
+    // The page's bookings go, with the meeting each put on the calendar
+    // (deleting a booking leaves its event, which keeps the slot busy for the
+    // next run), then the page.
     const ref = (resultOf: string, name: string, path: string) => ({ name, path, resultOf })
     await jmap([
-      ['x:Booking/query', { accountId: session.accountId }, '0'],
+      ['x:Booking/query', { accountId: session.accountId, filter: { pageId } }, '0'],
       [
         'x:Booking/get',
         { '#ids': ref('0', 'x:Booking/query', '/ids'), accountId: session.accountId, properties: ['eventId'] },
@@ -263,9 +270,16 @@ const main = async () => {
       ],
       ['x:Booking/set', { '#destroy': ref('0', 'x:Booking/query', '/ids'), accountId: session.accountId }, '3'],
       ['x:BookingPage/set', { accountId: session.accountId, destroy: pageId ? [pageId] : [] }, '4'],
-    ]).catch((error: unknown) => {
-      process.stderr.write(`✗ could not delete the booking page: ${String(error)}\n`)
-    })
+    ])
+      .then((res) => {
+        const errors = res.methodResponses.filter(([name, body]) => name === 'error' || body.notDestroyed)
+        if (errors.length > 0) {
+          process.stderr.write(`✗ clean-up left something behind: ${JSON.stringify(errors)}\n`)
+        }
+      })
+      .catch((error: unknown) => {
+        process.stderr.write(`✗ could not delete the booking page: ${String(error)}\n`)
+      })
   }
 }
 

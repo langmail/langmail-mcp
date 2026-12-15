@@ -433,6 +433,11 @@ live('moving and rescheduling bookings against live Stalwart', () => {
   const deps = () => makeLiveDeps(makeJmapLive(ADMIN_URL as string), () => Promise.resolve('Europe/Berlin'))
   const cfg = () => ({ authHeaders: () => ({ authorization: basic }), serverUrl: ADMIN_URL as string })
   const get = async (id: string) => (await deps().get(basic, [id])).bookings[0]
+  // The line a free-times list prints for the Berlin day of `instant`.
+  const dayLine = (txt: string, instant: Date): string => {
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(instant)
+    return txt.split('\n').find((line) => line.includes(`(${date}):`)) ?? ''
+  }
   const eventStart = async (uid: string): Promise<number | undefined> => {
     const account = await discoverAccount(cfg(), basic)
     const events = await fetchEvents(cfg(), { calendarUrl: account.defaultCalendarUrl as string, token: basic })
@@ -465,8 +470,11 @@ live('moving and rescheduling bookings against live Stalwart', () => {
           token: basic,
         })
       ).content[0]?.text ?? ''
-    expect(txt).toContain(anna.toISOString().replace('.000Z', 'Z'))
-    expect(txt).not.toContain(carl.toISOString().replace('.000Z', 'Z'))
+    // Anna is at 10:00 and Carl at 12:00 in Berlin: her own time is free, his is not.
+    const day = dayLine(txt, anna)
+    expect(day).toContain(' 10:00,')
+    expect(day).toContain(' 11:30,')
+    expect(day).not.toContain(' 12:00,')
   })
 
   test('move_booking refuses another booking’s time with free times nearby, and changes nothing', async () => {
@@ -477,7 +485,10 @@ live('moving and rescheduling bookings against live Stalwart', () => {
     expect(result.isError).toBe(true)
     const txt = result.content[0]?.text ?? ''
     expect(txt).toContain('is not free on Intro call. Nothing was changed or sent.')
-    expect(txt).toContain(slotAt(3, 10).toISOString().replace('.000Z', 'Z'))
+    const day = dayLine(txt, carl)
+    expect(day).toContain(' 11:30,')
+    expect(day).toContain(' 12:30')
+    expect(day).not.toContain(' 12:00,')
     expect((await get(ids.Anna as string))?.start).toBe(anna.toISOString().replace('.000Z', 'Z'))
   })
 
@@ -549,5 +560,23 @@ live('moving and rescheduling bookings against live Stalwart', () => {
     const stored = raw.methodResponses[0]?.[1].list[0]
     expect(Object.values(stored?.suggestedTimes ?? {}).map((s) => new Date(s.start).toISOString())).toEqual(suggested)
     expect(stored?.hostMessage).toBe('Could we find another time?')
+  })
+
+  test('a booker asked for another time can be asked again, and a move confirms the booking again', async () => {
+    const again = await askBookerToReschedule(deps(), {
+      args: { booking: ids.Carl as string, suggested_times: [slotAt(5, 11).toISOString()] },
+      token: basic,
+    })
+    expect(again.isError).toBeUndefined()
+    expect((await get(ids.Carl as string))?.status).toBe('rescheduleRequested')
+    const to = slotAt(5, 11)
+    const moved = await moveBooking(deps(), {
+      args: { booking: ids.Carl as string, start: to.toISOString() },
+      token: basic,
+    })
+    expect(moved.isError).toBeUndefined()
+    const after = await get(ids.Carl as string)
+    expect(after?.status).toBe('confirmed')
+    expect(after?.start).toBe(to.toISOString().replace('.000Z', 'Z'))
   })
 })

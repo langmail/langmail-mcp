@@ -68,7 +68,8 @@ export const loadBooking = async (
       ok: false,
       text:
         `Booking ${describeBooking(booking, undefined, timeZone)} was made through a booking page that no longer ` +
-        'exists, so its free times cannot be checked.',
+        'exists, so its free times cannot be checked. The user can change it in the mail server’s web ' +
+        'interface, or cancel it with decline_or_cancel_bookings.',
     }
   }
   return { ok: true, value: { booking, page, timeZone } }
@@ -107,10 +108,12 @@ export const freeStarts = async (
 }
 
 // The window searched for free times near the asked ones: a day before the
-// earliest to two days after the latest, never before now.
+// earliest to two days after the latest, never before now, and at least two
+// days long, so a time long past gets the free times from now on.
 export const nearbyWindow = (times: Date[], now: Date): { from: number; to: number } => {
   const ms = times.map((t) => t.getTime())
-  return { from: Math.max(now.getTime(), Math.min(...ms) - DAY_MS), to: Math.max(...ms) + 2 * DAY_MS }
+  const from = Math.max(now.getTime(), Math.min(...ms) - DAY_MS)
+  return { from, to: Math.max(Math.max(...ms) + 2 * DAY_MS, from + 2 * DAY_MS) }
 }
 
 export const NEARBY_COUNT = 10

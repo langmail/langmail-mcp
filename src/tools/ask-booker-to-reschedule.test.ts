@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { type BookingUpdate } from '../jmap/index.ts'
+import { type BookingSlotsQuery, type BookingUpdate } from '../jmap/index.ts'
 import { askBookerToReschedule } from './ask-booker-to-reschedule.ts'
 import { booking, fakeBookingDeps, page } from './booking-test-fixtures.ts'
 
@@ -15,24 +15,36 @@ const FREE = ['2026-06-22T08:00:00Z', '2026-06-22T08:30:00Z', '2026-06-23T12:00:
 
 const run = (
   args: { booking: string; message?: string; suggested_times?: string[] },
-  updates: { id: string; update: BookingUpdate }[] = []
+  updates: { id: string; update: BookingUpdate }[] = [],
+  slotQueries: BookingSlotsQuery[] = []
 ) =>
   askBookerToReschedule(
-    fakeBookingDeps([page()], bookings, [], 'Europe/Berlin', [], undefined, { slots: FREE, updates }),
+    fakeBookingDeps([page()], bookings, [], 'Europe/Berlin', [], undefined, { slotQueries, slots: FREE, updates }),
     { args, now: NOW, token: 'tok' }
   )
 
 describe('askBookerToReschedule', () => {
   test('asks with the proposed free times, in order and without duplicates, and the note', async () => {
     const updates: { id: string; update: BookingUpdate }[] = []
+    const queries: BookingSlotsQuery[] = []
     const result = await run(
       {
         booking: 'b1',
         message: 'Something came up',
         suggested_times: ['2026-06-23T14:00:00', '2026-06-22T10:00:00', '2026-06-22T08:00:00Z'],
       },
-      updates
+      updates,
+      queries
     )
+    expect(queries).toEqual([
+      {
+        durationMs: 1_800_000,
+        excludeBookingId: 'b1',
+        from: '2026-06-21T08:00:00Z',
+        pageId: 'p1',
+        to: '2026-06-25T12:00:00Z',
+      },
+    ])
     expect(result.isError).toBeUndefined()
     expect(updates).toEqual([
       {

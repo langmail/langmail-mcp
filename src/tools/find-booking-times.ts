@@ -23,7 +23,8 @@ import {
 } from './booking-times.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
-const DAY_MS = 86_400_000
+const HOUR_MS = 3_600_000
+const DAY_MS = 24 * HOUR_MS
 const DEFAULT_DAYS = 7
 const MAX_DAYS = 31
 // A page open all day offers 48 half-hour starts a day: two weeks of it fit.
@@ -123,10 +124,13 @@ const resolveTarget = async (
 export const findBookingTimes = async (deps: BookingDeps, ctx: FindBookingTimesContext): Promise<ToolResult> => {
   const { args, token } = ctx
   if ((args.booking === undefined) === (args.page === undefined)) {
-    return errorResult('Pass either booking (to move it) or page (with duration), not both and not neither.')
+    return errorResult(
+      'Pass either booking (to move it) or page (with duration), not both and not neither. list_bookings gives ' +
+        'booking ids; list_booking_pages gives pages.'
+    )
   }
   if (args.booking && args.duration !== undefined) {
-    return errorResult('duration goes with page; a booking keeps its own length.')
+    return errorResult('duration goes with page; a booking keeps its own length. Leave duration out.')
   }
   const target = await resolveTarget(deps, ctx)
   if (!target.ok) {
@@ -137,9 +141,10 @@ export const findBookingTimes = async (deps: BookingDeps, ctx: FindBookingTimesC
   const from = args.start ? readBookingTime(args.start, timeZone).getTime() : now
   const to = args.end ? readBookingTime(args.end, timeZone).getTime() : from + DEFAULT_DAYS * DAY_MS
   if (to <= from) {
-    return errorResult('end must be after start.')
+    return errorResult('end must be after start. Pass a later end, or leave it out for 7 days after start.')
   }
-  if (to - from > MAX_DAYS * DAY_MS) {
+  // An hour more, for a month that ends after the clocks go back.
+  if (to - from > MAX_DAYS * DAY_MS + HOUR_MS) {
     return errorResult(`The window is at most ${MAX_DAYS} days; pass a shorter one.`)
   }
   if (to <= now) {
