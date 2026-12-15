@@ -694,3 +694,31 @@ describe('listCalendarEvents — showAs', () => {
     expect(other).not.toContain('showAs')
   })
 })
+
+describe('listCalendarEvents booking marker', () => {
+  const objects = [
+    event('stalwart-booking-1@example.com', 'Intro call', '2026-06-12T09:00:00Z', '2026-06-12T09:30:00Z'),
+    event('team@langmail.me', 'Team sync', '2026-06-12T11:00:00Z', '2026-06-12T12:00:00Z'),
+  ]
+
+  test('marks an event made by a booking with its id, page and status', async () => {
+    const deps = {
+      ...makeDeps(account(), objects),
+      bookingMarkers: () =>
+        Promise.resolve(
+          new Map([['stalwart-booking-1@example.com', { id: 'bk1', page: 'Intro call', status: 'awaitingApproval' }]])
+        ),
+    }
+    const txt = (await listCalendarEvents(deps, { args: {}, token: 'tok' })).content[0]?.text ?? ''
+    expect(txt).toContain('booking: bk1, booked through Intro call (waiting for the user’s approval)')
+    expect(txt.match(/booking: /gu)?.length).toBe(1)
+  })
+
+  test('a failed booking read leaves the events listed and unmarked', async () => {
+    const deps = { ...makeDeps(account(), objects), bookingMarkers: () => Promise.reject(new Error('down')) }
+    const result = await listCalendarEvents(deps, { args: {}, token: 'tok' })
+    expect(result.isError).toBeUndefined()
+    expect(result.content[0]?.text).toContain('2 event(s)')
+    expect(result.content[0]?.text).not.toContain('booking:')
+  })
+})

@@ -7,6 +7,16 @@ export {
   readBounded,
 } from './blob.ts'
 export {
+  type BookingCall,
+  type BookingPageRecord,
+  type BookingRecord,
+  type BookingStatus,
+  type BookingsFilter,
+  bookingAvailable,
+  bookingPagesGet,
+  bookingsQuery,
+} from './booking.ts'
+export {
   addressBookCreate,
   addressBookList,
   type ContactCardCreateParams,
