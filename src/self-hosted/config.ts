@@ -111,7 +111,7 @@ const STALWART_PASSWORD: Setting = {
 const STALWART_ALLOW_INSECURE_HTTP: Setting = {
   env: 'STALWART_ALLOW_INSECURE_HTTP',
   flag: '--allow-insecure-http',
-  what: 'set to 1 (or give the flag) to allow an http:// STALWART_URL on a host other than loopback, which sends your app password in cleartext; without it the server refuses to start, with it it warns on every start',
+  what: 'set to 1 or true (or give the flag) to allow an http:// STALWART_URL on a host other than loopback, which sends your app password in cleartext; without it the server refuses to start, and with it, it warns on every start',
 }
 const MCP_AUTH_TOKEN: Setting = {
   env: 'MCP_AUTH_TOKEN',
@@ -483,7 +483,8 @@ export const parseSelfHostedConfig = (argv: string[], env: Record<string, string
   }
   // Checked only for an account: an example URL starts without one and is
   // never contacted.
-  const cleartext = raw.stalwartUrl !== undefined && isCleartextUrl(raw.stalwartUrl)
+  const cleartext =
+    raw.stalwartUrl !== undefined && isCleartextUrl(raw.stalwartUrl) && exampleHost(raw.stalwartUrl) === undefined
   if (cleartext && raw.allowInsecureHttp === false) {
     problems.push(
       `  STALWART_URL (--stalwart-url): "${raw.stalwartUrl}" would send your app password in cleartext; use https://, or set STALWART_ALLOW_INSECURE_HTTP=1 (--allow-insecure-http) to send it anyway`

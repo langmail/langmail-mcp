@@ -227,12 +227,8 @@ The decisions and the options rejected are on
   exception is a start with none of the three account settings, or with
   `STALWART_URL` on a reserved example domain
   ([Starting without an account](#starting-without-an-account)).
-  An `http://` `STALWART_URL` on a host other than loopback counts as
-  invalid unless `STALWART_ALLOW_INSECURE_HTTP` is set
+  An `http://` `STALWART_URL` on a host other than loopback is one
   ([Cleartext Stalwart](#cleartext-stalwart)).
-- On a runtime whose TLS offers no post-quantum key exchange, the server
-  warns on stderr, naming what to upgrade
-  ([From the package](#from-the-package)).
 - The server asks Stalwart for the JMAP session once. Rejected credentials
   stop the start with the URL and username Stalwart rejected. So does a
   session whose API, download or upload URL is on another origin than

@@ -346,6 +346,8 @@ describe('http:// STALWART_URL', () => {
   test('on an example domain starts without an account, since nothing is sent', () => {
     const r = parseSelfHostedConfig([], { ...STALWART, STALWART_URL: 'http://mail.example.com' })
     assert.ok(r.ok && 'unconfigured' in r)
+    const invalid = parseSelfHostedConfig(['--port', 'x'], { ...STALWART, STALWART_URL: 'http://mail.example.com' })
+    assert.ok(!(invalid.ok || invalid.message.includes('cleartext')), invalid.ok ? '' : invalid.message)
   })
 })
 
