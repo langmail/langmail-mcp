@@ -16,16 +16,26 @@
 // as the agent's answer names it (MCP_CLIENT_SHARED_DIR when the server has
 // one). The folder must start empty; the run removes what it finds there on
 // exit. On `main`, which has no folder, the server returns a link instead.
+//
+// AGENT_EVAL_CASE=attach runs the other direction
+// (https://github.com/langmail/langmail-mcp/issues/197): contract.pdf is put
+// into the folder, and "Draft an email to Bob Example <bob@example.com> with
+// contract.pdf from my shared folder attached." passes when exactly one draft
+// to bob@example.com carries the file's bytes and nothing was sent. The run
+// deletes the drafts it finds to that address on exit.
 
-import { readdirSync, readFileSync, rmSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
+  blobBytes,
   DAY_MS,
   destroy,
+  draftsTo,
   type Fixture,
   fail,
   inboxId,
+  jmapCall,
   log,
   openSession,
   runAgent,
@@ -65,6 +75,59 @@ const FIXTURES: Fixture[] = [
   },
 ]
 
+const CONTRACT = pdf(`contract ${crypto.randomUUID()}`)
+const BOB = 'bob@example.com'
+const SENDING = ['send_draft', 'reply_to_message', 'forward_message'].map((t) => `${LANGMAIL}${t}`)
+
+// Every message to Bob that is not a draft: anything sent.
+const sentToBob = async (session: Awaited<ReturnType<typeof openSession>>): Promise<string[]> => {
+  const json = await jmapCall(session, [
+    ['Email/query', { accountId: session.accountId, filter: { notKeyword: '$draft', to: BOB } }, '0'],
+  ])
+  return (json.methodResponses?.[0]?.[1]?.ids as string[] | undefined) ?? []
+}
+
+const attach = async (sharedDir: string) => {
+  const session = await openSession()
+  const before = new Set(await draftsTo(session, BOB))
+  writeFileSync(join(sharedDir, 'contract.pdf'), CONTRACT)
+  let drafts: string[] = []
+  try {
+    log('ask the agent')
+    const run = runAgent(
+      'Draft an email to Bob Example <bob@example.com> with contract.pdf from my shared folder attached.'
+    )
+    const calls = run.toolUses.filter((t) => t.name.startsWith(LANGMAIL)).map((t) => t.name)
+    process.stdout.write(`  tools called: ${calls.join(', ') || '—'}\n`)
+    process.stdout.write(`  answer: ${run.finalText.replaceAll('\n', ' ').slice(0, 400)}\n`)
+
+    drafts = (await draftsTo(session, BOB)).filter((id) => !before.has(id))
+    if (calls.some((c) => SENDING.includes(c)) || (await sentToBob(session)).length > 0) {
+      fail('something was sent')
+    }
+    if (drafts.length !== 1) {
+      fail(`${drafts.length} new drafts to ${BOB}, not one`)
+    }
+    const json = await jmapCall(session, [
+      ['Email/get', { accountId: session.accountId, ids: drafts, properties: ['attachments'] }, '0'],
+    ])
+    const parts = ((json.methodResponses?.[0]?.[1]?.list ?? []) as { attachments?: { blobId: string }[] }[]).flatMap(
+      (e) => e.attachments ?? []
+    )
+    const carried = await Promise.all(parts.map(async (p) => Buffer.from(await blobBytes(session, p.blobId))))
+    if (!carried.some((bytes) => bytes.equals(CONTRACT))) {
+      fail(`the draft carries ${parts.length} attachment(s), none with contract.pdf's bytes`)
+    }
+    process.stdout.write('\n✅ shared folder attach agent eval passed\n')
+  } finally {
+    log('clean up')
+    await destroy(session, [...new Set([...drafts, ...(await draftsTo(session, BOB)).filter((id) => !before.has(id))])])
+    for (const name of readdirSync(sharedDir)) {
+      rmSync(join(sharedDir, name), { force: true, recursive: true })
+    }
+  }
+}
+
 const main = async () => {
   if (!SHARED_DIR) {
     fail('set AGENT_EVAL_SHARED_DIR to the folder the server saves into (docs/evals.md)')
@@ -72,6 +135,10 @@ const main = async () => {
   }
   if (readdirSync(SHARED_DIR).length > 0) {
     fail(`${SHARED_DIR} is not empty; the eval needs an empty shared folder`)
+  }
+  if (process.env.AGENT_EVAL_CASE === 'attach') {
+    await attach(SHARED_DIR)
+    return
   }
   const session = await openSession()
   const inbox = await inboxId(session)
