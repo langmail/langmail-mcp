@@ -93,8 +93,10 @@ const RECURRENCE_ID_RE = /^RECURRENCE-ID[^:]*:(\S+)$/mu
 
 // YYYYMMDD of a Tuesday `weeksOut` weeks after a base Tuesday comfortably in
 // the future, so Stalwart treats every instance as schedulable.
+// Read once, so a run that crosses midnight names the same Tuesdays throughout.
+const NOW = Date.now()
 const tuesday = (weeksOut: number): string => {
-  const d = new Date()
+  const d = new Date(NOW)
   d.setUTCDate(d.getUTCDate() + 28 + ((9 - d.getUTCDay()) % 7 || 7) + weeksOut * 7)
   return d.toISOString().slice(0, 10).replaceAll('-', '')
 }

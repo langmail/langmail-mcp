@@ -70,8 +70,9 @@ With `recurrenceIds`, each occurrence is answered on its own. One that can't be 
 For the whole call:
 
 - `Event <uid> is not a repeating series; omit recurrenceIds to answer it.` — `recurrenceIds` was passed for a one-off event. Nothing was sent.
+- `This series' time zone (<zone>) is not a recognized IANA zone, …` — the series' occurrences can't be worked out, so none can be named. Nothing was sent.
 
-- `You are not an attendee of this event, so you can't RSVP.` — the event doesn't list the user as an attendee.
+- `You are not an attendee of this event, so you can't RSVP.` — the event doesn't list the user as an attendee (without `recurrenceIds`; with them, each occurrence is refused as one the user is not invited to).
 - `Event not found: <uid>` — no event with that UID in the target calendar.
 - `Calendar not found: <url>` — the `calendarUrl` didn't resolve.
 - `No calendar available to respond in.` — the user has no calendar and none was specified.

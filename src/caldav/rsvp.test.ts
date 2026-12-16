@@ -180,6 +180,23 @@ describe('setSeriesPartstat on a series with overrides', () => {
     expect(third).toContain('PARTSTAT=TENTATIVE:mailto:me@example.com')
   })
 
+  test('sets an override that carries the series’ answer, as Stalwart copies it into one the organizer edited', () => {
+    const ical = calendar(master(), override('20261215T100000', 'ACCEPTED'), override('20261222T100000', 'TENTATIVE'))
+    const result = setSeriesPartstat(ical, ME, 'DECLINED')
+    expect(result.ok && blocks(result.ical)[1]).toContain('PARTSTAT=DECLINED:mailto:me@example.com')
+    expect(result.ok && blocks(result.ical)[2]).toContain('PARTSTAT=TENTATIVE:mailto:me@example.com')
+  })
+
+  test('answers a cancelled VEVENT neither with nor without a master', () => {
+    const lone = calendar(
+      override('20261215T100000', 'NEEDS-ACTION', ['STATUS:CANCELLED']),
+      override('20261222T100000', 'NEEDS-ACTION')
+    )
+    const result = setSeriesPartstat(lone, ME, 'ACCEPTED')
+    expect(result.ok && blocks(result.ical)[0]).toContain('PARTSTAT=NEEDS-ACTION:mailto:me@example.com')
+    expect(result.ok && blocks(result.ical)[1]).toContain('PARTSTAT=ACCEPTED:mailto:me@example.com')
+  })
+
   test('leaves a cancelled override alone', () => {
     const ical = calendar(master(), override('20261215T100000', 'NEEDS-ACTION', ['STATUS:CANCELLED']))
     const result = setSeriesPartstat(ical, ME, 'DECLINED')
@@ -239,7 +256,10 @@ describe('answerOccurrence', () => {
   test('keeps the wall clock across a DST change', () => {
     // 2027-04-06 10:00 Berlin is CEST (UTC+2).
     const result = answerOccurrence(calendar(master()), ME, 'DECLINED', '2027-04-06T08:00:00.000Z')
-    expect(result.outcome === 'answered' && result.ical).toContain('RECURRENCE-ID;TZID=Europe/Berlin:20270406T100000')
+    expect(result.outcome === 'answered' && result.ical).toContain(
+      'RECURRENCE-ID;TZID=Europe/Berlin:20270406T100000\r\nDTSTART;TZID=Europe/Berlin:20270406T100000\r\n' +
+        'DTEND;TZID=Europe/Berlin:20270406T110000\r\n'
+    )
   })
 
   test('UTC and all-day series write the override in the master’s form; DURATION is kept', () => {
@@ -265,6 +285,18 @@ describe('answerOccurrence', () => {
     const allDayResult = answerOccurrence(allDay, ME, 'DECLINED', '2026-12-22T00:00:00.000Z')
     expect(allDayResult.outcome === 'answered' && allDayResult.ical).toContain(
       'RECURRENCE-ID;VALUE=DATE:20261222\r\nDTSTART;VALUE=DATE:20261222\r\nDTEND;VALUE=DATE:20261223\r\n'
+    )
+  })
+
+  test('a DTEND in another zone than DTSTART keeps the elapsed length', () => {
+    const ical = calendar(
+      master().map((l) =>
+        l.replace('DTEND;TZID=Europe/Berlin:20261201T110000', 'DTEND;TZID=America/New_York:20261201T050000')
+      )
+    )
+    const result = answerOccurrence(ical, ME, 'DECLINED', DEC_22)
+    expect(result.outcome === 'answered' && result.ical).toContain(
+      'DTSTART;TZID=Europe/Berlin:20261222T100000\r\nDTEND;TZID=Europe/Berlin:20261222T110000\r\n'
     )
   })
 

@@ -11,7 +11,7 @@
 // edge cases (line folding, case-insensitive matching, insert-vs-replace,
 // building an override) unit-testable without a live server.
 
-import { type ParsedEvent, parseEvents } from '../ical/index.ts'
+import { ianaTimeZone, type ParsedEvent, parseEvents, parseWallClockInZone } from '../ical/index.ts'
 import { toIcalUtc } from './recurrence.ts'
 import { dateOnlyToInstant, instantToDateOnly, toWallClockIso } from './timezone.ts'
 
@@ -32,6 +32,8 @@ const BEGIN_RE = /^BEGIN:/iu
 const END_RE = /^END:/iu
 const BEGIN_VEVENT_RE = /^BEGIN:VEVENT\s*$/iu
 const TZID_PARAM_RE = /;TZID=/iu
+const TZID_VALUE_RE = /;TZID=([^;:]+)/iu
+const QUOTES_RE = /^"|"$/gu
 const VALUE_DATE_PARAM_RE = /;VALUE=DATE(?:;|$)/iu
 const ICAL_SEPARATORS_RE = /[-:]/gu
 // The properties of a master that define its set of occurrences or its own
@@ -216,15 +218,18 @@ const rewrite = (
 const isOverride = (block: VeventBlock): boolean => block.event?.recurrenceId !== undefined
 
 // Answers the whole invitation: the user's PARTSTAT on the master, and on
-// every override where they have not answered yet (NEEDS-ACTION, or no
-// PARTSTAT) and that is not cancelled. An override
-// the user answered on its own keeps that answer, so accepting a series after
-// declining a few occurrences leaves those declined. An object without a
-// master (an invitation to single occurrences only) is answered on every
-// VEVENT that names the user.
+// every override that carries the series' answer (NEEDS-ACTION, no PARTSTAT,
+// or the master's answer, which Stalwart copies into an override the
+// organizer edits). An override the user answered differently on its own
+// keeps that answer, so accepting a series after declining a few occurrences
+// leaves those declined, and one the organizer cancelled gets no reply. An
+// object without a master (an invitation to single occurrences only) is
+// answered on every VEVENT that names the user.
 export const setSeriesPartstat = (ical: string, attendeeEmail: string, partstat: Partstat): SetPartstatResult => {
   const split = splitObject(ical)
-  const hasMaster = split.blocks.some((b) => !isOverride(b))
+  const masterBlock = split.blocks.find((b) => !isOverride(b))
+  const masterLine = masterBlock ? ownAttendee(masterBlock, attendeeEmail) : undefined
+  const seriesAnswer = new Set(['NEEDS-ACTION', ...(masterLine ? [partstatOf(masterLine.logical)] : [])])
   const edits = new Map<number, string>()
   let named = false
   for (const block of split.blocks) {
@@ -233,13 +238,10 @@ export const setSeriesPartstat = (ical: string, attendeeEmail: string, partstat:
       continue
     }
     named = true
-    // An override the user answered on its own keeps that answer, and one the
-    // organizer cancelled gets no reply.
-    if (
-      hasMaster &&
-      isOverride(block) &&
-      (partstatOf(line.logical) !== 'NEEDS-ACTION' || block.event?.status === 'CANCELLED')
-    ) {
+    if (block.event?.status === 'CANCELLED') {
+      continue
+    }
+    if (masterBlock && isOverride(block) && !seriesAnswer.has(partstatOf(line.logical))) {
       continue
     }
     edits.set(line.group.start, withPartstat(line.logical, partstat))
@@ -272,14 +274,27 @@ const formatLike = (dtstart: string, master: ParsedEvent, at: Date): string => {
 }
 
 // The master's length, from its DTSTART and DTEND as the parser read them:
-// whole days for an all-day series, else the wall-clock difference (both
-// values are in the same form, so DST does not stretch an occurrence).
-const masterLengthMs = (master: ParsedEvent): number => {
+// whole days for an all-day series, else the wall-clock difference when both
+// are in the same form (so DST does not stretch an occurrence), else the
+// elapsed time between the two instants, each read in its own zone.
+const masterLengthMs = (master: ParsedEvent, sameForm: boolean, dtend: string): number => {
   if (master.allDay) {
     return dateOnlyToInstant(master.end).getTime() - dateOnlyToInstant(master.start).getTime()
   }
   const asUtc = (value: string): number => Date.parse(value.endsWith('Z') ? value : `${value}Z`)
-  return asUtc(master.end) - asUtc(master.start)
+  if (sameForm) {
+    return asUtc(master.end) - asUtc(master.start)
+  }
+  const instant = (value: string, line: string | undefined): number => {
+    const zone = TZID_VALUE_RE.exec(line?.slice(0, line.indexOf(':')) ?? '')?.[1]?.replace(QUOTES_RE, '')
+    const iana = zone ? ianaTimeZone(zone) : undefined
+    return iana && !value.endsWith('Z') ? parseWallClockInZone(value, iana).getTime() : asUtc(value)
+  }
+  const start =
+    master.startTzid && !master.start.endsWith('Z')
+      ? parseWallClockInZone(master.start, master.startTzid).getTime()
+      : asUtc(master.start)
+  return instant(master.end, dtend) - start
 }
 
 // `20261222T100000` (or with a trailing Z) → `2026-12-22T10:00:00`.
@@ -297,15 +312,27 @@ const occurrenceSlot = (block: VeventBlock, master: ParsedEvent, at: Date): stri
   const params = dtstart.slice('DTSTART'.length, dtstart.indexOf(':'))
   const start = formatLike(dtstart, master, at)
   const slot = [`RECURRENCE-ID${params}:${start}`, `DTSTART${params}:${start}`]
-  if (!block.lines.some((l) => l.depth === 1 && propertyName(l.logical) === 'DTEND')) {
+  const dtend = block.lines.find((l) => l.depth === 1 && propertyName(l.logical) === 'DTEND')?.logical
+  if (!dtend) {
     return slot
   }
   // The end is the start shifted by the master's length, in the start's
   // form: wall-clock arithmetic for a zoned series, on the wall clock read
-  // as UTC so no zone offset enters.
-  const length = masterLengthMs(master)
+  // as UTC so no zone offset enters. A DTEND in another zone or form than
+  // DTSTART is shifted by the elapsed time from the occurrence's instant.
+  const sameForm =
+    dtend.slice('DTEND'.length, dtend.indexOf(':')) === params && dtend.endsWith('Z') === dtstart.endsWith('Z')
+  let length: number
+  try {
+    length = masterLengthMs(master, sameForm, dtend)
+  } catch {
+    return null
+  }
   if (Number.isNaN(length)) {
     return null
+  }
+  if (!(sameForm || master.allDay)) {
+    return [...slot, `DTEND${params}:${formatLike(dtstart, master, new Date(at.getTime() + length))}`]
   }
   const wallStart = master.allDay ? at : new Date(`${formatAsIso(start)}Z`)
   const end = new Date(wallStart.getTime() + length)

@@ -76,6 +76,10 @@ const partstats = (ical: string, me: string): Record<string, string> =>
     })
   )
 
+// The master VEVENT, unfolded.
+const masterOf = (ical: string): string =>
+  (ical.replace(UNFOLD_RE, '').match(VEVENT_RE) ?? []).find((v) => !RECURRENCE_ID_RE.test(v)) ?? ''
+
 const main = async () => {
   const account = await discoverAccount(cfg, token)
   const calendarUrl = account.defaultCalendarUrl ?? fail('the account has no default calendar')
@@ -88,6 +92,11 @@ const main = async () => {
       ical: `${['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//langmail eval//EN', ...seeded, 'END:VCALENDAR'].join('\r\n')}\r\n`,
       token,
     })
+
+    // The master as Stalwart stored it (it normalizes parameter quoting),
+    // which the answer must leave as it is.
+    const before = await fetchEvent(cfg, { calendarUrl, token, uid: UID })
+    const storedMaster = masterOf(before?.data ?? '')
 
     log('run the agent')
     const [a, b, c] = DECLINED.map(spoken)
@@ -117,10 +126,8 @@ const main = async () => {
     if (JSON.stringify(Object.entries(got).sort()) !== JSON.stringify(Object.entries(want).sort())) {
       fail(`expected ${JSON.stringify(want)}`)
     }
-    const master = (stored.data.replace(UNFOLD_RE, '').match(VEVENT_RE) ?? []).find((v) => !RECURRENCE_ID_RE.test(v))
-    const changed = seeded.filter((l) => !master?.split(LINE_RE).includes(l))
-    if (changed.length > 0) {
-      fail(`the master lost or changed: ${changed.join(' | ')}`)
+    if (masterOf(stored.data) !== storedMaster) {
+      fail(`the master changed:\n${storedMaster}\n→\n${masterOf(stored.data)}`)
     }
   } finally {
     log('clean up')

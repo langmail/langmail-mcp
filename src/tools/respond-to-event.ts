@@ -114,7 +114,10 @@ export const respondToEvent = async (deps: RespondToEventDeps, ctx: RespondToEve
   }
 
   const events = parseEvents(existing.data)
-  const event = events.find((e) => e.uid === args.uid)
+  // The master when there is one: an override stored before it carries one
+  // occurrence's title and attendees.
+  const event =
+    events.find((e) => e.uid === args.uid && e.recurrenceId === undefined) ?? events.find((e) => e.uid === args.uid)
   const title = event?.title ? ` to "${event.title}"` : ''
   let message: ToolResult
   if (args.recurrenceIds) {
@@ -273,7 +276,7 @@ const batchResult = (
   const lines: string[] = []
   if (answered.length > 0) {
     lines.push(
-      `RSVP'd ${word} to ${answered.length} occurrence(s) of${title}: ${answered.join(', ')}. The organizer is ` +
+      `RSVP'd ${word} to ${answered.length} occurrence(s)${title ? ` of${title}` : ''}: ${answered.join(', ')}. The organizer is ` +
         'notified about these occurrences only; the rest of the series is unchanged.'
     )
   }
