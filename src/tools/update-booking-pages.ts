@@ -472,7 +472,15 @@ const writePages = async (
   const schedules = planned.flatMap((p) => p.newSchedule ?? [])
   const freed = freedSchedules(pagesBefore, profile, state.moves)
   const excess = profile.schedules.length + schedules.length - MAX_SCHEDULES
-  const early = excess > 0 ? freed.slice(0, excess) : []
+  // Only a schedule every leaving page of which brings a new schedule: if
+  // such a page is refused, its new one goes and the old one fits back.
+  const newNames = new Set(schedules.map((s) => s.name))
+  const leavers = (name: string) =>
+    pagesBefore.filter((p) => (p.schedule ?? profile.defaultSchedule) === name && state.moves.has(p.id))
+  const early =
+    excess > 0
+      ? freed.filter((s) => leavers(s.name).every((p) => newNames.has(state.moves.get(p.id) ?? ''))).slice(0, excess)
+      : []
   const result = await deps.updatePages(token, {
     pages: new Map(planned.map((p) => [p.page.id, p.update])),
     removeSchedules: early.map((s) => s.name),
@@ -501,7 +509,7 @@ const writePages = async (
       )
     }
     for (const lost of toRestore) {
-      const pagesOnIt = pagesBefore.filter((p) => (p.schedule ?? profile.defaultSchedule) === lost.name)
+      const pagesOnIt = leavers(lost.name).filter((p) => !movedOk.has(p.id))
       notes.push(
         `The schedule ${lost.name} (${formatSchedule(lost)}) was removed to make room, then the change to ` +
           `${pagesOnIt.map((p) => p.name).join(', ')} was refused, and it could not be put back: ${why}. ` +

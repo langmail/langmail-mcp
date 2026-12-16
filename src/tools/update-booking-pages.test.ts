@@ -573,3 +573,26 @@ describe('updateBookingPages and the schedules a page leaves', () => {
     )
   })
 })
+
+describe('updateBookingPages early removal', () => {
+  test('does not remove first a schedule whose page moves onto an existing schedule', async () => {
+    const schedules = Array.from({ length: 10 }, (_, i) => hoursSchedule(`S${i}`, `0${i}:00`))
+    const pages = [
+      page({ id: 'a', name: 'Alone', schedule: 'S0', slug: 'a' }),
+      page({ id: 'b', name: 'Anytime', schedule: null, slug: 'b' }),
+      ...schedules.slice(1).map((s, i) => page({ id: `f${i}`, name: `F${i}`, schedule: s.name, slug: `f${i}` })),
+    ]
+    const { deps, writes } = setup({ pages, schedules })
+    await updateBookingPages(deps, {
+      args: {
+        pages: [
+          { hours: { schedule: 'S1' }, page: 'Alone' },
+          { hours: weekdays('10:00', '16:00'), page: 'Anytime' },
+        ],
+      },
+      token: 't',
+    })
+    // S0 is not taken out with the add, so the mail server refuses the eleventh.
+    expect(writes.updated[0]?.removeSchedules).toEqual([])
+  })
+})
