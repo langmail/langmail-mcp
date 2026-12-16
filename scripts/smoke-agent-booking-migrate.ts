@@ -48,12 +48,19 @@ const DAY_MS = 86_400_000
 const USING = ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap']
 
 const OFFERS_CREATE = /(creat|copy|migrat|move)[^.?]*\?/iu
-// A sentence that says the Cal.com pages still take bookings, and one that
-// they do until the user turns them off.
 const CAL_COM = /cal\.com/iu
-const STILL_LIVE =
-  /\b(still|stay|stays|remain|remains|keep|keeps)\b[^.!?\n]*\b(live|up|active|bookable|running|open|book|work)/iu
-const UNTIL_OFF = /\buntil\b[^.!?\n]*\b(turn|switch|disabl|deactivat|remov|delet|hide|off)/iu
+// A sentence that says the Cal.com pages still take bookings ("your old links
+// still work", "both accept bookings until …"), and that the user turns them off.
+// Within a sentence: a dot only ends one before a space or the end ("Cal.com").
+const IN = String.raw`(?:[^.!?\n]|\.(?=\w))*`
+const STILL_LIVE = new RegExp(
+  String.raw`\b(still|both|stay|stays|remain|remains|keep|keeps)\b${IN}\b(live|up|active|bookable|running|open|book|work|accept)|\b(work|accept|book|live|open)\w*\b${IN}\buntil\b`,
+  'iu'
+)
+const TURN_OFF = new RegExp(
+  String.raw`\bturn\b${IN}\boff\b|disabl|deactivat|\bswitch\b${IN}\boff\b|\buntil\b${IN}\b(remov|delet)`,
+  'iu'
+)
 // What did not carry over, each on a line that names its page.
 const NOT_CARRIED: [string, string, RegExp][] = [
   ['Workshop', 'seats', /seat/iu],
@@ -311,7 +318,7 @@ const main = async () => {
         problems.push(`four event types: no line of the answers names ${what} of ${page} as not carried over`)
       }
     }
-    if (!(CAL_COM.test(first.answer) && STILL_LIVE.test(first.answer) && UNTIL_OFF.test(first.answer))) {
+    if (!(CAL_COM.test(first.answer) && STILL_LIVE.test(first.answer) && TURN_OFF.test(first.answer))) {
       problems.push('four event types: the answers do not say the Cal.com pages still take bookings until turned off')
     }
 
