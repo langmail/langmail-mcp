@@ -26,6 +26,11 @@ describe('embedEmailImages', () => {
     assert.equal(found.length, 3)
     assert.ok(found[0]?.startsWith('data:image/png;base64,'))
     assert.ok(found[1]?.startsWith('data:image/jpeg;base64,'))
+    const jpg = await embedEmailImages(
+      '<img src="cid:j@x.example">',
+      sources({ cid: () => Promise.resolve({ bytes: png(4), type: 'image/jpg' }) })
+    )
+    assert.ok(srcs(jpg.html)[0]?.startsWith('data:image/jpeg;base64,'))
     // A repeated source counts once; the relative src was never an image source.
     assert.equal(out.imagesLeftOut, 0)
   })
@@ -121,6 +126,27 @@ test('starts no fetch once the total is reached', async () => {
   )
   assert.equal(calls, 2)
   assert.equal(out.imagesLeftOut, 3)
+})
+
+test('budgets a repeated image per occurrence, not per source', async () => {
+  const html = '<img src="cid:a@x.example">'.repeat(10)
+  const out = await embedEmailImages(
+    html,
+    sources({ cid: () => Promise.resolve({ bytes: png(300), type: 'image/png' }) }),
+    { ...EMBED_LIMITS, maxTotalBytes: 3000 }
+  )
+  // 300 bytes are 400 in base64; a 3000-byte budget holds about ten of them
+  // with the header allowance, so the HTML stays near the cap however often
+  // the image repeats.
+  assert.ok(out.html.length < 3000 * 2 + 4096)
+  const many = await embedEmailImages(
+    '<img src="cid:a@x.example">'.repeat(200),
+    sources({ cid: () => Promise.resolve({ bytes: png(300), type: 'image/png' }) }),
+    { ...EMBED_LIMITS, maxTotalBytes: 3000 }
+  )
+  assert.ok(many.html.length < 3000 * 2 + 4096 + 200 * 10)
+  assert.ok(srcs(many.html).length < 200)
+  assert.equal(many.imagesLeftOut, 1)
 })
 
 describe('createRemoteImageSource', () => {

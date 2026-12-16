@@ -290,6 +290,9 @@ const rfc822 = (f: Fixture, to: string): string => {
     ...(f.headers ?? []),
   ]
   const bodyType = `${f.contentType ?? 'text/plain'}; charset=utf-8`
+  if (f.inline?.length && (f.attachments?.length || f.htmlAlternative !== undefined)) {
+    throw new Error('a fixture with inline parts takes no attachments or htmlAlternative')
+  }
   if (f.htmlAlternative !== undefined) {
     const boundary = `alt-${crypto.randomUUID()}`
     return [

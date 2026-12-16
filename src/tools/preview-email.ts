@@ -24,11 +24,11 @@ import { sanitizeEmailHtml } from '../email-render/sanitize.ts'
 import {
   bearerAuthorization,
   blobDownload,
-  blobRead,
   type EmailDetailRecord,
   type EmailGetDetailParams,
   emailGetDetail,
   type JmapLive,
+  readBounded,
 } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
 import { READ_ONLY } from './annotations.ts'
@@ -63,8 +63,9 @@ const noLinksOutputShape = {
   ...previewEmailOutputShape,
   imagesLeftOut: z
     .number()
-    .optional()
-    .describe('Images in the email the preview does not show: too large, not a picture, or not reachable.'),
+    .int()
+    .min(0)
+    .describe('Images in the email the preview does not show: too large, not a picture, or not reachable in time.'),
 }
 
 export interface HtmlPartParams {
@@ -220,7 +221,7 @@ export const previewEmail = async (deps: PreviewEmailDeps, ctx: PreviewEmailCont
   if (!deps.links) {
     leftOut =
       rendered.imagesLeftOut > 0
-        ? ` ${rendered.imagesLeftOut} of its images could not be shown (too large, not a picture, or not reachable); tell the user.`
+        ? ` ${rendered.imagesLeftOut} of its images could not be shown (too large, not a picture, or not reachable in time); tell the user.`
         : ' 0 of its images were left out.'
   }
 
@@ -260,16 +261,19 @@ export const makeLiveDeps = (
     })
     return new Uint8Array(await res.arrayBuffer())
   },
-  downloadImagePart: async (p) =>
-    blobRead({
+  downloadImagePart: async (p) => {
+    const res = await blobDownload({
       accountId: p.accountId,
       authorization: p.authorization,
       blobId: p.blobId,
       downloadUrl: (await live.getSession(p.authorization)).downloadUrl,
-      limit: p.limit,
       name: 'inline',
+      signal: p.signal,
       type: 'application/octet-stream',
-    }),
+    })
+    // The preview's deadline ends the read too, not only the wait for it.
+    return await readBounded(res, p.limit)
+  },
   emailGetDetail: async (p) => emailGetDetail({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   mintAttachmentTicket: tickets.mint,
   links,

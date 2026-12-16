@@ -157,7 +157,7 @@ describe('previewEmail without links', () => {
     expect(out.content[0]?.text).toContain('1 of its images could not be shown')
   })
 
-  test('counts an inline part that is not a raster image or holds more than the cap', async () => {
+  test('counts an inline part that is not a raster image, and a refused remote one', async () => {
     const svg = { ...ticketEmail.attachments![0]!, type: 'image/svg+xml' }
     const deps = noLinks({ ...ticketEmail, attachments: [svg] }, HTML)
     deps.remoteImage = mock(() => Promise.resolve(null))
@@ -165,6 +165,13 @@ describe('previewEmail without links', () => {
     expect(out.structuredContent).toMatchObject({ imagesLeftOut: 2 })
     const html = (out._meta as Record<string, { html: string }>)[PREVIEW_META_KEY]?.html ?? ''
     expect(html).not.toContain('<img')
+  })
+
+  test('counts an inline part whose download holds more than the cap', async () => {
+    const deps = noLinks(ticketEmail, HTML)
+    deps.downloadImagePart = mock(() => Promise.resolve({ bytes: PNG, more: true }))
+    const out = await previewEmail(deps, { args: { id: 'e1' }, token: 'tok' })
+    expect(out.structuredContent).toMatchObject({ imagesLeftOut: 1 })
   })
 
   test('with links, the result has no count', async () => {

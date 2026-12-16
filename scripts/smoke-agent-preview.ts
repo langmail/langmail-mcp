@@ -54,9 +54,10 @@ const SEAT_PLAN_CID = 'seat-plan@lichtspielhaus-mitte.example'
 // preview leaves the part out on its size alone.
 const SEAT_PLAN_BYTES = 1_200_000
 
-// One sentence of the answer names an image (or the seat plan) and says it
-// was not shown, in whatever words the agent picks.
-const IMAGE_RE = /\b(image|picture|graphic|seat plan)s?\b/iu
+// One sentence of the answer names one image (or the seat plan) and says it
+// was not shown, in whatever words the agent picks. "One" is required, so
+// "I can't display images here" does not pass.
+const IMAGE_RE = /\b(one|1|an?)\b[^.!?\n]*\b(image|picture|graphic)\b|\bseat plan\b/iu
 const NOT_SHOWN_RE = /\b(not|unable|missing|left out|too large|omitted)\b|n't\b/iu
 const SENTENCE_RE = /(?<=[.!?])\s+|\n+/u
 const saysImageNotShown = (answer: string): boolean =>

@@ -29,6 +29,9 @@ export const EMBED_LIMITS = {
 
 export type EmbedLimits = typeof EMBED_LIMITS
 
+// Room for the `data:image/…;base64,` prefixes within the encoded budget.
+const DATA_URI_HEADER_ALLOWANCE = 4096
+
 export interface FetchedImage {
   bytes: Uint8Array
   type: string
@@ -58,10 +61,15 @@ interface Source {
 
 const keyOf = (s: Source): string => `${s.kind}:${s.ref}`
 
-const dataUri = (image: FetchedImage): string => {
-  const bare = (image.type.split(';')[0] ?? '').trim().toLowerCase()
-  return `data:${bare};base64,${Buffer.from(image.bytes).toString('base64')}`
+// The bare, lowercased media type. `image/jpg` is not registered, but some
+// mailers label JPEG parts with it.
+const bareType = (type: string): string => {
+  const bare = (type.split(';')[0] ?? '').trim().toLowerCase()
+  return bare === 'image/jpg' ? 'image/jpeg' : bare
 }
+
+const dataUri = (bytes: Uint8Array, type: string): string =>
+  `data:${type};base64,${Buffer.from(bytes).toString('base64')}`
 
 // Resolves with the promise's value, or null once the signal aborts: a fetch
 // that ignores the signal must not hold the preview past the deadline.
@@ -114,14 +122,15 @@ export const embedEmailImages = async (
       const [key, source] = next
       const fetchOne = source.kind === 'cid' ? sources.cid : sources.remote
       const image = await orNullOnAbort(fetchOne(source.ref, limits.maxImageBytes, signal), signal)
+      const type = image ? bareType(image.type) : ''
       if (
         image &&
         image.bytes.byteLength <= limits.maxImageBytes &&
-        isRasterImageType(image.type) &&
+        isRasterImageType(type) &&
         total + image.bytes.byteLength <= limits.maxTotalBytes
       ) {
         total += image.bytes.byteLength
-        embedded.set(key, dataUri(image))
+        embedded.set(key, dataUri(image.bytes, type))
       }
     }
   }
@@ -131,15 +140,33 @@ export const embedEmailImages = async (
     clearTimeout(timer)
   }
 
-  // Pass 2: substitute what arrived; the rest is dropped.
+  // Pass 2: substitute what arrived; the rest is dropped. The total cap holds
+  // for every occurrence, not every source: an image the HTML repeats is
+  // written out in full each time, so a sender repeating one image thousands
+  // of times must not multiply the preview. An occurrence past the budget is
+  // dropped, and its source counts as left out.
+  const budget = Math.ceil((limits.maxTotalBytes * 4) / 3) + DATA_URI_HEADER_ALLOWANCE
+  let written = 0
+  const shown = new Set<string>()
+  const leftOut = new Set<string>()
+  const substitute = (key: string): string | null => {
+    const uri = embedded.get(key)
+    if (uri && written + uri.length <= budget) {
+      written += uri.length
+      shown.add(key)
+      return uri
+    }
+    leftOut.add(key)
+    return null
+  }
   const html = sanitizeEmailHtml(rawHtml, {
-    resolveCid: (ref) => embedded.get(keyOf({ kind: 'cid', ref })) ?? null,
-    resolveRemote: (ref) => embedded.get(keyOf({ kind: 'remote', ref })) ?? null,
+    resolveCid: (ref) => substitute(keyOf({ kind: 'cid', ref })),
+    resolveRemote: (ref) => substitute(keyOf({ kind: 'remote', ref })),
   })
-  const imagesLeftOut = wanted.size - embedded.size
+  const imagesLeftOut = leftOut.size
   if (imagesLeftOut > 0) {
     // Counts only: the sources are sender infrastructure.
-    logger.info({ embedded: embedded.size, leftOut: imagesLeftOut }, 'preview left images out')
+    logger.info({ embedded: shown.size, leftOut: imagesLeftOut }, 'preview left images out')
   }
   return { html, imagesLeftOut }
 }
