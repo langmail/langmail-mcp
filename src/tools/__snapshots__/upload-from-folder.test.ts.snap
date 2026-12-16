@@ -1,0 +1,185 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`registration with a folder the tools take paths in it, keep their names and risk classes, and mention no URL 1`] = `
+{
+  "replace_file": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Replace a file in the user's file storage with new contents, when the user asked for that file to be updated or overwritten: the previous contents are gone for good. Pass text for contents you wrote, or localFile with the path of a file in the folder the user shares with this server (relative to that folder, such as "notes-v2.pdf"); the server reads it, so its bytes never pass through the conversation. A file that changed since this call read it is refused, not overwritten. A file elsewhere on the computer has to be copied into the shared folder first. To add a new file use save_file or upload_files, which never replace anything; find the path with list_files.",
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "localFile": {
+          "additionalProperties": false,
+          "description": "Replace it with a file from the folder the user shares with this server; the server reads it. Pass this or text, not both.",
+          "properties": {
+            "path": {
+              "description": "The new file's path relative to the folder the user shares with this server, such as "notes-v2.pdf". Not an absolute path.",
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string",
+            },
+          },
+          "required": [
+            "path",
+          ],
+          "type": "object",
+        },
+        "path": {
+          "description": "The file to replace, such as "/Projects/Alpha/notes.md", as list_files shows it. Case does not need to match.",
+          "minLength": 1,
+          "type": "string",
+        },
+        "text": {
+          "description": "The new contents of a text file (notes, Markdown, CSV), as text you wrote, up to 25 MB. A PDF, image or other binary file needs localFile. Pass this or localFile, not both.",
+          "maxLength": 26214400,
+          "type": "string",
+        },
+      },
+      "required": [
+        "path",
+      ],
+      "type": "object",
+      "~standard": {
+        "jsonSchema": {
+          "input": [Function],
+          "output": [Function],
+        },
+        "validate": [Function],
+        "vendor": "zod",
+        "version": 1,
+      },
+    },
+  },
+  "upload_attachments": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Attach files from the user's computer to an email: files in the folder the user shares with this server, named by their path relative to that folder, such as "contract.pdf". Use it for any file there (a PDF, a scan, a spreadsheet) instead of reading it into create_draft's \`content\`; to put a file into the user's file storage, use upload_files instead, and use \`blobId\` straight away when the file is already in the mailbox. The server reads each file and stores it, so its bytes never pass through the conversation; the result lists one \`attachments\` entry per file, with its \`blobId\`, \`filename\` and \`mimeType\`. Pass those entries in the \`attachments\` of create_draft or update_draft within 60 minutes. Up to 10 files per call; a file over 25 MB, or one that is not in the folder, is named and skipped while the rest are stored. A file elsewhere on the computer has to be copied into the folder first: ask the user to do that.",
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "description": "The files in the shared folder to attach, at most 10 per call.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "filename": {
+                "description": "Name the recipient will see, e.g. "Bescheid-2025.pdf". The file's own name when omitted.",
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string",
+              },
+              "mimeType": {
+                "description": "Media type, e.g. "application/pdf". Guessed from the filename extension when omitted.",
+                "maxLength": 255,
+                "pattern": "^[\\w.+-]+\\/[\\w.+-]+$",
+                "type": "string",
+              },
+              "path": {
+                "description": "The file's path relative to the folder the user shares with this server, such as "contract.pdf" or "scans/passport.jpg". Not an absolute path.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+            ],
+            "type": "object",
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array",
+        },
+      },
+      "required": [
+        "files",
+      ],
+      "type": "object",
+      "~standard": {
+        "jsonSchema": {
+          "input": [Function],
+          "output": [Function],
+        },
+        "validate": [Function],
+        "vendor": "zod",
+        "version": 1,
+      },
+    },
+  },
+  "upload_files": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+    },
+    "description": "Store files from the user's computer in a folder of the user's file storage: files in the folder the user shares with this server, named by their path relative to that folder, such as "scan.pdf". The server reads each file and writes it, so its bytes never pass through the conversation; the result names where each file was saved. Up to 10 files per call, each up to 25 MB; a file whose name is taken, that is too large or that is not in the shared folder is named and skipped while the rest are saved, and an upload never replaces a file (for that, ask the user, then use replace_file). For text you wrote use save_file; to attach a file to an email use upload_attachments; make a missing folder with create_folder. A file elsewhere on the computer has to be copied into the shared folder first: ask the user to do that.",
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "description": "The files in the shared folder to store, at most 10 per call.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "mimeType": {
+                "description": "Media type, e.g. "application/pdf". Guessed from the name's extension when omitted.",
+                "maxLength": 255,
+                "pattern": "^[\\w.+-]+\\/[\\w.+-]+$",
+                "type": "string",
+              },
+              "name": {
+                "description": "The name the file gets in the folder of the user's files, with its extension. The file's own name when omitted.",
+                "minLength": 1,
+                "type": "string",
+              },
+              "path": {
+                "description": "The file's path relative to the folder the user shares with this server, such as "scan.pdf" or "scans/receipt.jpg". Not an absolute path.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+              },
+            },
+            "required": [
+              "path",
+            ],
+            "type": "object",
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array",
+        },
+        "folder": {
+          "description": "The folder they go into, such as "/Scans" or "scans", from the top of the user's files; it must exist. Case does not need to match. Leave out for the top.",
+          "type": "string",
+        },
+      },
+      "required": [
+        "files",
+      ],
+      "type": "object",
+      "~standard": {
+        "jsonSchema": {
+          "input": [Function],
+          "output": [Function],
+        },
+        "validate": [Function],
+        "vendor": "zod",
+        "version": 1,
+      },
+    },
+  },
+}
+`;

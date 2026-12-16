@@ -160,7 +160,7 @@ const HELP_SETTINGS: Setting[] = [
   {
     env: 'MCP_SHARED_DIR',
     flag: '--shared-dir',
-    what: 'a folder the user shares with the server, as the server sees it: download_attachment, download_email and download_files save files there instead of making links, never overwriting one. It must exist and be writable',
+    what: 'a folder the user shares with the server, as the server sees it: download_attachment, download_email and download_files save files there, never overwriting one, and upload_attachments, upload_files and replace_file read the files put there, instead of making links. It must exist and be writable',
   },
   {
     env: 'MCP_CLIENT_SHARED_DIR',

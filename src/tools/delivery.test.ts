@@ -75,7 +75,8 @@ const storage = () =>
 
 const NO_LINKS_RE =
   /^Nothing was saved: this server makes no links \(MCP_LINKS is off, or auto on a loopback address\).*MCP_SHARED_DIR to a folder/su
-const NO_UPLOAD_RE = /^Nothing was (uploaded|replaced): this server makes no links .*set MCP_LINKS to on/su
+const NO_UPLOAD_RE =
+  /^Nothing was (uploaded|replaced): this server makes no links .*MCP_SHARED_DIR to a folder.*set MCP_LINKS to on/su
 
 describe('with a shared folder', () => {
   test('download_attachment saves the attachment and answers with the path on the user’s computer', async () => {
