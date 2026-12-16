@@ -1,0 +1,51 @@
+---
+title: "delete_booking_schedules"
+description: "Remove booking schedules no page uses, by name. A schedule pages use and the default schedule are refused; a removed schedule's date overrides and time off go with it."
+keywords: ["delete_booking_schedules", "booking schedule", "availability", "working hours", "booking page", "mcp tool"]
+---
+
+Removes booking schedules by name (any case), as [`list_booking_pages`](/reference/mcp/list-booking-pages) prints them; up to 10 per call. A mail server keeps at most 10 schedules, so removing the ones no page uses makes room for new hours ("clean up the schedules I'm not using"). The Schedules section of [`list_booking_pages`](/reference/mcp/list-booking-pages) marks each of them "used by no page" and shows its date overrides and time off.
+
+Each schedule gets its own outcome:
+
+- A schedule no page uses is removed. The result gives the weekly hours and zone it had, and says how many date overrides and time-off periods went with it.
+- A schedule pages use is refused, and the result names those pages. A page without a schedule of its own uses the default, and a team page's host schedules count as uses. Moving the pages to other hours ([`update_booking_pages`](/reference/mcp/update-booking-pages)) removes a schedule they leave by itself.
+- The default schedule is refused, even when no page uses it. The user picks another default in the mail server's web interface.
+- A name that matches no schedule is refused, and the result lists every schedule with its hours.
+
+All the schedules that pass are removed in one request, so the mail server takes or refuses them together. The result ends with how many of the 10 schedules the user has left.
+
+A removed schedule is gone for good, with its date overrides and time off. The description tells the agent to name the schedules to the user, with any overrides or time off they would lose, and to get the user's yes before every call, even when the user asked to clean up. To change a schedule's hours instead, the agent uses [`update_booking_schedule`](/reference/mcp/update-booking-schedule).
+
+The tool is destructive and is offered at Change, never send and Everything, only when the mail server has booking pages for the account.
+
+## Parameters
+
+<ParamField body="schedules" type="string[]" required>
+  The schedules to remove, 1 to 10: each one's name (any case).
+</ParamField>
+
+## Example
+
+```json Call
+{ "schedules": ["Old hours", "Summer hours", "Work hours"] }
+```
+
+```text Result
+Removed 2 of 3 schedule(s).
+
+1. Old hours: removed. It had Mon–Fri 08:00–12:00 (Europe/Berlin).
+2. Summer hours: removed. It had Mon–Thu 09:00–15:00 (Europe/Berlin). Its 1 time-off period(s) went with it.
+3. Work hours: not removed: pages use it: Intro call, Team sync. Move them to other hours first with update_booking_pages, or change its hours with update_booking_schedule.
+
+The user has 7 of the 10 schedules the mail server keeps.
+```
+
+## Errors
+
+The call is an error only when no schedule was removed.
+
+- `not removed: no schedule has this name. Schedules: …`, with each schedule's hours.
+- `not removed: it is the default schedule, …`
+- `not removed: pages use it: …`
+- `not removed: the mail server refused it: …`

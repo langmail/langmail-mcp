@@ -340,3 +340,259 @@ describe('updateBookingPages', () => {
     expect([...(writes.updated[0]?.pages.keys() ?? [])]).toEqual(['p2'])
   })
 })
+
+// Schedules named for what they hold, each Mon–Fri with its own hours.
+const hoursSchedule = (name: string, start: string, over: Partial<BookingSchedule> = {}): BookingSchedule => ({
+  name,
+  timeZone: 'Europe/Berlin',
+  weeklyHours: [{ days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], end: '18:00', start }],
+  ...over,
+})
+
+const weekdays = (from: string, to: string) => ({
+  weekly: [{ days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'] as const, from, to }].map((w) => ({
+    ...w,
+    days: [...w.days],
+  })),
+})
+
+describe('updateBookingPages and the schedules a page leaves', () => {
+  // Coffee chat alone on Coffee, Team sync on Team, and fillers each used by a page.
+  const full = (count: number, extra: BookingSchedule[] = []) => {
+    const fillers = Array.from({ length: count - 2 - extra.length }, (_, i) =>
+      hoursSchedule(`Filler ${i + 1}`, `0${i}:30`.slice(-5))
+    )
+    const pages = [
+      page({ id: 'p1', name: 'Coffee chat', schedule: 'Coffee', slug: 'coffee-chat' }),
+      page({ id: 'p2', name: 'Team sync', schedule: 'Team', slug: 'team-sync' }),
+      ...fillers.map((f, i) => page({ id: `f${i}`, name: `Page ${i}`, schedule: f.name, slug: `page-${i}` })),
+    ]
+    const schedules = [hoursSchedule('Coffee', '09:00'), hoursSchedule('Team', '10:00'), ...fillers, ...extra]
+    return setup({ pages, schedules })
+  }
+
+  test('changing the hours of a page alone on its schedule twelve times from nine schedules is never refused', async () => {
+    const { deps, prof } = full(9)
+    for (let i = 0; i < 12; i += 1) {
+      const result = await updateBookingPages(deps, {
+        args: { pages: [{ hours: weekdays(`1${i % 10}:00`, `2${i % 4}:00`), page: 'Coffee chat' }] },
+        token: 't',
+      })
+      expect(result.isError).toBeUndefined()
+      expect(text(result)).toContain('Removed the schedule(s) no page uses any more:')
+      expect(prof.schedules).toHaveLength(9)
+    }
+  })
+
+  test('at ten schedules, the schedule the page leaves makes room in the same request', async () => {
+    const { deps, prof, writes } = full(10)
+    const txt = text(
+      await updateBookingPages(deps, {
+        args: { pages: [{ hours: weekdays('10:00', '16:00'), page: 'Coffee chat' }] },
+        token: 't',
+      })
+    )
+    expect(writes.updated[0]?.removeSchedules).toEqual(['Coffee'])
+    expect(writes.schedulePatches).toEqual([])
+    expect(prof.schedules).toHaveLength(10)
+    expect(prof.schedules.map((s) => s.name)).toContain('Coffee chat')
+    expect(txt).toContain('Removed the schedule(s) no page uses any more: Coffee: Mon–Fri 09:00–18:00 (Europe/Berlin).')
+  })
+
+  test('below ten, the schedule is removed only after the page moved', async () => {
+    const { deps, prof, writes } = full(5)
+    await updateBookingPages(deps, {
+      args: { pages: [{ hours: weekdays('10:00', '16:00'), page: 'Coffee chat' }] },
+      token: 't',
+    })
+    expect(writes.updated[0]?.removeSchedules).toEqual([])
+    expect(writes.schedulePatches).toEqual([{ add: [], remove: ['Coffee'] }])
+    expect(prof.schedules.map((s) => s.name)).not.toContain('Coffee')
+  })
+
+  test('a page that is refused keeps its schedule', async () => {
+    const writes = emptyWrites()
+    const prof = profile({ schedules: [hoursSchedule('Coffee', '09:00')] })
+    const pages = [page({ id: 'p1', name: 'Coffee chat', schedule: 'Coffee', slug: 'coffee-chat' })]
+    const deps = fakeBookingDeps(pages, [], [], 'Europe/Berlin', [], undefined, {
+      profile: prof,
+      updateOutcome: () => ({
+        error: { description: 'no', existingId: null, properties: [], type: 'forbidden' },
+        ok: false,
+      }),
+      writes,
+    })
+    const txt = text(
+      await updateBookingPages(deps, {
+        args: { pages: [{ hours: weekdays('10:00', '16:00'), page: 'Coffee chat' }] },
+        token: 't',
+      })
+    )
+    expect(writes.schedulePatches).toEqual([])
+    expect(prof.schedules.map((s) => s.name)).toContain('Coffee')
+    expect(txt).not.toContain('Removed the schedule')
+  })
+
+  test('at ten, a schedule removed to make room is put back when its page is refused, and the unused new one goes', async () => {
+    const { deps, prof, writes } = full(10)
+    const before = prof.schedules.map((s) => s.name).sort()
+    const refusing = fakeBookingDeps(
+      [page({ id: 'p1', name: 'Coffee chat', schedule: 'Coffee', slug: 'coffee-chat' })],
+      [],
+      [],
+      'Europe/Berlin',
+      [],
+      undefined,
+      {
+        profile: prof,
+        updateOutcome: () => ({
+          error: { description: 'no', existingId: null, properties: [], type: 'forbidden' },
+          ok: false,
+        }),
+        writes,
+      }
+    )
+    // The other pages still use their schedules.
+    const others = await deps.pages('t')
+    const withOthers: typeof refusing = {
+      ...refusing,
+      pages: async () => [...(await refusing.pages('t')), ...others.filter((p) => p.id !== 'p1')],
+    }
+    const txt = text(
+      await updateBookingPages(withOthers, {
+        args: { pages: [{ hours: weekdays('10:00', '16:00'), page: 'Coffee chat' }] },
+        token: 't',
+      })
+    )
+    expect(writes.updated[0]?.removeSchedules).toEqual(['Coffee'])
+    expect(writes.schedulePatches).toEqual([{ add: [hoursSchedule('Coffee', '09:00')], remove: ['Coffee chat'] }])
+    expect(prof.schedules.map((s) => s.name).sort()).toEqual(before)
+    expect(txt).not.toContain('Removed the schedule')
+    expect(txt).not.toContain('New schedule(s)')
+  })
+
+  test('keeps the default, a schedule with time off or date overrides, and one another page still uses', async () => {
+    const prof = profile({
+      defaultSchedule: 'Default',
+      schedules: [
+        hoursSchedule('Default', '08:00'),
+        hoursSchedule('Holidays', '09:00', { timeOff: 1 }),
+        hoursSchedule('Special', '09:30', { dateOverrides: 2 }),
+        hoursSchedule('Shared', '10:00'),
+      ],
+    })
+    const writes = emptyWrites()
+    const pages = [
+      page({ id: 'a', name: 'On default', schedule: null, slug: 'a' }),
+      page({ id: 'b', name: 'On holidays', schedule: 'Holidays', slug: 'b' }),
+      page({ id: 'c', name: 'On special', schedule: 'Special', slug: 'c' }),
+      page({ id: 'd', name: 'Shared one', schedule: 'Shared', slug: 'd' }),
+      page({ id: 'e', name: 'Shared two', schedule: 'Shared', slug: 'e' }),
+    ]
+    const deps = fakeBookingDeps(pages, [], [], 'Europe/Berlin', [], undefined, { profile: prof, writes })
+    const txt = text(
+      await updateBookingPages(deps, {
+        args: {
+          pages: [
+            { hours: weekdays('11:00', '12:00'), page: 'a' },
+            { hours: weekdays('11:00', '13:00'), page: 'b' },
+            { hours: weekdays('11:00', '14:00'), page: 'c' },
+            { hours: weekdays('11:00', '15:00'), page: 'd' },
+          ],
+        },
+        token: 't',
+      })
+    )
+    expect(writes.schedulePatches).toEqual([])
+    expect(prof.schedules.map((s) => s.name)).toEqual(
+      expect.arrayContaining(['Default', 'Holidays', 'Special', 'Shared'])
+    )
+    expect(txt).not.toContain('Removed the schedule')
+  })
+
+  test('keeps a schedule another page moves onto in the same call, and one a team page names for a host', async () => {
+    const prof = profile({
+      schedules: [hoursSchedule('Coffee', '09:00'), hoursSchedule('Team', '10:00'), hoursSchedule('Hosts', '11:00')],
+    })
+    const writes = emptyWrites()
+    const pages = [
+      page({ id: 'a', name: 'Coffee chat', schedule: 'Coffee', slug: 'a' }),
+      page({ id: 'b', name: 'Team sync', schedule: 'Team', slug: 'b' }),
+      page({ hostSchedules: ['Hosts'], id: 'c', name: 'Round robin', schedule: 'Hosts', slug: 'c' }),
+    ]
+    const deps = fakeBookingDeps(pages, [], [], 'Europe/Berlin', [], undefined, { profile: prof, writes })
+    await updateBookingPages(deps, {
+      args: {
+        pages: [
+          { hours: weekdays('12:00', '13:00'), page: 'a' },
+          { hours: { schedule: 'Coffee' }, page: 'b' },
+          { hours: weekdays('12:00', '14:00'), page: 'c' },
+        ],
+      },
+      token: 't',
+    })
+    // Team is left by its only page; Coffee and Hosts are still used.
+    expect(writes.schedulePatches).toEqual([{ add: [], remove: ['Team'] }])
+  })
+
+  test('a schedule no page used before the call stays', async () => {
+    const { deps, prof, writes } = setup({
+      pages: [page({ id: 'p1', name: 'Coffee chat', schedule: 'Coffee', slug: 'coffee-chat' })],
+      schedules: [hoursSchedule('Coffee', '09:00'), hoursSchedule('Spare', '10:00')],
+    })
+    await updateBookingPages(deps, {
+      args: { pages: [{ hours: weekdays('11:00', '12:00'), page: 'Coffee chat' }] },
+      token: 't',
+    })
+    expect(writes.schedulePatches).toEqual([{ add: [], remove: ['Coffee'] }])
+    expect(prof.schedules.map((s) => s.name)).toContain('Spare')
+  })
+
+  test('at ten with nothing to free, the refusal names the unused schedules and delete_booking_schedules', async () => {
+    const schedules = [
+      ...Array.from({ length: 8 }, (_, i) => hoursSchedule(`Filler ${i + 1}`, `0${i}:30`)),
+      hoursSchedule('Old hours', '07:15'),
+      hoursSchedule('Summer', '07:45', { timeOff: 1 }),
+    ]
+    const pages = [
+      page({ id: 'p1', name: 'Anytime', schedule: null, slug: 'anytime' }),
+      ...Array.from({ length: 8 }, (_, i) =>
+        page({ id: `f${i}`, name: `Page ${i}`, schedule: `Filler ${i + 1}`, slug: `p${i}` })
+      ),
+    ]
+    const { deps, writes } = setup({ pages, schedules })
+    const result = await updateBookingPages(deps, {
+      args: { pages: [{ hours: weekdays('10:00', '16:00'), page: 'Anytime' }] },
+      token: 't',
+    })
+    expect(result.isError).toBe(true)
+    expect(writes.updated).toEqual([])
+    expect(text(result)).toContain(
+      'the user already has 10 schedules, the most the mail server keeps, so no new one can be made. 2 of them no ' +
+        'page uses (Old hours, Summer): delete_booking_schedules removes them, after the user says yes.'
+    )
+  })
+})
+
+describe('updateBookingPages early removal', () => {
+  test('does not remove first a schedule whose page moves onto an existing schedule', async () => {
+    const schedules = Array.from({ length: 10 }, (_, i) => hoursSchedule(`S${i}`, `0${i}:00`))
+    const pages = [
+      page({ id: 'a', name: 'Alone', schedule: 'S0', slug: 'a' }),
+      page({ id: 'b', name: 'Anytime', schedule: null, slug: 'b' }),
+      ...schedules.slice(1).map((s, i) => page({ id: `f${i}`, name: `F${i}`, schedule: s.name, slug: `f${i}` })),
+    ]
+    const { deps, writes } = setup({ pages, schedules })
+    await updateBookingPages(deps, {
+      args: {
+        pages: [
+          { hours: { schedule: 'S1' }, page: 'Alone' },
+          { hours: weekdays('10:00', '16:00'), page: 'Anytime' },
+        ],
+      },
+      token: 't',
+    })
+    // S0 is not taken out with the add, so the mail server refuses the eleventh.
+    expect(writes.updated[0]?.removeSchedules).toEqual([])
+  })
+})

@@ -6,7 +6,8 @@
 // availability check says yes, and that create_booking_pages and
 // delete_booking_pages work as Stalwart answers them: a new schedule added
 // beside the others, a page open at once (also when the profile was off), a
-// slug clash refused, and a page with upcoming bookings kept. A second account
+// slug clash refused, and a page with upcoming bookings kept; and that a
+// schedule a page leaves is removed, also at Stalwart's ten. A second account
 // proves approve_bookings and
 // decline_or_cancel_bookings move a booking the way the tools say: approved,
 // declined and cancelled in Stalwart, a declined or cancelled meeting off the
@@ -487,6 +488,46 @@ live('booking tools against live Stalwart', () => {
       ['Custom', null, 'The café next door', null],
     ])
     await deleteBookingPages(deps(), { args: { pages: ['video-chat'] }, token: basic })
+  })
+
+  test('at ten schedules a page alone on its schedule gets new hours, and the schedule it left is removed', async () => {
+    const weekly = (start: string) => [{ days: ['monday' as const], end: '18:00', start }]
+    const before = await deps().profile(basic)
+    const fillers = Array.from({ length: 9 - before.schedules.length }, (_, i) => `Filler ${i + 1}`)
+    expect(
+      await deps().patchSchedules(basic, {
+        add: [
+          ...fillers.map((name, i) => ({ name, timeZone: 'Europe/Berlin', weeklyHours: weekly(`0${i}:00`) })),
+          { name: 'Leaving', timeZone: 'Europe/Berlin', weeklyHours: weekly('10:30') },
+        ],
+        remove: [],
+      })
+    ).toBeNull()
+    const mover = await createBookingPage(seed, { durationsMinutes: [30], name: 'Mover', slug: 'mover' })
+    await updateBookingPage(seed, mover.id, { 'availability/schedule': 'Leaving' })
+    expect((await deps().profile(basic)).schedules).toHaveLength(10)
+
+    // Stalwart takes the removal and the new schedule in one request, then the page.
+    const moved = await updateBookingPages(deps(), {
+      args: { pages: [{ hours: { weekly: [{ days: ['thursday'], from: '13:00', to: '15:00' }] }, page: 'Mover' }] },
+      token: basic,
+    })
+    const txt = moved.content[0]?.text ?? ''
+    expect(moved.isError).toBeUndefined()
+    expect(txt).toContain('Removed the schedule(s) no page uses any more: Leaving: Mon 10:30–18:00 (Europe/Berlin).')
+    const after = await deps().profile(basic)
+    expect(after.schedules).toHaveLength(10)
+    expect(after.schedules.map((s) => s.name)).not.toContain('Leaving')
+    expect((await deps().pages(basic)).find((p) => p.id === mover.id)?.schedule).toBe('Mover')
+
+    // Removing schedules through the profile.
+    expect(await deps().patchSchedules(basic, { add: [], remove: fillers })).toBeNull()
+    expect((await deps().profile(basic)).schedules.map((s) => s.name)).not.toContain('Filler 1')
+
+    // Deleting the page removes the schedule only it used.
+    const deleted = await deleteBookingPages(deps(), { args: { pages: ['mover'] }, token: basic })
+    expect(deleted.content[0]?.text).toContain('Removed the schedule(s) no page uses any more: Mover:')
+    expect((await deps().profile(basic)).schedules).toHaveLength(before.schedules.length)
   })
 
   test('delete_booking_pages keeps a page with upcoming bookings and deletes one without', async () => {

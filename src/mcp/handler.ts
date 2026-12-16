@@ -58,6 +58,7 @@ import { makeLiveDeps as makeCreateTaskDeps, registerCreateTask } from '../tools
 import { defaultSenderFor } from '../tools/custom-domain-common.ts'
 import { registerDeclineOrCancelBookings } from '../tools/decline-or-cancel-bookings.ts'
 import { registerDeleteBookingPages } from '../tools/delete-booking-pages.ts'
+import { registerDeleteBookingSchedules } from '../tools/delete-booking-schedules.ts'
 import {
   makeLiveDeps as makeDeleteCalendarEventDeps,
   registerDeleteCalendarEvent,
@@ -394,6 +395,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
       registerUpdateBookingPages(server, bookingDeps, () => ctx.token)
       registerUpdateBookingSchedule(server, bookingDeps, () => ctx.token)
       registerDeleteBookingPages(server, bookingDeps, () => ctx.token)
+      registerDeleteBookingSchedules(server, bookingDeps, () => ctx.token)
     }
     registerCreateCalendarEvent(server, createCalendarEventDeps, () => ctx.token, ctx.access)
     registerUpdateCalendarEvent(

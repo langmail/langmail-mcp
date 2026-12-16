@@ -36,6 +36,7 @@ import {
   minutesMs,
   resolveHours,
   slugField,
+  unusedSchedules,
   visibilityField,
 } from './booking-common.ts'
 import {
@@ -320,6 +321,7 @@ export const createBookingPages = async (
   const state: PlanState = {
     accountZone: accountZone ?? 'UTC',
     schedules: [...profile.schedules],
+    unused: unusedSchedules(pages, profile),
     slugs: new Map(pages.map((p) => [p.slug, p.name])),
   }
   const providers = needsProviders(args.pages) ? await readProviders(deps, token) : null

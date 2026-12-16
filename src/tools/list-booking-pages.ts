@@ -8,7 +8,7 @@ import { z } from 'zod'
 
 import { type BookingPageRecord, type BookingProfileRecord } from '../jmap/index.ts'
 import { READ_ONLY } from './annotations.ts'
-import { type BookingDeps, formatSchedule, MAX_SCHEDULES, pageSettingsLines } from './booking-common.ts'
+import { type BookingDeps, formatSchedule, MAX_SCHEDULES, pageSettingsLines, scheduleUsers } from './booking-common.ts'
 import { providerNames } from './booking-form.ts'
 import { type ToolResult, textResult } from './result.ts'
 
@@ -52,12 +52,17 @@ export const formatSchedules = (pages: BookingPageRecord[], profile: BookingProf
   if (profile.schedules.length === 0) {
     return 'Schedules: none. A page without a schedule is bookable at any time of day, every day.'
   }
+  const usersOf = scheduleUsers(pages, profile)
   const lines = profile.schedules.map((schedule) => {
     const isDefault = schedule.name === profile.defaultSchedule
-    const users = pages.filter((p) => (p.schedule ?? profile.defaultSchedule) === schedule.name).map((p) => p.name)
+    const users = usersOf.get(schedule.name) ?? []
+    const extras = [
+      schedule.dateOverrides ? `${schedule.dateOverrides} date override(s)` : null,
+      schedule.timeOff ? `${schedule.timeOff} time-off period(s)` : null,
+    ].filter(Boolean)
     return `- ${schedule.name}${isDefault ? ' (default)' : ''}: ${formatSchedule(schedule)}; ${
       users.length > 0 ? `used by ${users.join(', ')}` : 'used by no page'
-    }`
+    }${extras.length > 0 ? `; ${extras.join(', ')}` : ''}`
   })
   return `Schedules (${profile.schedules.length} of ${MAX_SCHEDULES}):\n${lines.join('\n')}`
 }
@@ -91,7 +96,9 @@ export const registerListBookingPages = (server: McpServer, deps: BookingDeps, g
         '(locations), the questions the booker answers, approval, audience, ' +
         'visibility, and whether it is active or paused; plus its private links (single-use or personal ' +
         'links) with whom each is for and how often it was used. A Schedules section lists each schedule’s ' +
-        'weekly hours, time zone and the pages that use it. To send a link, put it into create_draft. For the ' +
+        'weekly hours, time zone, date overrides and time off, and the pages that use it; the mail server ' +
+        'keeps at most 10, and delete_booking_schedules removes the ones "used by no page" other than the default. ' +
+        'To send a link, put it into create_draft. For the ' +
         'bookings people made through these pages, use list_bookings; for the meetings on the calendar, ' +
         'list_calendar_events.',
       inputSchema: z.object({}),

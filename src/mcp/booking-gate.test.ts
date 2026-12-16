@@ -69,7 +69,13 @@ const surface = async (
 const BOOKING_TOOLS = ['find_booking_times', 'list_booking_pages', 'list_bookings']
 const BOOKING_WRITERS = ['approve_bookings', 'ask_booker_to_reschedule', 'decline_or_cancel_bookings', 'move_booking']
 // The page writers change only the account, so Change, never send offers them.
-const PAGE_WRITERS = ['create_booking_pages', 'update_booking_pages', 'update_booking_schedule', 'delete_booking_pages']
+const PAGE_WRITERS = [
+  'create_booking_pages',
+  'update_booking_pages',
+  'update_booking_schedule',
+  'delete_booking_pages',
+  'delete_booking_schedules',
+]
 const LANGMAIL_RE = /langmail/iu
 
 describe('booking gate', () => {

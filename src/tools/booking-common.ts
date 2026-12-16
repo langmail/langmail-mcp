@@ -16,6 +16,7 @@ import {
   type BookingRecord,
   type BookingSchedule,
   type BookingScheduleChange,
+  type BookingSchedulesPatch,
   type BookingSetError,
   type BookingSetOutcome,
   type BookingSetResult,
@@ -34,6 +35,7 @@ import {
   bookingPagesUpdate,
   bookingProfileEnable,
   bookingProfileGet,
+  bookingSchedulesPatch,
   bookingScheduleUpdate,
   bookingSlotsQuery,
   bookingsGet,
@@ -56,6 +58,9 @@ export interface BookingDeps {
   enableProfile: (token: string) => Promise<void>
   get: (token: string, ids: string[]) => Promise<{ bookings: BookingRecord[]; notFound: string[] }>
   pages: (token: string) => Promise<BookingPageRecord[]>
+  // Adds and removes schedules on the profile in one request; returns why
+  // Stalwart refused, or null.
+  patchSchedules: (token: string, patch: BookingSchedulesPatch) => Promise<BookingSetError | null>
   profile: (token: string) => Promise<BookingProfileRecord>
   // Stalwart emails the booker on each change.
   setStatus: (token: string, changes: BookingStatusChange[]) => Promise<BookingSetResult>
@@ -87,6 +92,7 @@ export const makeLiveDeps = (live: JmapLive, resolveTimeZone: AccountTimeZoneRes
     profile: async (token) => bookingProfileGet(await call(token)),
     get: async (token, ids) => bookingsGet(await call(token), ids),
     pages: async (token) => bookingPagesGet(await call(token)),
+    patchSchedules: async (token, patch) => bookingSchedulesPatch(await call(token), patch),
     setStatus: async (token, changes) => bookingsSetStatus(await call(token), changes),
     slots: async (token, query) => bookingSlotsQuery(await call(token), query),
     update: async (token, id, update) => bookingUpdate(await call(token), id, update),
@@ -253,6 +259,68 @@ export const formatWeeklyHours = (hours: WeeklyHours[]): string =>
 
 export const formatSchedule = (schedule: BookingSchedule): string =>
   `${formatWeeklyHours(schedule.weeklyHours)} (${schedule.timeZone ?? 'the server’s time zone'})`
+
+// --- Which schedules pages use ------------------------------------------
+
+// The names of the pages that take their hours from each schedule: a page
+// without a schedule of its own uses the default one. A team page's host
+// schedules count too, by name, since a removed one would change that
+// host's hours. `moves` gives pages their schedule after a write (a name),
+// or takes them out (null, a deleted page).
+export const scheduleUsers = (
+  pages: BookingPageRecord[],
+  profile: BookingProfileRecord,
+  moves: Map<string, string | null> = new Map()
+): Map<string, string[]> => {
+  const users = new Map<string, string[]>()
+  const use = (name: string | null, page: string) => {
+    if (name !== null) {
+      users.set(name, [...(users.get(name) ?? []), page])
+    }
+  }
+  for (const page of pages) {
+    const moved = moves.get(page.id)
+    if (moved === null) {
+      continue
+    }
+    use(moved ?? page.schedule ?? profile.defaultSchedule, page.name)
+    for (const host of new Set(page.hostSchedules)) {
+      use(host, page.name)
+    }
+  }
+  return users
+}
+
+// Whether removing a schedule loses only what a result can print: its
+// weekly hours and zone.
+const onlyWeeklyHours = (schedule: BookingSchedule): boolean =>
+  (schedule.dateOverrides ?? 0) === 0 && (schedule.timeOff ?? 0) === 0
+
+// The schedules a write leaves with no page, which it removes: each had a
+// page before and has none after `moves`, is not the default, and has no
+// date overrides or time off. A schedule no page used before stays, since
+// the user may keep it on purpose.
+export const freedSchedules = (
+  pages: BookingPageRecord[],
+  profile: BookingProfileRecord,
+  moves: Map<string, string | null>
+): BookingSchedule[] => {
+  const before = scheduleUsers(pages, profile)
+  const after = scheduleUsers(pages, profile, moves)
+  return profile.schedules.filter(
+    (s) => s.name !== profile.defaultSchedule && before.has(s.name) && !after.has(s.name) && onlyWeeklyHours(s)
+  )
+}
+
+// The schedules no page uses, other than the default: what
+// delete_booking_schedules can remove.
+export const unusedSchedules = (pages: BookingPageRecord[], profile: BookingProfileRecord): string[] => {
+  const users = scheduleUsers(pages, profile)
+  return profile.schedules.filter((s) => s.name !== profile.defaultSchedule && !users.has(s.name)).map((s) => s.name)
+}
+
+export const removedLine = (removed: BookingSchedule[]): string =>
+  `Removed the schedule(s) no page uses any more: ${removed.map((s) => `${s.name}: ${formatSchedule(s)}`).join('; ')}.`
 
 // Stalwart's audience values in the words create_booking_pages takes.
 export const AUDIENCE_TO_STALWART = {
@@ -477,6 +545,8 @@ export interface HoursState {
   accountZone: string
   // The profile's schedules plus those this call adds.
   schedules: BookingSchedule[]
+  // The schedules no page used before this call, named when no new one fits.
+  unused: string[]
 }
 
 export type HoursOutcome =
@@ -488,12 +558,13 @@ export type HoursOutcome =
 // only once the caller accepts the page. An existing schedule is never
 // changed. `pageName` names a new schedule when the hours give no name; with
 // `freeName`, a default name another schedule holds gets a number ("Coffee
-// chat 2") instead of refusing the page.
+// chat 2") instead of refusing the page. `freed` counts the schedules the
+// call removes once this page has moved, which make room for a new one.
 export const resolveHours = (
   hours: HoursArgs | undefined,
   pageName: string,
   state: HoursState,
-  freeName = false
+  options: { freeName?: boolean; freed?: number } = {}
 ): HoursOutcome => {
   if (!hours) {
     return { newSchedule: null, ok: true, reused: null, schedule: undefined }
@@ -506,13 +577,29 @@ export const resolveHours = (
     }
     return { newSchedule: null, ok: true, reused: null, schedule: found.name }
   }
-  return resolveWeekly(hours, pageName, state, freeName)
+  return resolveWeekly(hours, pageName, state, options)
 }
 
 const nameTaken = (state: HoursState, name: string): BookingSchedule | undefined =>
   state.schedules.find((s) => s.name.toLowerCase() === name.toLowerCase())
 
-const resolveWeekly = (hours: WeeklyArgs, pageName: string, state: HoursState, freeName: boolean): HoursOutcome => {
+const fullRefusal = (state: HoursState): string => {
+  const unused =
+    state.unused.length > 0
+      ? ` ${state.unused.length} of them no page uses (${state.unused.join(', ')}): delete_booking_schedules removes them, after the user says yes.`
+      : ''
+  return (
+    `the user already has ${state.schedules.length} schedules, the most the mail server keeps, so no new ` +
+    `one can be made.${unused} Or pass hours { schedule: "<name>" } to use one. ${listSchedules(state.schedules)}`
+  )
+}
+
+const resolveWeekly = (
+  hours: WeeklyArgs,
+  pageName: string,
+  state: HoursState,
+  { freeName = false, freed = 0 }: { freeName?: boolean; freed?: number }
+): HoursOutcome => {
   const zone = canonicalZone(hours.timeZone ?? state.accountZone)
   if (!zone) {
     return { ok: false, reason: `${hours.timeZone} is not a time zone; pass an IANA name such as Europe/Berlin.` }
@@ -542,13 +629,8 @@ const resolveWeekly = (hours: WeeklyArgs, pageName: string, state: HoursState, f
         `never changed here. Pass hours { schedule: "${taken.name}" } to use it, or another scheduleName.`,
     }
   }
-  if (state.schedules.length >= MAX_SCHEDULES) {
-    return {
-      ok: false,
-      reason:
-        `the user already has ${state.schedules.length} schedules, the most the mail server keeps, so no new ` +
-        `one can be made. Pass hours { schedule: "<name>" } to use one. ${listSchedules(state.schedules)}`,
-    }
+  if (state.schedules.length - freed >= MAX_SCHEDULES) {
+    return { ok: false, reason: fullRefusal(state) }
   }
   return { newSchedule: { name, timeZone: zone, weeklyHours: weekly.hours }, ok: true, reused: null, schedule: name }
 }

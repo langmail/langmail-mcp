@@ -8,7 +8,9 @@ import {
   type BookingPageUpdate,
   type BookingProfileRecord,
   type BookingRecord,
+  type BookingSchedule,
   type BookingScheduleChange,
+  type BookingSchedulesPatch,
   type BookingSetError,
   type BookingSetOutcome,
   type BookingSetResult,
@@ -30,6 +32,7 @@ export const page = (over: Partial<BookingPageRecord> = {}): BookingPageRecord =
   description: null,
   durations: [1_800_000, 3_600_000],
   enabled: true,
+  hostSchedules: [],
   id: 'p1',
   maxPerDay: null,
   maxPerMonth: null,
@@ -135,12 +138,40 @@ const updateOutcome = (
   return options.updateOutcome?.(id) ?? { id, ok: true }
 }
 
+const TOO_MANY: BookingSetError = {
+  description: 'schedules: at most 10 items',
+  existingId: null,
+  properties: ['schedules'],
+  type: 'invalidProperties',
+}
+
+// Applies a schedule patch to the fake profile as Stalwart does: all or
+// nothing, refused when more than ten schedules would be left.
+const applySchedules = (
+  target: BookingProfileRecord | undefined,
+  add: BookingSchedule[],
+  remove: string[]
+): BookingSetError | null => {
+  if (!target) {
+    return null
+  }
+  const kept = target.schedules.filter((s) => !remove.includes(s.name))
+  const next = [...kept, ...add.filter((s) => !kept.some((k) => k.name === s.name))]
+  if (next.length > 10) {
+    return TOO_MANY
+  }
+  target.schedules.splice(0, target.schedules.length, ...next)
+  return null
+}
+
 // What the writers sent, for the tests to check.
 export interface BookingWrites {
   created: BookingPagesCreate[]
   destroyed: string[][]
   enabled: number
   scheduleChanges: BookingScheduleChange[]
+  // Each patchSchedules call.
+  schedulePatches: BookingSchedulesPatch[]
   updated: BookingPagesUpdate[]
 }
 
@@ -158,6 +189,9 @@ export interface FakeBookingOptions {
   // Stalwart keeps a page paused when it is opened, as it may for a page it
   // will not publish.
   keptPaused?: boolean
+  // Stalwart's answer to a patchSchedules call; left out, as the profile
+  // allows it.
+  patchError?: (patch: BookingSchedulesPatch) => BookingSetError | null
   profile?: BookingProfileRecord
   profileError?: BookingSetError
   // Each slot query the tools made.
@@ -181,6 +215,7 @@ export const emptyWrites = (): BookingWrites => ({
   destroyed: [],
   enabled: 0,
   scheduleChanges: [],
+  schedulePatches: [],
   updated: [],
 })
 
@@ -226,6 +261,11 @@ export const fakeBookingDeps = (
       options.profile.schedules.push(...request.schedules)
     }
     return Promise.resolve({ pages: outcomes, profileError: options.profileError ?? null })
+  },
+  patchSchedules: (_token, patch) => {
+    options.writes?.schedulePatches.push(patch)
+    const refused = options.patchError?.(patch) ?? null
+    return Promise.resolve(refused ?? applySchedules(options.profile, patch.add, patch.remove))
   },
   destroyPages: (_token, ids) => {
     options.writes?.destroyed.push(ids)
@@ -276,13 +316,16 @@ export const fakeBookingDeps = (
   },
   updatePages: (_token, request) => {
     options.writes?.updated.push(request)
-    if (options.profile && !options.profileError) {
-      options.profile.schedules.push(...request.schedules)
-    }
+    const profileError =
+      options.profileError ??
+      (request.schedules.length > 0 || request.removeSchedules.length > 0
+        ? applySchedules(options.profile, request.schedules, request.removeSchedules)
+        : null)
     const outcomes = new Map<string, BookingSetOutcome>()
-    const refused = new Set(options.profileError ? request.schedules.map((sc) => sc.name) : [])
+    const refused = new Set(profileError ? request.schedules.map((sc) => sc.name) : [])
+    const opts = { ...options, profileError: profileError ?? undefined }
     for (const [id, update] of request.pages) {
-      const outcome = updateOutcome(options, refused, id, update)
+      const outcome = updateOutcome(opts, refused, id, update)
       outcomes.set(id, outcome)
       const i = pages.findIndex((p) => p.id === id)
       const record = pages[i]
@@ -291,7 +334,7 @@ export const fakeBookingDeps = (
         pages[i] = options.keptPaused ? { ...next, enabled: record.enabled } : next
       }
     }
-    return Promise.resolve({ pages: outcomes, profileError: options.profileError ?? null })
+    return Promise.resolve({ pages: outcomes, profileError })
   },
   updateSchedule: (_token, change) => {
     options.writes?.scheduleChanges.push(change)
