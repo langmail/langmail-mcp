@@ -15,6 +15,7 @@ import {
   type BookingQuestion,
   type VideoProviderRecord,
 } from '../jmap/index.ts'
+import { logger } from '../logger/index.ts'
 import { type BookingDeps } from './booking-common.ts'
 
 const COMBINING_MARKS_RE = /[̀-ͯ]/gu
@@ -80,15 +81,13 @@ const locationShape = z.discriminatedUnion('type', [
   }),
 ])
 
-export const locationsField = z
-  .array(locationShape)
-  .max(10)
-  .describe(
-    'Where the meeting happens; the booker picks one when there are several. Types: in_person (address), ' +
-      'booker_address (at the booker’s address), phone_user_calls (the user calls the booker), ' +
-      'phone_booker_calls (the booker calls number), video (provider or link; neither: the user’s default ' +
-      'provider), custom (text). Replaces the page’s locations; [] removes them.'
-  )
+export const LOCATIONS_TEXT =
+  'Where the meeting happens; the booker picks one when there are several. Types: in_person (address), ' +
+  'booker_address (at the booker’s address), phone_user_calls (the user calls the booker), ' +
+  'phone_booker_calls (the booker calls a number), video (provider or link; neither: the user’s default ' +
+  'provider), custom (text).'
+
+export const locationsField = z.array(locationShape).max(10).describe(LOCATIONS_TEXT)
 
 const QUESTION_TYPES = [
   'short_text',
@@ -139,13 +138,9 @@ const questionShape = z.strictObject({
     .describe('checkbox is one yes/no box; single_choice, multiple_choice and dropdown need options.'),
 })
 
-export const questionsField = z
-  .array(questionShape)
-  .max(50)
-  .describe(
-    'What the booking page asks the booker, besides name and email. Replaces the page’s questions; [] ' +
-      'removes them. A question whose label stays keeps the answers bookings already gave.'
-  )
+export const QUESTIONS_TEXT = 'What the booking page asks the booker, besides name and email.'
+
+export const questionsField = z.array(questionShape).max(50).describe(QUESTIONS_TEXT)
 
 type LocationArgs = z.infer<typeof locationShape>
 type QuestionArgs = z.infer<typeof questionShape>
@@ -166,7 +161,8 @@ export const needsProviders = (entries: FormArgs[]): boolean =>
 export const readProviders = async (deps: BookingDeps, token: string): Promise<VideoProviderRecord[] | null> => {
   try {
     return await deps.videoProviders(token)
-  } catch {
+  } catch (err) {
+    logger.warn({ err }, 'video provider read failed')
     return null
   }
 }
@@ -183,13 +179,25 @@ const listProviders = (providers: VideoProviderRecord[]): string =>
 
 type Resolved<T> = { ok: true; value: T } | { ok: false; reason: string }
 
-const resolveProvider = (wanted: string, providers: VideoProviderRecord[] | null): Resolved<string> => {
+// A provider by its name, its kind, or the name the tools print ("Team
+// calls (Jitsi)"). One the page already uses stays usable when disabled, as
+// Stalwart keeps it.
+const resolveProvider = (
+  wanted: string,
+  providers: VideoProviderRecord[] | null,
+  onPage: Set<string>
+): Resolved<string> => {
   if (providers === null) {
-    return { ok: false, reason: 'the mail server did not list its video providers, so none can be named; try again.' }
+    return {
+      ok: false,
+      reason:
+        'the mail server did not list its video providers, so none can be named. Pass link with a fixed meeting ' +
+        'link, or leave provider out for the user’s default.',
+    }
   }
-  const usable = providers.filter((p) => p.enabled)
+  const usable = providers.filter((p) => p.enabled || onPage.has(p.id))
   const w = wanted.toLowerCase()
-  const byName = usable.filter((p) => p.description.toLowerCase() === w)
+  const byName = usable.filter((p) => p.description.toLowerCase() === w || providerName(p).toLowerCase() === w)
   const matches = byName.length > 0 ? byName : usable.filter((p) => p.type.toLowerCase() === w)
   if (matches.length === 1 && matches[0]) {
     return { ok: true, value: matches[0].id }
@@ -252,10 +260,19 @@ const NO_PROVIDER_NOTE =
   'the account has no video provider, so bookers of the video location get no meeting link; pass link with a ' +
   'fixed one, or the mail server’s admin adds a provider.'
 
+// Stalwart's default is the one the user, or the mail server, set as
+// default; it never falls back to another provider, and a user cannot read
+// which one is set.
+const defaultNote = (providers: VideoProviderRecord[]): string =>
+  'the video location uses the default provider, so bookers get a meeting link only if the user or the mail ' +
+  'server set one as default; to be sure, name one with provider. ' +
+  listProviders(providers.filter((p) => p.enabled))
+
 // A video location's meeting, and a note when the default has no provider.
 const planVideo = (
   args: Extract<LocationArgs, { type: 'video' }>,
-  providers: VideoProviderRecord[] | null
+  providers: VideoProviderRecord[] | null,
+  onPage: Set<string>
 ): Resolved<{ note: string | null; video: BookingConference }> => {
   if (args.provider && args.link) {
     return { ok: false, reason: 'a video location takes provider or link, not both.' }
@@ -264,13 +281,16 @@ const planVideo = (
     return { ok: true, value: { note: null, video: { kind: 'link', url: args.link } } }
   }
   if (args.provider) {
-    const provider = resolveProvider(args.provider, providers)
+    const provider = resolveProvider(args.provider, providers, onPage)
     return provider.ok
       ? { ok: true, value: { note: null, video: { kind: 'provider', providerId: provider.value } } }
       : provider
   }
-  const none = providers !== null && !providers.some((p) => p.enabled)
-  return { ok: true, value: { note: none ? NO_PROVIDER_NOTE : null, video: { kind: 'default' } } }
+  if (providers === null) {
+    return { ok: true, value: { note: null, video: { kind: 'default' } } }
+  }
+  const note = providers.some((p) => p.enabled) ? defaultNote(providers) : NO_PROVIDER_NOTE
+  return { ok: true, value: { note, video: { kind: 'default' } } }
 }
 
 const planLocations = (
@@ -282,10 +302,11 @@ const planLocations = (
   const taken = new Set(old.map((l) => l.key))
   const locations: BookingLocation[] = []
   const notes: string[] = []
+  const onPage = new Set(old.flatMap((l) => (l.video?.kind === 'provider' ? [l.video.providerId] : [])))
   for (const args of wanted) {
     let video: BookingConference | null = null
     if (args.type === 'video') {
-      const planned = planVideo(args, providers)
+      const planned = planVideo(args, providers, onPage)
       if (!planned.ok) {
         return planned
       }
@@ -311,6 +332,20 @@ const planLocations = (
   return { ok: true, value: { locations, notes } }
 }
 
+// Why a question cannot be asked as given, or null.
+const questionProblem = (q: QuestionArgs): string | null => {
+  if (q.options && new Set(q.options).size < 2) {
+    return `the question ${q.label} needs at least two different options.`
+  }
+  if (CHOICE_TYPES.has(q.type) && !q.options) {
+    return `the ${q.type} question ${q.label} needs options.`
+  }
+  if (!CHOICE_TYPES.has(q.type) && q.options) {
+    return `the ${q.type} question ${q.label} takes no options; only single_choice, multiple_choice and dropdown do.`
+  }
+  return null
+}
+
 const planQuestions = (wanted: QuestionArgs[], old: BookingQuestion[]): Resolved<BookingQuestion[]> => {
   const seen = new Set<string>()
   for (const q of wanted) {
@@ -319,14 +354,9 @@ const planQuestions = (wanted: QuestionArgs[], old: BookingQuestion[]): Resolved
       return { ok: false, reason: `two questions are labelled ${q.label}; give each its own label.` }
     }
     seen.add(label)
-    if (CHOICE_TYPES.has(q.type) && !q.options) {
-      return { ok: false, reason: `the ${q.type} question ${q.label} needs options.` }
-    }
-    if (!CHOICE_TYPES.has(q.type) && q.options) {
-      return {
-        ok: false,
-        reason: `the ${q.type} question ${q.label} takes no options; only single_choice, multiple_choice and dropdown do.`,
-      }
+    const problem = questionProblem(q)
+    if (problem) {
+      return { ok: false, reason: problem }
     }
   }
   const taken = new Set(old.map((q) => q.key))

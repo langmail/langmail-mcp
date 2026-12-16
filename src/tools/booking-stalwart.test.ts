@@ -442,7 +442,12 @@ live('booking tools against live Stalwart', () => {
         pages: [
           {
             audience: 'signed_in',
-            locations: [{ link: 'https://meet.example.com/alex', type: 'video' }],
+            locations: [
+              { link: 'https://meet.example.com/alex', type: 'video' },
+              { area: 'Berlin', label: 'Your place', type: 'booker_address' },
+              { number: '+49 30 1234567', type: 'phone_booker_calls' },
+              { text: 'The café next door', type: 'custom' },
+            ],
             name: 'Video chat',
             questions: [{ label: 'Agree to record?', type: 'checkbox' }],
           },
@@ -450,10 +455,20 @@ live('booking tools against live Stalwart', () => {
       },
       token: basic,
     })
-    expect(made.content[0]?.text).toContain('locations: video at https://meet.example.com/alex')
+    expect(made.content[0]?.text).toContain(
+      'locations: video at https://meet.example.com/alex; Your place: at the booker’s address (in Berlin); ' +
+        'phone: the booker calls +49 30 1234567; custom: The café next door'
+    )
     expect(made.content[0]?.text).toContain('questions: Agree to record? (checkbox, optional)')
     const created = (await deps().pages(basic)).find((p) => p.slug === 'video-chat')
     expect(created?.questions.map((q) => q.key)).toEqual(['agree-to-record'])
+    // Read back from Stalwart, each kind keeps its value.
+    expect(created?.locations.map((l) => [l.kind, l.label, l.value, l.video])).toEqual([
+      ['Video', null, null, { kind: 'link', url: 'https://meet.example.com/alex' }],
+      ['AttendeeAddress', 'Your place', 'Berlin', null],
+      ['PhoneBookerCalls', null, '+49 30 1234567', null],
+      ['Custom', null, 'The café next door', null],
+    ])
     await deleteBookingPages(deps(), { args: { pages: ['video-chat'] }, token: basic })
   })
 

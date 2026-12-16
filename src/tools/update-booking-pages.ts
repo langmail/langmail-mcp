@@ -42,11 +42,13 @@ import {
 } from './booking-common.ts'
 import {
   type FormPlan,
+  LOCATIONS_TEXT,
   locationsField,
   namesOf,
   needsProviders,
   planForm,
   providerNames,
+  QUESTIONS_TEXT,
   questionsField,
   readProviders,
 } from './booking-form.ts'
@@ -82,7 +84,7 @@ const changeShape = z.strictObject({
         'schedule, so other pages keep their hours.'
     ),
   lengths: lengthsField.optional().describe('Meeting lengths in minutes, e.g. [45]; replaces the page’s lengths.'),
-  locations: locationsField.optional(),
+  locations: locationsField.optional().describe(`${LOCATIONS_TEXT} Replaces the page’s locations; [] removes them.`),
   maxPerDay: limitField(`Most bookings a day through this page; ${REMOVES}`).nullable().optional(),
   maxPerMonth: limitField(`Most bookings a month through this page; ${REMOVES}`).nullable().optional(),
   maxPerWeek: limitField(`Most bookings a week through this page; ${REMOVES}`).nullable().optional(),
@@ -99,7 +101,7 @@ const changeShape = z.strictObject({
     .trim()
     .min(1)
     .describe('The page to change: its name (any case) or slug, as list_booking_pages prints them.'),
-  questions: questionsField.optional(),
+  questions: questionsField.optional().describe(`${QUESTIONS_TEXT} Replaces the page’s questions; [] removes them.`),
   status: z
     .enum(['open', 'paused'])
     .optional()
@@ -321,6 +323,22 @@ const PROFILE_OFF =
   'The user’s booking profile is off, so no page link works, open or not. The user turns it on in the mail ' +
   'server’s web interface, Account › Scheduling, which reopens every open page.'
 
+// The providers a call's video locations name, read once, and the names
+// the pages print. A failed read is not tried again: the pages print
+// provider ids instead.
+const pageProviders = async (
+  deps: BookingDeps,
+  token: string,
+  entries: ChangeArgs[],
+  pages: BookingPageRecord[]
+): Promise<{ list: VideoProviderRecord[] | null; names: Map<string, string> }> => {
+  if (!needsProviders(entries)) {
+    return { list: null, names: await providerNames(deps, token, pages) }
+  }
+  const list = await readProviders(deps, token)
+  return { list, names: list ? namesOf(list) : new Map() }
+}
+
 export const updateBookingPages = async (
   deps: BookingDeps,
   ctx: { args: UpdateBookingPagesArgs; token: string }
@@ -338,8 +356,7 @@ export const updateBookingPages = async (
     seen: new Set(),
     slugs: new Map(pages.map((p) => [p.slug, p.name])),
   }
-  const list = needsProviders(args.pages) ? await readProviders(deps, token) : null
-  const names = list === null ? await providerNames(deps, token, pages) : namesOf(list)
+  const { list, names } = await pageProviders(deps, token, args.pages, pages)
   const outcomes = args.pages.map((entry) => planPage(entry, state, pagesBefore, profile, { list, names }))
   const toUpdate = new Map<number, Planned>()
   outcomes.forEach((outcome, i) => {
@@ -416,7 +433,7 @@ export const registerUpdateBookingPages = (server: McpServer, deps: BookingDeps,
         '"rename it to Office hours"): one entry per page, up to 25, each with only the settings to change; ' +
         'everything left out stays exactly as it was. Settings are in the user’s units, as ' +
         'create_booking_pages takes them; a list (lengths, locations, questions) replaces the old one, and ' +
-        'null removes a limit. A question or location that keeps its label keeps the answers bookings gave. ' +
+        'null removes a limit. A question that keeps its label keeps the answers bookings gave to it. ' +
         'The result says, per page, what changed from what to what, and gives its link. newName keeps the ' +
         'link; newSlug moves it at once with no redirect, and audience anyone_with_link lets strangers book: ' +
         'confirm either with the user first. Weekly hours move only this page, to a schedule with those ' +

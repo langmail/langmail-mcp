@@ -40,6 +40,7 @@ import {
 } from './booking-common.ts'
 import {
   locationsField,
+  namesOf,
   needsProviders,
   planForm,
   providerNames,
@@ -217,11 +218,14 @@ interface AfterCreate {
 const readBackSafely = async (
   deps: BookingDeps,
   token: string,
-  before: AfterCreate
+  before: AfterCreate,
+  // The providers this call already read, if it did.
+  known: VideoProviderRecord[] | null
 ): Promise<{ after: AfterCreate; notes: string[] }> => {
   try {
     const [pages, profile] = await Promise.all([deps.pages(token), deps.profile(token)])
-    return { after: { pages, profile, providers: await providerNames(deps, token, pages) }, notes: [] }
+    const providers = known ? namesOf(known) : await providerNames(deps, token, pages)
+    return { after: { pages, profile, providers }, notes: [] }
   } catch {
     return {
       after: before,
@@ -339,7 +343,7 @@ export const createBookingPages = async (
       pages: new Map([...toCreate].map(([key, p]) => [key, p.create])),
       schedules,
     })
-    const readBack = await readBackSafely(deps, token, after)
+    const readBack = await readBackSafely(deps, token, after, providers)
     after = readBack.after
     notes.push(...readBack.notes)
     await removePaused(deps, token, result.pages, after.pages)

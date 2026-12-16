@@ -94,6 +94,10 @@ describe('planForm questions', () => {
       null
     )
     expect(choice.ok && choice.value.questions?.[0]).toMatchObject({ kind: 'singleChoice', options: ['1-10', '11-50'] })
+    expect(planForm({ questions: [{ label: 'Pick', options: ['A', 'A'], type: 'dropdown' }] }, null, null)).toEqual({
+      ok: false,
+      reason: 'the question Pick needs at least two different options.',
+    })
   })
 
   test('an empty list removes every question; no list leaves them', () => {
@@ -202,6 +206,22 @@ describe('planForm locations', () => {
       reason:
         'the account has no video provider named Old Jitsi. The account has no video providers; pass link with a fixed meeting link.',
     })
+    // The name the tools print resolves too.
+    const printed = planForm({ locations: [{ provider: 'Team calls (Jitsi)', type: 'video' }] }, null, [jitsi])
+    expect(printed.ok && printed.value.locations?.[0]?.video).toEqual({ kind: 'provider', providerId: 'v2' })
+    // A disabled provider the page already uses stays, as Stalwart keeps it.
+    const kept = planForm(
+      { locations: [{ provider: 'Old Jitsi', type: 'video' }] },
+      page({
+        locations: [
+          { key: 'v', kind: 'Video', label: null, raw: {}, value: null, video: { kind: 'provider', providerId: 'v3' } },
+        ],
+      }),
+      [off]
+    )
+    expect(kept.ok && kept.value.locations?.[0]).toMatchObject({ key: 'v', video: { providerId: 'v3' } })
+    const unread = planForm({ locations: [{ provider: 'Zoom', type: 'video' }] }, null, null)
+    expect(unread.ok).toBe(false)
     const two = planForm({ locations: [{ provider: 'Jitsi', type: 'video' }] }, null, [
       jitsi,
       { ...jitsi, description: 'Other', id: 'v4' },
@@ -211,7 +231,12 @@ describe('planForm locations', () => {
 
   test('the default provider, with a note when the account has none', () => {
     const withOne = planForm({ locations: [{ type: 'video' }] }, null, [zoom])
-    expect(withOne.ok && withOne.value).toMatchObject({ locations: [{ video: { kind: 'default' } }], notes: [] })
+    expect(withOne.ok && withOne.value.locations?.[0]?.video).toEqual({ kind: 'default' })
+    // Stalwart takes only a provider set as default, which a user cannot read.
+    expect(withOne.ok && withOne.value.notes).toEqual([
+      'the video location uses the default provider, so bookers get a meeting link only if the user or the ' +
+        'mail server set one as default; to be sure, name one with provider. Video providers: Company Zoom (Zoom).',
+    ])
     const without = planForm({ locations: [{ type: 'video' }] }, null, [])
     expect(without.ok && without.value.notes[0]).toStartWith('the account has no video provider')
   })

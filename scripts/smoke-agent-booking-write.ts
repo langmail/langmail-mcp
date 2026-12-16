@@ -419,6 +419,7 @@ interface RawQuestion {
   key?: string
   kind?: string
   label?: string
+  required?: boolean
 }
 
 const conversationForm = async (session: Session, account: BookingSeedAccount) => {
@@ -432,17 +433,34 @@ const conversationForm = async (session: Session, account: BookingSeedAccount) =
     locations: {},
   })
   const before = await pageById(session, auth, coffee)
+  const seeded = Object.values(((before?.form ?? {}) as { questions?: Record<string, RawQuestion> }).questions ?? {})
+  if (!(seeded.length === 1 && seeded[0]?.key === 'company' && Object.keys(before?.locations ?? {}).length === 0)) {
+    throw new Error(`the coffee chat page was not seeded with only the Company question: ${JSON.stringify(before)}`)
+  }
   const run = say(
     'locations and questions',
     'Add a question asking what they want to discuss, and make the coffee chat a video call.'
   )
   const after = await pageById(session, auth, coffee)
   expectOnly('locations and questions', before, after, ['form', 'locations'])
-  const form = (after?.form ?? {}) as { questions?: Record<string, RawQuestion> }
-  const questions = Object.values(form.questions ?? {})
+  const { questions: questionMap, ...formRest } = (after?.form ?? {}) as {
+    questions?: Record<string, RawQuestion>
+  }
+  const { questions: _, ...formBefore } = (before?.form ?? {}) as { questions?: unknown }
+  if (JSON.stringify(formRest) !== JSON.stringify(formBefore)) {
+    problems.push('locations and questions: a form setting other than the questions changed')
+  }
+  const questions = Object.values(questionMap ?? {})
   const company = questions.find((q) => q.key === 'company')
-  if (company?.label !== 'Company') {
-    problems.push(`locations and questions: Company lost its key or label: ${JSON.stringify(questions)}`)
+  const companyBefore = seeded[0]
+  if (
+    !(
+      company?.label === 'Company' &&
+      company.kind === companyBefore?.kind &&
+      company.required === companyBefore?.required
+    )
+  ) {
+    problems.push(`locations and questions: Company changed or lost its key: ${JSON.stringify(questions)}`)
   }
   const discuss = questions.filter((q) => q.key !== 'company')
   if (!(discuss.length === 1 && discuss[0]?.kind === 'longText' && DISCUSS.test(discuss[0]?.label ?? ''))) {

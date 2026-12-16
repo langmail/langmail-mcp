@@ -18,10 +18,10 @@ Its hours are either an existing schedule, by name, or weekly hours. Weekly hour
 - `booker_address`, at the booker's address, with an optional `area` the user travels to;
 - `phone_user_calls`: the user calls the booker;
 - `phone_booker_calls`: the booker calls a `number`;
-- `video`: a `provider` the account has, named by its name or its kind (such as `Zoom`), or a fixed `link`; with neither, the user's default provider makes each meeting's link;
+- `video`: a `provider` the account has, named by its name, its kind (such as `Zoom`) or the name the tools print (`Team calls (Jitsi)`), or a fixed `link`; with neither, the provider set as the user's or the mail server's default makes each meeting's link;
 - `custom`, a `text` bookers see.
 
-Any location can carry a `label` bookers see. A provider the account does not have refuses that page, and the reason names the providers it has. A video location left to the default provider on an account with none is created, and the result says that bookers will get no meeting link.
+Any location can carry a `label` bookers see. A provider the account does not have refuses that page, and the reason names the providers it has; a disabled provider the page already uses stays usable, as the mail server keeps it. A video location left to the default provider is created with a note: with no provider on the account, that bookers will get no meeting link; otherwise, that they get one only if a default is set, which the tool cannot read, with the providers to name instead.
 
 `questions` are what the booking page asks besides the booker's name and email: each a `label`, a `type` (`short_text`, `long_text`, `single_choice`, `multiple_choice`, `dropdown`, `checkbox` for one yes/no box, `number`, `date`, `phone`, `email`, `url` or `address`), whether it is `required` (default: no), and `options` for the three choice types, which only they take. Each question needs its own label. The mail server may limit how many questions a page has (on Stalwart, 20 by default).
 
@@ -120,3 +120,5 @@ A page that is not created gets a line saying why, and the call is an error only
 - `a video location takes provider or link, not both.`
 - `two questions are labelled <label>; give each its own label.`
 - `the <type> question <label> needs options.`, or `takes no options`.
+- `the question <label> needs at least two different options.`
+- `the mail server did not list its video providers, so none can be named. …`
