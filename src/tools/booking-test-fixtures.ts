@@ -4,13 +4,20 @@ import {
   type BookingPageCreate,
   type BookingPageRecord,
   type BookingPagesCreate,
+  type BookingPagesUpdate,
+  type BookingPageUpdate,
   type BookingProfileRecord,
   type BookingRecord,
+  type BookingScheduleChange,
   type BookingSetError,
   type BookingSetOutcome,
   type BookingSetResult,
+  type BookingSlotsQuery,
   type BookingStatusChange,
   type BookingsFilter,
+  type BookingUpdate,
+  type BookingUpdateOutcome,
+  JmapError,
 } from '../jmap/index.ts'
 import { type BookingDeps } from './booking-common.ts'
 
@@ -75,7 +82,7 @@ const createdRecord = (create: BookingPageCreate, id: string, paused: boolean): 
     maxPerMonth: create.settings.maxPerMonth ?? null,
     maxPerWeek: create.settings.maxPerWeek ?? null,
     name: create.name,
-    noticeMs: create.settings.noticeMs ?? 14_400_000,
+    noticeMs: create.settings.noticeMs === undefined ? 14_400_000 : create.settings.noticeMs,
     questions: [],
     requireApproval: create.requireApproval ?? false,
     schedule: create.schedule ?? null,
@@ -84,14 +91,58 @@ const createdRecord = (create: BookingPageCreate, id: string, paused: boolean): 
     visibility: create.visibility ?? 'listed',
   })
 
+// A page with an update applied, as Stalwart applies the patch.
+const updatedRecord = (record: BookingPageRecord, update: BookingPageUpdate): BookingPageRecord => {
+  const s = update.settings ?? {}
+  const pick = <T>(value: T | undefined, old: T): T => (value === undefined ? old : value)
+  return {
+    ...record,
+    audience: pick(update.audience, record.audience),
+    bookAheadMs: pick(s.bookAheadMs, record.bookAheadMs),
+    bufferAfterMs: pick(s.bufferAfterMs, record.bufferAfterMs),
+    bufferBeforeMs: pick(s.bufferBeforeMs, record.bufferBeforeMs),
+    description: pick(update.description, record.description),
+    durations: pick(update.durationsMs, record.durations),
+    enabled: pick(update.enabled, record.enabled),
+    maxPerDay: pick(s.maxPerDay, record.maxPerDay),
+    maxPerMonth: pick(s.maxPerMonth, record.maxPerMonth),
+    maxPerWeek: pick(s.maxPerWeek, record.maxPerWeek),
+    name: pick(update.name, record.name),
+    noticeMs: pick(s.noticeMs, record.noticeMs),
+    requireApproval: pick(update.requireApproval, record.requireApproval),
+    schedule: pick(update.schedule, record.schedule),
+    slug: pick(update.slug, record.slug),
+    url: update.slug ? `https://mail.example.com/book/example.com/alex/${update.slug}` : record.url,
+    visibility: pick(update.visibility, record.visibility),
+  }
+}
+
+// As bookingPagesUpdate: a page whose new schedule was refused is not sent.
+const updateOutcome = (
+  options: FakeBookingOptions,
+  refused: Set<string>,
+  id: string,
+  update: BookingPageUpdate
+): BookingSetOutcome => {
+  if (options.profileError && update.schedule && refused.has(update.schedule)) {
+    return { error: options.profileError, ok: false }
+  }
+  return options.updateOutcome?.(id) ?? { id, ok: true }
+}
+
 // What the writers sent, for the tests to check.
 export interface BookingWrites {
   created: BookingPagesCreate[]
   destroyed: string[][]
   enabled: number
+  scheduleChanges: BookingScheduleChange[]
+  updated: BookingPagesUpdate[]
 }
 
 export interface FakeBookingOptions {
+  // Stalwart's answer to moving a booking or asking its booker for another
+  // time; left out, the update goes through.
+  bookingUpdateOutcome?: (id: string, update: BookingUpdate) => BookingUpdateOutcome | undefined
   calls?: BookingsFilter[]
   // Stalwart makes the pages paused, as it may for a page it will not publish.
   createdPaused?: boolean
@@ -99,13 +150,32 @@ export interface FakeBookingOptions {
   createOutcome?: (key: string) => BookingSetOutcome | undefined
   destroyOutcome?: (id: string) => BookingSetOutcome | undefined
   enableFails?: boolean
+  // Stalwart keeps a page paused when it is opened, as it may for a page it
+  // will not publish.
+  keptPaused?: boolean
   profile?: BookingProfileRecord
   profileError?: BookingSetError
+  // Each slot query the tools made.
+  slotQueries?: BookingSlotsQuery[]
+  // The free starts per page, as Stalwart would offer them for any length the
+  // page has, the excluded booking already counted free; a length the page
+  // does not offer is refused as Stalwart refuses it.
+  slots?: string[]
   timeZone?: string | null
+  // Stalwart's answer per page id; left out, the page is updated.
+  updateOutcome?: (id: string) => BookingSetOutcome | undefined
+  // Each update the writers sent.
+  updates?: { id: string; update: BookingUpdate }[]
   writes?: BookingWrites
 }
 
-export const emptyWrites = (): BookingWrites => ({ created: [], destroyed: [], enabled: 0 })
+export const emptyWrites = (): BookingWrites => ({
+  created: [],
+  destroyed: [],
+  enabled: 0,
+  scheduleChanges: [],
+  updated: [],
+})
 
 // Applies the filter the way Stalwart does: text matches name or email. A
 // created page joins `pages`, so the writers' read-back finds it.
@@ -177,5 +247,52 @@ export const fakeBookingDeps = (
     sets.push(changes)
     return Promise.resolve(setResult(changes))
   },
+  slots: (_token, query) => {
+    options.slotQueries?.push(query)
+    const owner = pages.find((p) => p.id === query.pageId)
+    if (!owner) {
+      return Promise.reject(new JmapError(200, 'page not found', 'notFound'))
+    }
+    if (!owner.durations.includes(query.durationMs)) {
+      return Promise.reject(new JmapError(200, 'The page does not offer this duration', 'invalidArguments'))
+    }
+    const from = new Date(query.from).getTime()
+    const to = new Date(query.to).getTime()
+    return Promise.resolve(
+      (options.slots ?? []).filter((start) => new Date(start).getTime() >= from && new Date(start).getTime() < to)
+    )
+  },
   timeZone: () => Promise.resolve(timeZone),
+  update: (_token, id, update) => {
+    options.updates?.push({ id, update })
+    return Promise.resolve(options.bookingUpdateOutcome?.(id, update) ?? { ok: true })
+  },
+  updatePages: (_token, request) => {
+    options.writes?.updated.push(request)
+    if (options.profile && !options.profileError) {
+      options.profile.schedules.push(...request.schedules)
+    }
+    const outcomes = new Map<string, BookingSetOutcome>()
+    const refused = new Set(options.profileError ? request.schedules.map((sc) => sc.name) : [])
+    for (const [id, update] of request.pages) {
+      const outcome = updateOutcome(options, refused, id, update)
+      outcomes.set(id, outcome)
+      const i = pages.findIndex((p) => p.id === id)
+      const record = pages[i]
+      if (outcome.ok && record) {
+        const next = updatedRecord(record, update)
+        pages[i] = options.keptPaused ? { ...next, enabled: record.enabled } : next
+      }
+    }
+    return Promise.resolve({ pages: outcomes, profileError: options.profileError ?? null })
+  },
+  updateSchedule: (_token, change) => {
+    options.writes?.scheduleChanges.push(change)
+    const schedule = options.profile?.schedules.find((s) => s.name === change.name)
+    if (schedule) {
+      schedule.weeklyHours = change.weeklyHours
+      schedule.timeZone = change.timeZone ?? schedule.timeZone
+    }
+    return Promise.resolve(options.profileError ?? null)
+  },
 })

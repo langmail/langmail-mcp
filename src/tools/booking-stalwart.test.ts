@@ -11,7 +11,12 @@
 // decline_or_cancel_bookings move a booking the way the tools say: approved,
 // declined and cancelled in Stalwart, a declined or cancelled meeting off the
 // calendar and its time bookable again, and delete_calendar_event refusing a
-// booked meeting.
+// booked meeting. A third proves move_booking, ask_booker_to_reschedule and
+// find_booking_times: Stalwart's free times count the booking's own time free,
+// a move to a taken time is refused before Stalwart (which would take it), a
+// move to a free one moves the booking and its meeting, a reschedule request
+// stores the proposed times and leaves the meeting where it was, and
+// update_calendar_event refuses to move a booked meeting.
 //
 // Skips unless STALWART_ADMIN_URL is set, so a normal `bun test` run stays
 // hermetic. Run locally against the shared dev compose
@@ -22,6 +27,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 
 import { discoverAccount, fetchEvents } from '../caldav/client.ts'
+import { resolveInputDateTime } from '../caldav/timezone.ts'
+import { parseEvents } from '../ical/index.ts'
 import { makeJmapLive } from '../jmap/index.ts'
 import {
   type BookingSeedAccount,
@@ -31,6 +38,7 @@ import {
   updateBookingPage,
 } from '../test-support/booking-seed.ts'
 import { approveBookings } from './approve-bookings.ts'
+import { askBookerToReschedule } from './ask-booker-to-reschedule.ts'
 import { makeBookingAvailability, makeLiveDeps } from './booking-common.ts'
 import { createBookingPages } from './create-booking-pages.ts'
 import { declineOrCancelBookings } from './decline-or-cancel-bookings.ts'
@@ -40,9 +48,18 @@ import {
   makeLiveDeps as makeDeleteCalendarEventDeps,
   withActiveBookings,
 } from './delete-calendar-event.ts'
+import { findBookingTimes } from './find-booking-times.ts'
 import { listBookingPages } from './list-booking-pages.ts'
 import { listBookings } from './list-bookings.ts'
 import { listCalendarEvents, makeLiveDeps as makeCalendarDeps, withBookingMarkers } from './list-calendar-events.ts'
+import { moveBooking } from './move-booking.ts'
+import { updateBookingPages } from './update-booking-pages.ts'
+import { updateBookingSchedule } from './update-booking-schedule.ts'
+import {
+  makeLiveDeps as makeUpdateCalendarEventDeps,
+  updateCalendarEvent,
+  withBookedMeetings,
+} from './update-calendar-event.ts'
 
 const ADMIN_URL = process.env.STALWART_ADMIN_URL
 const ADMIN_AUTH =
@@ -50,6 +67,8 @@ const ADMIN_AUTH =
 const DOMAIN = 'langmail.me'
 
 const live = ADMIN_URL ? describe : describe.skip
+// The number of free times find_booking_times reports.
+const COUNT_RE = /\((\d+), times in/u
 
 const adminCall = async (method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> => {
   const res = await fetch(`${ADMIN_URL}/jmap/`, {
@@ -263,6 +282,93 @@ live('booking tools against live Stalwart', () => {
     expect(pages).toContain('- Coffee / mornings: Mon, Tue 09:00–12:00 (Europe/Berlin); used by Coffee chat')
   })
 
+  test('update_booking_pages changes only what it is given and keeps the settings it does not take', async () => {
+    const raw = async (method: string, args: Record<string, unknown>) => {
+      const res = await fetch(seed.apiUrl, {
+        body: JSON.stringify({
+          methodCalls: [[method, { accountId: seed.accountId, ...args }, '0']],
+          using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'],
+        }),
+        headers: { authorization: basic, 'content-type': 'application/json' },
+        method: 'POST',
+      })
+      return ((await res.json()) as { methodResponses: [string, Record<string, unknown>, string][] })
+        .methodResponses[0]?.[1] as Record<string, unknown>
+    }
+    const coffee = (await deps().pages(basic)).find((p) => p.slug === 'coffee-chat')
+    if (!coffee) {
+      throw new Error('coffee-chat missing')
+    }
+    // A slot interval and time off: settings the tools never take.
+    await updateBookingPage(seed, coffee.id, { 'availability/slotInterval': 900_000 })
+    await raw('x:BookingProfile/set', {
+      update: {
+        singleton: {
+          'schedules/Coffee ~1 mornings/timeOff': { 0: { end: '2027-01-02T00:00:00', start: '2027-01-01T00:00:00' } },
+        },
+      },
+    })
+
+    const settings = await updateBookingPages(deps(), {
+      args: {
+        pages: [{ approval: 'each_booking', lengths: [45], maxPerDay: null, noticeMinutes: 0, page: 'coffee chat' }],
+      },
+      token: basic,
+    })
+    const txt = settings.content[0]?.text ?? ''
+    expect(settings.isError).toBeUndefined()
+    expect(txt).toContain('lengths: 15 min → 45 min')
+    expect(txt).toContain('notice: at least 1 day → none')
+    expect(txt).toContain('limits: 4 a day → none')
+    expect(txt).toContain('approval: bookings are confirmed at once → each booking waits for the user’s approval')
+    expect(txt).not.toContain('buffers:')
+
+    const renamed = await updateBookingPages(deps(), {
+      args: {
+        pages: [
+          { newName: 'Morning coffee', newSlug: 'morning-coffee', page: 'coffee-chat', status: 'paused' },
+          { hours: { weekly: [{ days: ['friday'], from: '10:00', to: '16:00' }] }, page: 'Intro call' },
+        ],
+      },
+      token: basic,
+    })
+    const txt2 = renamed.content[0]?.text ?? ''
+    expect(txt2).toStartWith('Updated 2 of 2 booking page(s).')
+    expect(txt2).toContain('name: Coffee chat → Morning coffee')
+    expect(txt2).toContain('slug: coffee-chat → morning-coffee')
+    expect(txt2).toContain('active: open for bookings → paused')
+    expect(txt2).toContain('on a new schedule, Intro call')
+
+    const page = (
+      (await raw('x:BookingPage/get', { ids: [coffee.id] })).list as {
+        availability: Record<string, unknown>
+        durations: Record<string, unknown>
+      }[]
+    )[0]
+    expect(page?.availability).toMatchObject({ bufferAfter: 600_000, slotInterval: 900_000 })
+    expect(Object.keys(page?.durations ?? {})).toHaveLength(1)
+    // Back as the next test expects it.
+    await updateBookingPages(deps(), {
+      args: { pages: [{ newName: 'Coffee chat', newSlug: 'coffee-chat', page: 'morning-coffee', status: 'open' }] },
+      token: basic,
+    })
+
+    const schedule = await updateBookingSchedule(deps(), {
+      args: { schedule: 'coffee / MORNINGS', weekly: [{ days: ['wednesday'], from: '08:00', to: '11:00' }] },
+      token: basic,
+    })
+    expect(schedule.content[0]?.text).toContain(
+      'Changed the schedule Coffee / mornings: Mon, Tue 09:00–12:00 (Europe/Berlin) → Wed 08:00–11:00 (Europe/Berlin).'
+    )
+    expect(schedule.content[0]?.text).toContain('Coffee chat (slug: coffee-chat)')
+    const schedules = (
+      (await raw('x:BookingProfile/get', { ids: ['singleton'] })).list as {
+        schedules: Record<string, { timeOff: Record<string, unknown> }>
+      }[]
+    )[0]?.schedules
+    expect(Object.keys(schedules?.['Coffee / mornings']?.timeOff ?? {})).toHaveLength(1)
+  })
+
   test('delete_booking_pages keeps a page with upcoming bookings and deletes one without', async () => {
     const result = await deleteBookingPages(deps(), { args: { pages: ['Intro call', 'coffee-chat'] }, token: basic })
     const txt = result.content[0]?.text ?? ''
@@ -403,5 +509,178 @@ live('booking writers against live Stalwart', () => {
     const result = await declineOrCancelBookings(deps(), { args: { bookings: [ids.Ben as string] }, token: basic })
     expect(result.isError).toBe(true)
     expect(result.content[0]?.text).toContain('not changed, it is already cancelled.')
+  })
+})
+
+live('moving and rescheduling bookings against live Stalwart', () => {
+  const localPart = `mcp-e2e-booking-move-${Date.now()}`
+  let accountId = ''
+  let basic = ''
+  let seed: BookingSeedAccount
+  const anna = slotAt(3, 9)
+  const carl = slotAt(3, 11)
+  const ids: Record<string, string> = {}
+
+  const deps = () => makeLiveDeps(makeJmapLive(ADMIN_URL as string), () => Promise.resolve('Europe/Berlin'))
+  const cfg = () => ({ authHeaders: () => ({ authorization: basic }), serverUrl: ADMIN_URL as string })
+  const get = async (id: string) => (await deps().get(basic, [id])).bookings[0]
+  // The line a free-times list prints for the Berlin day of `instant`.
+  const dayLine = (txt: string, instant: Date): string => {
+    const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(instant)
+    return txt.split('\n').find((line) => line.includes(`(${date}):`)) ?? ''
+  }
+  const eventStart = async (uid: string): Promise<number | undefined> => {
+    const account = await discoverAccount(cfg(), basic)
+    const events = await fetchEvents(cfg(), { calendarUrl: account.defaultCalendarUrl as string, token: basic })
+    const event = events.flatMap((e) => parseEvents(e.data)).find((e) => e.uid === uid)
+    return event ? resolveInputDateTime(event.start, event.startTzid ?? 'UTC', false).getTime() : undefined
+  }
+
+  beforeAll(async () => {
+    ;({ accountId, basic, seed } = await makeAccount(localPart))
+    const intro = await createBookingPage(seed, { durationsMinutes: [30], name: 'Intro call', slug: 'intro' })
+    await bookAsVisitor(seed, intro.path, { email: 'anna@example.org', minutes: 30, name: 'Anna Example', start: anna })
+    await bookAsVisitor(seed, intro.path, { email: 'carl@example.net', minutes: 30, name: 'Carl Example', start: carl })
+    for (const b of (await deps().bookings(basic)).bookings) {
+      ids[b.bookerName.split(' ')[0] as string] = b.id
+    }
+    expect(Object.keys(ids).sort()).toEqual(['Anna', 'Carl'])
+  }, 120_000)
+
+  afterAll(async () => {
+    if (accountId) {
+      await adminCall('x:Account/set', { destroy: [accountId] })
+    }
+  })
+
+  test('find_booking_times counts the booking’s own time free, and not another booking’s', async () => {
+    const txt =
+      (
+        await findBookingTimes(deps(), {
+          args: { booking: ids.Anna as string, end: slotAt(4, 0).toISOString(), start: slotAt(3, 0).toISOString() },
+          token: basic,
+        })
+      ).content[0]?.text ?? ''
+    // Anna is at 10:00 and Carl at 12:00 in Berlin: her own time is free, his is not.
+    const day = dayLine(txt, anna)
+    expect(day).toContain(' 10:00,')
+    expect(day).toContain(' 11:30,')
+    expect(day).not.toContain(' 12:00,')
+  })
+
+  test('find_booking_times lists two weeks of a page open all day, more slots than one read takes', async () => {
+    const result = await findBookingTimes(deps(), {
+      args: { booking: ids.Anna as string, end: slotAt(16, 0).toISOString(), start: slotAt(2, 0).toISOString() },
+      token: basic,
+    })
+    expect(result.isError).toBeUndefined()
+    const txt = result.content[0]?.text ?? ''
+    const count = Number(txt.match(COUNT_RE)?.[1])
+    expect(count).toBeGreaterThan(500)
+    expect(txt).not.toContain('Only the first')
+    expect(dayLine(txt, slotAt(15, 12))).toContain(' 13:00,')
+  })
+
+  test('move_booking refuses another booking’s time with free times nearby, and changes nothing', async () => {
+    const result = await moveBooking(deps(), {
+      args: { booking: ids.Anna as string, start: carl.toISOString() },
+      token: basic,
+    })
+    expect(result.isError).toBe(true)
+    const txt = result.content[0]?.text ?? ''
+    expect(txt).toContain('is not free on Intro call. Nothing was changed or sent.')
+    const day = dayLine(txt, carl)
+    expect(day).toContain(' 11:30,')
+    expect(day).toContain(' 12:30')
+    expect(day).not.toContain(' 12:00,')
+    expect((await get(ids.Anna as string))?.start).toBe(anna.toISOString().replace('.000Z', 'Z'))
+  })
+
+  test('move_booking moves the booking and its meeting to a free time, keeping the length', async () => {
+    const to = slotAt(4, 13)
+    const result = await moveBooking(deps(), {
+      args: { booking: ids.Anna as string, message: 'Sorry, something came up', start: to.toISOString() },
+      token: basic,
+    })
+    expect(result.isError).toBeUndefined()
+    const moved = await get(ids.Anna as string)
+    expect(moved?.start).toBe(to.toISOString().replace('.000Z', 'Z'))
+    expect(new Date(moved?.end as string).getTime() - to.getTime()).toBe(30 * 60_000)
+    expect(moved?.status).toBe('confirmed')
+    expect(await eventStart(moved?.eventUid as string)).toBe(to.getTime())
+  })
+
+  test('update_calendar_event refuses to move the booked meeting', async () => {
+    const uid = (await get(ids.Carl as string))?.eventUid as string
+    const result = await updateCalendarEvent(withBookedMeetings(makeUpdateCalendarEventDeps(cfg()), deps()), {
+      args: { start: slotAt(5, 9).toISOString(), uid },
+      token: basic,
+    })
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toContain('move_booking')
+    expect(await eventStart(uid)).toBe(carl.getTime())
+  })
+
+  test('ask_booker_to_reschedule asks with free suggested times, and the meeting keeps its time', async () => {
+    const suggested = [slotAt(5, 9), slotAt(5, 10)].map((d) => d.toISOString())
+    const taken = await askBookerToReschedule(deps(), {
+      args: { booking: ids.Carl as string, suggested_times: [suggested[0] as string, slotAt(4, 13).toISOString()] },
+      token: basic,
+    })
+    expect(taken.isError).toBe(true)
+    expect(taken.content[0]?.text).toContain('nothing was sent')
+    expect((await get(ids.Carl as string))?.status).toBe('confirmed')
+
+    const result = await askBookerToReschedule(deps(), {
+      args: { booking: ids.Carl as string, message: 'Could we find another time?', suggested_times: suggested },
+      token: basic,
+    })
+    expect(result.isError).toBeUndefined()
+    const asked = await get(ids.Carl as string)
+    expect(asked?.status).toBe('rescheduleRequested')
+    expect(await eventStart(asked?.eventUid as string)).toBe(carl.getTime())
+    const raw = (await (
+      await fetch(seed.apiUrl, {
+        body: JSON.stringify({
+          methodCalls: [
+            [
+              'x:Booking/get',
+              { accountId: seed.accountId, ids: [ids.Carl], properties: ['suggestedTimes', 'hostMessage'] },
+              '0',
+            ],
+          ],
+          using: ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'],
+        }),
+        headers: { authorization: basic, 'content-type': 'application/json' },
+        method: 'POST',
+      })
+    ).json()) as {
+      methodResponses: [
+        string,
+        { list: { hostMessage: string; suggestedTimes: Record<string, { start: string }> }[] },
+        string,
+      ][]
+    }
+    const stored = raw.methodResponses[0]?.[1].list[0]
+    expect(Object.values(stored?.suggestedTimes ?? {}).map((s) => new Date(s.start).toISOString())).toEqual(suggested)
+    expect(stored?.hostMessage).toBe('Could we find another time?')
+  })
+
+  test('a booker asked for another time can be asked again, and a move confirms the booking again', async () => {
+    const again = await askBookerToReschedule(deps(), {
+      args: { booking: ids.Carl as string, suggested_times: [slotAt(5, 11).toISOString()] },
+      token: basic,
+    })
+    expect(again.isError).toBeUndefined()
+    expect((await get(ids.Carl as string))?.status).toBe('rescheduleRequested')
+    const to = slotAt(5, 11)
+    const moved = await moveBooking(deps(), {
+      args: { booking: ids.Carl as string, start: to.toISOString() },
+      token: basic,
+    })
+    expect(moved.isError).toBeUndefined()
+    const after = await get(ids.Carl as string)
+    expect(after?.status).toBe('confirmed')
+    expect(after?.start).toBe(to.toISOString().replace('.000Z', 'Z'))
   })
 })

@@ -47,6 +47,7 @@ export const TOOL_ACCESS = {
   download_attachment: 'read-only',
   download_email: 'read-only',
   download_files: 'read-only',
+  find_booking_times: 'read-only',
   get_draft: 'read-only',
   get_email: 'read-only',
   get_thread: 'read-only',
@@ -97,6 +98,8 @@ export const TOOL_ACCESS = {
   set_default_from: 'no-send',
   stop_sharing_calendar: 'no-send',
   trash_emails: 'no-send',
+  update_booking_pages: 'no-send',
+  update_booking_schedule: 'no-send',
   update_calendar: 'no-send',
   update_calendar_event: 'no-send',
   update_contact: 'no-send',
@@ -109,8 +112,10 @@ export const TOOL_ACCESS = {
 
   // everything
   approve_bookings: 'everything',
+  ask_booker_to_reschedule: 'everything',
   decline_or_cancel_bookings: 'everything',
   forward_message: 'everything',
+  move_booking: 'everything',
   reply_to_message: 'everything',
   respond_to_event: 'everything',
   send_draft: 'everything',
