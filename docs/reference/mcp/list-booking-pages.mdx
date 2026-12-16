@@ -19,7 +19,7 @@ Each page has its name, slug and public link, and every setting [`create_booking
 
 It also lists the page's private links: personal or single-use links, each with whom it is for, how often it was used and when it expires.
 
-After the pages, a Schedules section lists each schedule with its weekly hours, its time zone, whether it is the default, and the pages that take their hours from it, or that no page uses it. A mail server keeps at most 10 schedules. When the user's booking profile is off, the result says so: every page's link shows the page as not available until it is turned on.
+After the pages, a Schedules section lists each schedule with its weekly hours, its time zone, whether it is the default, the pages that take their hours from it (or that no page uses it), and how many date overrides and time-off periods it has, when it has any. A team page's host schedules count as uses. A mail server keeps at most 10 schedules; [`delete_booking_schedules`](/reference/mcp/delete-booking-schedules) removes the ones no page uses. When the user's booking profile is off, the result says so: every page's link shows the page as not available until it is turned on.
 
 To send someone a link, put it into a draft with [`create_draft`](/reference/mcp/create-draft). The bookings people made through these pages are in [`list_bookings`](/reference/mcp/list-bookings); the booked meetings are also on the calendar, in [`list_calendar_events`](/reference/mcp/list-calendar-events).
 

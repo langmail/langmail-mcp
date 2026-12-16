@@ -114,7 +114,7 @@ const BOOKINGS =
 const BOOKING_PAGES = ', making pages public (create_booking_pages, update_booking_pages)'
 const BOOKING_DELETE = ' Always ask before delete_booking_pages.'
 const BOOKING_NO_SEND =
-  '- Booking pages: list_booking_pages shows them. Before create_booking_pages or update_booking_pages opens a page to anyone with the link, show its settings and get a yes, unless the user said anyone may book; get one before a newSlug too, and before delete_booking_pages, even when asked. update_booking_schedule changes a schedule only when the user names it.'
+  '- Booking pages: list_booking_pages shows them. Before create_booking_pages or update_booking_pages opens a page to anyone with the link, show its settings and get a yes, unless the user said anyone may book; get one before a newSlug too, and before delete_booking_pages or delete_booking_schedules, even when asked. update_booking_schedule changes a schedule only when the user names it.'
 
 const confirm = (sendsMail: string, removes: string, bookings: string): string =>
   `Confirm first: delivering mail (reply_to_message, forward_message, send_draft${sendsMail}), unsubscribing from a mailing list (unsubscribe_from_list)${removes}${bookings} and changing or cancelling a meeting other people are invited to (update_calendar_event, delete_calendar_event) cannot be undone. Confirm who it reaches and what it says (for an unsubscribe: which sender), unless the user asked for exactly that. A mail rule with a delete action (create_mail_rule, update_mail_rule) moves every match to Trash: confirm what it matches first.${bookings ? BOOKING_DELETE : ''}`

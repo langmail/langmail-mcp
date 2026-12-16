@@ -80,6 +80,7 @@ export const TOOL_ACCESS = {
   create_mail_rule: 'no-send',
   create_task: 'no-send',
   delete_booking_pages: 'no-send',
+  delete_booking_schedules: 'no-send',
   delete_calendar_event: 'no-send',
   delete_contact: 'no-send',
   delete_draft: 'no-send',

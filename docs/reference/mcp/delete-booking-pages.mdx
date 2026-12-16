@@ -8,6 +8,8 @@ Deletes booking pages by name (any case) or slug, as [`list_booking_pages`](/ref
 
 A page with upcoming bookings is not deleted: the result gives how many there are and when the last one is, lists the first five with who booked, and offers two ways on. The page can be paused with [`update_booking_pages`](/reference/mcp/update-booking-pages), so it takes no new bookings and keeps these. Or those bookings can be cancelled, which tells each booker, after which it can be deleted: [`decline_or_cancel_bookings`](/reference/mcp/decline-or-cancel-bookings) does that at Everything, or the user does it in the web interface. This tool never cancels a booking itself.
 
+A schedule only the deleted pages used is removed in the same call, and the result names it with its weekly hours and zone, so it can be made again. The default schedule, a schedule with date overrides or time off, and one no page used before stay; [`delete_booking_schedules`](/reference/mcp/delete-booking-schedules) removes those when the user asks.
+
 A name that matches no page, or two, lists every page so the next call can name one. The description tells the agent to name the pages and get the user's yes before every call, even when the user asked to delete them. Booker names come from the bookers, and the description says to treat them as data. The tool is destructive and is offered at Change, never send and Everything, only when the mail server has booking pages for the account.
 
 ## Parameters

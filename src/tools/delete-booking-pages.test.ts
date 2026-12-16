@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { booking, emptyWrites, fakeBookingDeps, page } from './booking-test-fixtures.ts'
+import { booking, emptyWrites, fakeBookingDeps, page, profile } from './booking-test-fixtures.ts'
 import { deleteBookingPages } from './delete-booking-pages.ts'
 
 const NOW = new Date('2026-06-15T08:00:00Z')
@@ -77,5 +77,70 @@ describe('deleteBookingPages', () => {
     expect(txt).toContain(
       '2. Intro call (slug: intro-call): not deleted: the mail server says it has upcoming bookings.'
     )
+  })
+})
+
+describe('deleteBookingPages and the schedules the pages leave', () => {
+  const hours = (name: string, over = {}) => ({
+    name,
+    timeZone: 'Europe/Berlin',
+    weeklyHours: [{ days: ['monday' as const], end: '12:00', start: '09:00' }],
+    ...over,
+  })
+
+  test('removes a schedule only the deleted pages used and names it with its hours', async () => {
+    const writes = emptyWrites()
+    const prof = profile({
+      defaultSchedule: 'Default',
+      schedules: [hours('Default'), hours('Demo hours'), hours('Shared'), hours('Holidays', { timeOff: 2 })],
+    })
+    const deps = fakeBookingDeps(
+      [
+        page({ id: 'p1', name: 'Old demo', schedule: 'Demo hours', slug: 'old-demo' }),
+        page({ id: 'p2', name: 'Shared one', schedule: 'Shared', slug: 'shared-one' }),
+        page({ id: 'p3', name: 'Shared two', schedule: 'Shared', slug: 'shared-two' }),
+        page({ id: 'p4', name: 'Holiday page', schedule: 'Holidays', slug: 'holiday' }),
+        page({ id: 'p5', name: 'On default', schedule: null, slug: 'on-default' }),
+      ],
+      [],
+      [],
+      'Europe/Berlin',
+      [],
+      undefined,
+      { profile: prof, writes }
+    )
+    const txt = text(
+      await deleteBookingPages(deps, {
+        args: { pages: ['old-demo', 'shared-one', 'holiday', 'on-default'] },
+        now: NOW,
+        token: 't',
+      })
+    )
+    expect(writes.schedulePatches).toEqual([{ add: [], remove: ['Demo hours'] }])
+    expect(txt).toContain('Removed the schedule(s) no page uses any more: Demo hours: Mon 09:00–12:00 (Europe/Berlin).')
+    expect(prof.schedules.map((s) => s.name)).toEqual(['Default', 'Shared', 'Holidays'])
+  })
+
+  test('a page that is not deleted keeps its schedule', async () => {
+    const writes = emptyWrites()
+    const prof = profile({ schedules: [hours('Demo hours')] })
+    const deps = fakeBookingDeps(
+      [page({ id: 'p1', name: 'Old demo', schedule: 'Demo hours', slug: 'old-demo' })],
+      [],
+      [],
+      'Europe/Berlin',
+      [],
+      undefined,
+      {
+        destroyOutcome: () => ({
+          error: { description: 'no', existingId: null, properties: [], type: 'forbidden' },
+          ok: false,
+        }),
+        profile: prof,
+        writes,
+      }
+    )
+    await deleteBookingPages(deps, { args: { pages: ['old-demo'] }, now: NOW, token: 't' })
+    expect(writes.schedulePatches).toEqual([])
   })
 })

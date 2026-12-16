@@ -162,3 +162,30 @@ describe('listBookingPages', () => {
     )
   })
 })
+
+describe('listBookingPages schedules', () => {
+  test('shows date overrides and time off, and counts a team page’s host schedules as uses', async () => {
+    const deps = fakeBookingDeps(
+      [page({ hostSchedules: ['Hosts'], schedule: 'Work hours' })],
+      [],
+      [],
+      'Europe/Berlin',
+      [],
+      undefined,
+      {
+        profile: profile({
+          schedules: [
+            { name: 'Work hours', timeZone: 'Europe/Berlin', weeklyHours: [] },
+            { name: 'Hosts', timeZone: 'Europe/Berlin', weeklyHours: [] },
+            { dateOverrides: 2, name: 'Summer', timeOff: 1, timeZone: 'Europe/Berlin', weeklyHours: [] },
+          ],
+        }),
+      }
+    )
+    const txt = (await listBookingPages(deps, 't')).content[0]?.text ?? ''
+    expect(txt).toContain('- Hosts: no weekly hours (Europe/Berlin); used by Intro call')
+    expect(txt).toContain(
+      '- Summer: no weekly hours (Europe/Berlin); used by no page; 2 date override(s), 1 time-off period(s)'
+    )
+  })
+})

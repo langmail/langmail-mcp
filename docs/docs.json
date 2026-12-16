@@ -154,6 +154,7 @@
               "reference/mcp/update-booking-pages",
               "reference/mcp/update-booking-schedule",
               "reference/mcp/delete-booking-pages",
+              "reference/mcp/delete-booking-schedules",
               "reference/mcp/list-bookings",
               "reference/mcp/approve-bookings",
               "reference/mcp/decline-or-cancel-bookings",

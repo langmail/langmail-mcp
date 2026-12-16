@@ -2,8 +2,10 @@
 // booking page (lengths, hours, approval, pause, rename, link) and reports,
 // per page, what changed from what to what. Weekly hours reuse a schedule
 // with the same hours or add one; an existing schedule is never changed here
-// (update_booking_schedule does that when the user names one). Offered only
-// when the server has booking (mcp/handler.ts).
+// (update_booking_schedule does that when the user names one). A schedule the
+// moved pages leave with no page is removed (freedSchedules), so hour changes
+// do not fill Stalwart's ten. Offered only when the server has booking
+// (mcp/handler.ts).
 
 import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
@@ -26,18 +28,22 @@ import {
   bookAheadField,
   DAY_MS,
   formatSchedule,
+  freedSchedules,
   type HoursState,
   hoursShape,
   LEFT_TO_WEB,
   lengthsField,
   lengthsMs,
   limitField,
+  MAX_SCHEDULES,
   minutesField,
   minutesMs,
   pageSettingsLines,
+  removedLine,
   resolveHours,
   resolvePage,
   slugField,
+  unusedSchedules,
   visibilityField,
 } from './booking-common.ts'
 import {
@@ -135,6 +141,10 @@ interface Planned {
 type PlanOutcome = { ok: true; planned: Planned } | { ok: false; reason: string }
 
 interface PlanState extends HoursState {
+  // The schedule each accepted page moves to, by page id.
+  moves: Map<string, string>
+  pagesBefore: BookingPageRecord[]
+  profile: BookingProfileRecord
   // Pages this call already changes, by id.
   seen: Set<string>
   // Slugs in use, and the page that has each.
@@ -162,6 +172,9 @@ const settingsByKey = (
   }
   return map
 }
+
+// Stands for a schedule this call adds when counting what a page leaves.
+const NEW_SCHEDULE = '\u0000new'
 
 const hasChange = (args: ChangeArgs): boolean => Object.keys(args).some((key) => key !== 'page')
 
@@ -218,7 +231,11 @@ const planPage = (
       return { ok: false, reason: `the slug ${args.newSlug} is already used by the page ${holder}. Pass another.` }
     }
   }
-  const hours = resolveHours(args.hours, args.newName ?? page.name, state, true)
+  // A new schedule is none of the profile's, so the page leaves its own.
+  const freed = args.hours
+    ? freedSchedules(state.pagesBefore, state.profile, new Map([...state.moves, [page.id, NEW_SCHEDULE]])).length
+    : 0
+  const hours = resolveHours(args.hours, args.newName ?? page.name, state, { freeName: true, freed })
   if (!hours.ok) {
     return hours
   }
@@ -232,6 +249,9 @@ const planPage = (
   }
   if (hours.newSchedule) {
     state.schedules.push(hours.newSchedule)
+  }
+  if (hours.schedule !== undefined) {
+    state.moves.set(page.id, hours.schedule)
   }
   return {
     ok: true,
@@ -352,9 +372,14 @@ export const updateBookingPages = async (
   const pagesBefore = [...pages]
   const state: PlanState = {
     accountZone: accountZone ?? 'UTC',
+    moves: new Map(),
+    pagesBefore,
+    // As read: what the call removes is worked out against it after the writes.
+    profile: { ...profile, schedules: [...profile.schedules] },
     schedules: [...profile.schedules],
     seen: new Set(),
     slugs: new Map(pages.map((p) => [p.slug, p.name])),
+    unused: unusedSchedules(pages, profile),
   }
   const { list, names } = await pageProviders(deps, token, args.pages, pages)
   const outcomes = args.pages.map((entry) => planPage(entry, state, pagesBefore, profile, { list, names }))
@@ -371,13 +396,12 @@ export const updateBookingPages = async (
   // The schedules the mail server took, also when the page they were for was
   // then refused.
   let added: BookingSchedule[] = []
+  let removed: BookingSchedule[] = []
   if (toUpdate.size > 0) {
-    const schedules = [...toUpdate.values()].flatMap((p) => p.newSchedule ?? [])
-    const result = await deps.updatePages(token, {
-      pages: new Map([...toUpdate.values()].map((p) => [p.page.id, p.update])),
-      schedules,
-    })
-    added = result.profileError ? [] : schedules
+    const write = await writePages(deps, token, [...toUpdate.values()], state)
+    added = write.added
+    removed = write.removed
+    notes.push(...write.notes)
     let after: AfterUpdate | null = null
     try {
       const [pagesAfter, profileAfter] = await Promise.all([deps.pages(token), deps.profile(token)])
@@ -386,7 +410,7 @@ export const updateBookingPages = async (
       // Each changed page says it could not be read back.
     }
     for (const [i, planned] of toUpdate) {
-      const outcome = result.pages.get(planned.page.id) ?? {
+      const outcome = write.outcomes.get(planned.page.id) ?? {
         error: { description: 'no answer', existingId: null, properties: [], type: 'unknown' },
         ok: false,
       }
@@ -395,7 +419,7 @@ export const updateBookingPages = async (
         `${i + 1}. ${planned.page.name} (slug: ${planned.page.slug})`,
         planned,
         outcome,
-        result.profileError,
+        write.profileError,
         after,
         pagesBefore
       )
@@ -415,9 +439,83 @@ export const updateBookingPages = async (
   if (added.length > 0) {
     parts.push(`New schedule(s) added: ${added.map((s) => `${s.name}: ${formatSchedule(s)}`).join('; ')}.`)
   }
+  if (removed.length > 0) {
+    parts.push(removedLine(removed))
+  }
   parts.push(LEFT_TO_WEB)
   const text = parts.join('\n\n')
   return updated > 0 ? textResult(text) : errorResult(text)
+}
+
+interface PagesWrite {
+  // The new schedules that stayed on the profile.
+  added: BookingSchedule[]
+  notes: string[]
+  outcomes: Map<string, BookingSetOutcome>
+  profileError: BookingSetError | null
+  removed: BookingSchedule[]
+}
+
+// Writes the pages and removes the schedules they leave with no page. Removal
+// waits for the pages, since a page whose schedule is gone silently takes the
+// default schedule's hours. Only when the new schedules would not fit under
+// the ten does it remove as many as needed with the request that adds them,
+// and if a page that left one is then refused, it puts that one back, taking
+// out the new schedules no page took so the count fits again.
+const writePages = async (
+  deps: BookingDeps,
+  token: string,
+  planned: Planned[],
+  state: PlanState
+): Promise<PagesWrite> => {
+  const { pagesBefore, profile } = state
+  const schedules = planned.flatMap((p) => p.newSchedule ?? [])
+  const freed = freedSchedules(pagesBefore, profile, state.moves)
+  const excess = profile.schedules.length + schedules.length - MAX_SCHEDULES
+  const early = excess > 0 ? freed.slice(0, excess) : []
+  const result = await deps.updatePages(token, {
+    pages: new Map(planned.map((p) => [p.page.id, p.update])),
+    removeSchedules: early.map((s) => s.name),
+    schedules,
+  })
+  const added = result.profileError ? [] : schedules
+  const removedEarly = result.profileError ? [] : early
+  const movedOk = new Map([...state.moves].filter(([id]) => result.pages.get(id)?.ok === true))
+  const freedNow = freedSchedules(pagesBefore, profile, movedOk)
+  const isIn = (list: BookingSchedule[], s: BookingSchedule) => list.some((o) => o.name === s.name)
+  const toRemove = freedNow.filter((s) => !isIn(removedEarly, s))
+  const toRestore = removedEarly.filter((s) => !isIn(freedNow, s))
+  const taken = new Set(movedOk.values())
+  const stray = toRestore.length > 0 ? added.filter((s) => !taken.has(s.name)) : []
+  const restore = toRestore.map(({ name, timeZone, weeklyHours }) => ({ name, timeZone, weeklyHours }))
+  const remove = [...toRemove, ...stray].map((s) => s.name)
+  const refused =
+    restore.length > 0 || remove.length > 0 ? await deps.patchSchedules(token, { add: restore, remove }) : null
+  const notes: string[] = []
+  if (refused) {
+    const why = refused.description ?? refused.type
+    if (toRemove.length > 0) {
+      notes.push(
+        `The schedule(s) ${toRemove.map((s) => s.name).join(', ')} no page uses any more could not be removed: ` +
+          `${why}. delete_booking_schedules removes them.`
+      )
+    }
+    for (const lost of toRestore) {
+      const pagesOnIt = pagesBefore.filter((p) => (p.schedule ?? profile.defaultSchedule) === lost.name)
+      notes.push(
+        `The schedule ${lost.name} (${formatSchedule(lost)}) was removed to make room, then the change to ` +
+          `${pagesOnIt.map((p) => p.name).join(', ')} was refused, and it could not be put back: ${why}. ` +
+          `Those pages now take the default schedule's hours: give them their hours again with update_booking_pages.`
+      )
+    }
+  }
+  return {
+    added: refused ? added : added.filter((s) => !isIn(stray, s)),
+    notes,
+    outcomes: result.pages,
+    profileError: result.profileError,
+    removed: [...removedEarly.filter((s) => isIn(freedNow, s)), ...(refused ? [] : toRemove)],
+  }
 }
 
 // --- MCP registration ----------------------------------------------------
@@ -437,7 +535,8 @@ export const registerUpdateBookingPages = (server: McpServer, deps: BookingDeps,
         'The result says, per page, what changed from what to what, and gives its link. newName keeps the ' +
         'link; newSlug moves it at once with no redirect, and audience anyone_with_link lets strangers book: ' +
         'confirm either with the user first. Weekly hours move only this page, to a schedule with those ' +
-        'hours or a new one, and never change hours other pages use; to change a named schedule’s hours ' +
+        'hours or a new one, and never change hours other pages use; a schedule the page leaves with no ' +
+        'page is removed, and the result names it with its hours. To change a named schedule’s hours ' +
         '("change my Work hours to 10 to 6"), use update_booking_schedule. To make a page, use ' +
         'create_booking_pages, to remove one, delete_booking_pages; list_booking_pages shows the pages.',
       inputSchema: z.object(updateBookingPagesShape),

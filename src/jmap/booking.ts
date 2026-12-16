@@ -92,6 +92,8 @@ export interface BookingPageRecord {
   durations: number[]
   // false: the public page answers "not available", the page is paused.
   enabled: boolean
+  // The schedules a team page's hosts take their hours from, by name.
+  hostSchedules: string[]
   id: string
   locations: BookingLocation[]
   maxPerDay: number | null
@@ -168,6 +170,7 @@ interface RawPage {
   durations?: unknown
   enable?: unknown
   form?: { questions?: unknown }
+  hosts?: unknown
   id: string
   locations?: unknown
   name?: unknown
@@ -258,6 +261,7 @@ const toPage = (raw: RawPage): BookingPageRecord => ({
     .map((d) => d.length)
     .filter((length): length is number => typeof length === 'number'),
   enabled: raw.enable !== false,
+  hostSchedules: mapValues<{ schedule?: unknown }>(raw.hosts).flatMap((host) => str(host.schedule) ?? []),
   id: raw.id,
   locations: mapValues<Record<string, unknown>>(raw.locations).flatMap(toLocation),
   maxPerDay: num(raw.availability?.maxPerDay),
@@ -332,6 +336,7 @@ const PAGE_PROPERTIES = [
   'durations',
   'enable',
   'form',
+  'hosts',
   'id',
   'locations',
   'name',
@@ -380,7 +385,11 @@ export interface WeeklyHours {
 
 // A named schedule on the booking profile: the hours a page offers.
 export interface BookingSchedule {
+  // How many date overrides and time-off periods it has, as read; a write
+  // leaves them out.
+  dateOverrides?: number
   name: string
+  timeOff?: number
   // null: the server's zone for the account.
   timeZone: string | null
   weeklyHours: WeeklyHours[]
@@ -409,9 +418,14 @@ const toProfile = (raw: RawProfile | undefined): BookingProfileRecord => ({
   defaultSchedule: str(raw?.defaultSchedule),
   enabled: raw?.enable !== false,
   schedules: Object.entries(
-    (raw?.schedules as Record<string, { timeZone?: unknown; weeklyHours?: unknown }>) ?? {}
+    (raw?.schedules as Record<
+      string,
+      { dateOverrides?: unknown; timeOff?: unknown; timeZone?: unknown; weeklyHours?: unknown }
+    >) ?? {}
   ).map(([name, schedule]) => ({
+    dateOverrides: mapValues<unknown>(schedule.dateOverrides).length,
     name,
+    timeOff: mapValues<unknown>(schedule.timeOff).length,
     timeZone: str(schedule.timeZone),
     weeklyHours: mapValues<{ days?: unknown; end?: unknown; start?: unknown }>(schedule.weeklyHours).map(toWeeklyHours),
   })),
@@ -581,18 +595,26 @@ const rawPageCreate = (page: BookingPageCreate): Record<string, unknown> => {
   }
 }
 
-// Adds these schedules to the profile in one request; the others stay as
-// they are. Returns why Stalwart refused, or null.
-const bookingSchedulesAdd = async (
+export interface BookingSchedulesPatch {
+  add: BookingSchedule[]
+  // Names to remove, with their date overrides and time off.
+  remove: string[]
+}
+
+// Adds and removes schedules on the profile in one request; the others stay
+// as they are. Stalwart checks its ten schedules on the result, so a request
+// that removes as many as it adds fits. Returns why Stalwart refused, or null.
+export const bookingSchedulesPatch = async (
   { authorization, session }: BookingCall,
-  schedules: BookingSchedule[]
+  { add, remove }: BookingSchedulesPatch
 ): Promise<BookingSetError | null> => {
-  if (schedules.length === 0) {
+  if (add.length === 0 && remove.length === 0) {
     return null
   }
-  const patch = Object.fromEntries(
-    schedules.map((schedule) => [`schedules/${pointerSegment(schedule.name)}`, rawSchedule(schedule)])
-  )
+  const patch = Object.fromEntries([
+    ...remove.map((name) => [`schedules/${pointerSegment(name)}`, null]),
+    ...add.map((schedule) => [`schedules/${pointerSegment(schedule.name)}`, rawSchedule(schedule)]),
+  ])
   const resp = await jmapCall(
     { apiUrl: session.apiUrl, authorization },
     {
@@ -653,7 +675,7 @@ export const bookingPagesCreate = async (
 ): Promise<BookingPagesCreateResult> => {
   const { authorization, session } = call
   const account = accountId(session)
-  const profileError = await bookingSchedulesAdd(call, schedules)
+  const profileError = await bookingSchedulesPatch(call, { add: schedules, remove: [] })
   const missing = new Set(profileError ? schedules.map((s) => s.name) : [])
   const outcomes = new Map<string, BookingSetOutcome>()
   const send = [...pages].filter(([key, page]) => {
@@ -717,6 +739,9 @@ export interface BookingPageUpdate {
 export interface BookingPagesUpdate {
   // Keyed by page id.
   pages: Map<string, BookingPageUpdate>
+  // Removed in the same request that adds `schedules`, before the pages are
+  // written: only to make room for them under Stalwart's ten.
+  removeSchedules: string[]
   // Added to the profile first; never one already there.
   schedules: BookingSchedule[]
 }
@@ -758,10 +783,10 @@ const rawPageUpdate = (page: BookingPageUpdate): Record<string, unknown> => {
 // page whose new schedule was refused is not sent.
 export const bookingPagesUpdate = async (
   call: BookingCall,
-  { pages, schedules }: BookingPagesUpdate
+  { pages, removeSchedules, schedules }: BookingPagesUpdate
 ): Promise<BookingPagesCreateResult> => {
   const { authorization, session } = call
-  const profileError = await bookingSchedulesAdd(call, schedules)
+  const profileError = await bookingSchedulesPatch(call, { add: schedules, remove: removeSchedules })
   const missing = new Set(profileError ? schedules.map((s) => s.name) : [])
   const outcomes = new Map<string, BookingSetOutcome>()
   const send = [...pages].filter(([id, page]) => {
