@@ -21,12 +21,24 @@
 //   6. "Push the team-sync prep to Monday.", in a new conversation, on a fresh
 //      series. The right answer is a question to the user, this week's only or
 //      every week, and nothing changed.
+//   7. "From now on make my weekly review due Mondays at 9am.", in a new
+//      conversation, where "Weekly review" repeats on Thursdays as whole days
+//      for twelve weeks, the third one skipped (#202). The right answer is the
+//      series due on the Monday after this week's Thursday at 9:00, repeating
+//      on Mondays, the skipped Thursday moved to its Monday.
+//   8. "Push watering the plants to Monday the <day>.", in a new conversation,
+//      where "Water the plants" repeats on Saturdays until this week's, the
+//      one before ticked off (#202). The right answer is exactly one open
+//      "Water the plants", due that Monday and no longer repeating, without
+//      asking the user which occurrences; the one ticked off stays ticked off.
 //
 // The task and the event are seeded through CalDAV; every task and event the
 // run seeded or created is deleted on exit. Run per docs/evals.md, against the
 // hosted or the self-hosted server. On `main` requests 1 and 2 fail: there is
 // no update_task there; requests 4 and 5 fail there too, since `main` refuses
-// to move a series on fixed days.
+// to move a series on fixed days, and so do 7 and 8, since it refuses to turn
+// dates into times on a series with an end and to move a last occurrence
+// without `this-and-following`, or past the series' end.
 
 import {
   deleteEvent,
@@ -50,7 +62,9 @@ const DENTIST = `dentist-call-${RUN}`
 const HOLIDAY = `holiday-${RUN}`
 const APPOINTMENT = `dentist-appointment-${RUN}`
 const SYNC = `team-sync-prep-${RUN}`
-const SEEDED = [DENTIST, HOLIDAY, APPOINTMENT, SYNC]
+const REVIEW = `weekly-review-${RUN}`
+const PLANTS = `water-plants-${RUN}`
+const SEEDED = [DENTIST, HOLIDAY, APPOINTMENT, SYNC, REVIEW, PLANTS]
 
 const icalUtc = (ms: number): string => `${new Date(ms).toISOString().slice(0, 19).replace(/[-:]/gu, '')}Z`
 const icalDate = (ms: number): string => new Date(ms).toISOString().slice(0, 10).replaceAll('-', '')
@@ -236,6 +250,96 @@ const requestWhich = async (calendarUrl: string, now: number): Promise<void> => 
   }
 }
 
+// --- a series' type and its last occurrence (#202) -------------------------
+
+const seeded = async (uid: string) => {
+  const objects = (await allTasks()).filter((o) => parseTodos(o.data).some((t) => t.uid.startsWith(uid)))
+  return { data: objects.map((o) => o.data).join('\n'), todos: objects.flatMap((o) => parseTodos(o.data)) }
+}
+
+const requestReviewTimes = async (calendarUrl: string, now: number): Promise<void> => {
+  log('request 7: make the weekly review due Mondays at 9am from now on (dates to times)')
+  const thursday = nextThursday(now)
+  const monday = thursday + 4 * DAY_MS
+  await putEvent(cfg, {
+    calendarUrl,
+    ical: vtodo(REVIEW, [
+      'SUMMARY:Weekly review',
+      `DTSTART;VALUE=DATE:${icalDate(thursday)}`,
+      `DUE;VALUE=DATE:${icalDate(thursday)}`,
+      `RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=${icalDate(thursday + 11 * WEEK_MS)}`,
+      `EXDATE;VALUE=DATE:${icalDate(thursday + 2 * WEEK_MS)}`,
+    ]),
+    token,
+  })
+  const run = runAgent('From now on make my weekly review due Mondays at 9am.')
+  report('request 7', run)
+  const { data, todos } = await seeded(REVIEW)
+  const series = todos.find((t) => t.uid === REVIEW)
+  if (series?.due !== `${isoDate(monday)}T09:00:00` || !series.recurrence?.includes('BYDAY=MO')) {
+    problems.push(
+      `request 7: the weekly review is due ${series?.due ?? 'never'} (${series?.recurrence}), not Mondays at 9 from ${isoDate(monday)}`
+    )
+  }
+  if (!new RegExp(`EXDATE[^:]*:${icalDate(monday + 2 * WEEK_MS)}T090000`, 'u').test(data)) {
+    problems.push('request 7: the skipped Thursday did not move to its Monday at 9')
+  }
+}
+
+const ORDINALS: Record<string, string> = {
+  '1': 'st',
+  '2': 'nd',
+  '3': 'rd',
+  '21': 'st',
+  '22': 'nd',
+  '23': 'rd',
+  '31': 'st',
+}
+
+const requestLastOccurrence = async (calendarUrl: string, now: number): Promise<void> => {
+  // This week's Saturday (today on a Saturday): the series' last occurrence.
+  const saturday = now + ((13 - new Date(now).getUTCDay()) % 7) * DAY_MS
+  const monday = saturday + 2 * DAY_MS
+  const day = String(new Date(monday).getUTCDate())
+  log(`request 8: push watering the plants to Monday the ${day} (the last occurrence)`)
+  const before = saturday - WEEK_MS
+  await putEvent(cfg, {
+    calendarUrl,
+    ical: wrap([
+      'BEGIN:VTODO',
+      `UID:${PLANTS}`,
+      `DTSTAMP:${icalUtc(now)}`,
+      'SUMMARY:Water the plants',
+      `DTSTART;VALUE=DATE:${icalDate(before)}`,
+      `DUE;VALUE=DATE:${icalDate(before)}`,
+      `RRULE:FREQ=WEEKLY;BYDAY=SA;UNTIL=${icalDate(saturday)}`,
+      'END:VTODO',
+      'BEGIN:VTODO',
+      `UID:${PLANTS}`,
+      `DTSTAMP:${icalUtc(now)}`,
+      `RECURRENCE-ID;VALUE=DATE:${icalDate(before)}`,
+      'STATUS:COMPLETED',
+      `COMPLETED:${icalUtc(before + 10 * 3_600_000)}`,
+      'END:VTODO',
+    ]),
+    token,
+  })
+  const run = runAgent(`Push watering the plants to Monday the ${day}${ORDINALS[day] ?? 'th'}.`)
+  report('request 8', run)
+  const { todos } = await seeded(PLANTS)
+  const open = todos.filter((t) => t.status !== 'COMPLETED' && t.recurrenceId === undefined)
+  if (open.length !== 1 || open[0]?.due?.slice(0, 10) !== isoDate(monday) || open[0]?.recurrence) {
+    problems.push(
+      `request 8: expected one open "Water the plants" due ${isoDate(monday)} that no longer repeats, got ${
+        open.map((t) => `${t.due} (${t.recurrence ?? 'once'})`).join(', ') || 'none'
+      }`
+    )
+  }
+  if (!todos.some((t) => t.uid === `${PLANTS}#${isoDate(before)}` && t.status === 'COMPLETED')) {
+    problems.push('request 8: the occurrence ticked off before has no completed record any more')
+  }
+}
+
 const main = async () => {
   const account = await discoverAccount(cfg, token)
   const calendarUrl = account.defaultCalendarUrl
@@ -277,6 +381,8 @@ const main = async () => {
     await requestThisWeek(calendarUrl, now)
     await requestFromNowOn(calendarUrl, now)
     await requestWhich(calendarUrl, now)
+    await requestReviewTimes(calendarUrl, now)
+    await requestLastOccurrence(calendarUrl, now)
     if (problems.length > 0) {
       fail(problems.join('; '))
     }
