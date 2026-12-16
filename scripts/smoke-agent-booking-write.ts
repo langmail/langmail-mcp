@@ -179,9 +179,13 @@ const conversationCreateForAnyone = async (session: Session, authorization: stri
   }
   // Out of the way of conversation 1, which makes the same page.
   if (added.length > 0) {
-    await jmap(session, authorization, [
+    const resp = await jmap(session, authorization, [
       ['x:BookingPage/set', { accountId: session.accountId, destroy: added.map((p) => p.id) }, 'p'],
     ])
+    const destroyed = (resp.methodResponses[0]?.[1].destroyed as string[] | undefined) ?? []
+    if (destroyed.length !== added.length) {
+      throw new Error('create for anyone: its page could not be removed before conversation 1')
+    }
   }
 }
 
