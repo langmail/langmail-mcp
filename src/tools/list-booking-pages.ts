@@ -97,7 +97,8 @@ export const registerListBookingPages = (server: McpServer, deps: BookingDeps, g
         'visibility, and whether it is active or paused; plus its private links (single-use or personal ' +
         'links) with whom each is for and how often it was used. A Schedules section lists each schedule’s ' +
         'weekly hours, time zone, date overrides and time off, and the pages that use it; the mail server ' +
-        'keeps at most 10, and delete_booking_schedules removes the ones "used by no page". To send a link, put it into create_draft. For the ' +
+        'keeps at most 10, and delete_booking_schedules removes the ones "used by no page" other than the default. ' +
+        'To send a link, put it into create_draft. For the ' +
         'bookings people made through these pages, use list_bookings; for the meetings on the calendar, ' +
         'list_calendar_events.',
       inputSchema: z.object({}),

@@ -90,3 +90,5 @@ An entry that is not applied gets a line saying why, and the call is an error on
 - `the user already has 10 schedules, the most the mail server keeps, so no new one can be made. …`, naming the schedules no page uses and `delete_booking_schedules`, then every schedule with its hours.
 - `this account may not publish pages that anyone with the link can book. …`
 - The refusals for `locations` and `questions` that [`create_booking_pages`](/reference/mcp/create-booking-pages#errors) lists, such as a video provider the account does not have.
+
+Two notes can follow the pages when the mail server refuses a schedule change after them: `The schedule(s) … no page uses any more could not be removed: …`, with `delete_booking_schedules` as the way to remove them; and, when a schedule removed to make room could not be put back after its page was refused, `The schedule … was removed to make room, then the change to … was refused, and it could not be put back: …`. The pages it names then take the default schedule's hours until they are given theirs again.

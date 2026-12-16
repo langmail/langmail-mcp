@@ -47,7 +47,9 @@ export const deleteBookingSchedules = async (
     const head = `${index + 1}. ${wanted}`
     const schedule = profile.schedules.find((s) => s.name.toLowerCase() === wanted.toLowerCase())
     if (!schedule) {
-      lines[index] = `${head}: not removed: no schedule has this name. ${listSchedules(profile.schedules)}`
+      lines[index] = `${head}: not removed: no schedule has this name. ${
+        profile.schedules.length > 0 ? listSchedules(profile.schedules) : 'The user has no schedules.'
+      }`
     } else if (targets.has(schedule.name)) {
       lines[index] = `${head}: named twice; see above.`
     } else if (schedule.name === profile.defaultSchedule) {
@@ -70,7 +72,8 @@ export const deleteBookingSchedules = async (
     for (const { index, schedule } of targets.values()) {
       const head = `${index + 1}. ${schedule.name}`
       lines[index] = refused
-        ? `${head}: not removed: the mail server refused it: ${refused.description ?? refused.type}.`
+        ? `${head}: not removed: the mail server refused it: ${refused.description ?? refused.type}. ` +
+          'list_booking_pages shows the schedules as they are.'
         : `${head}: removed. It had ${formatSchedule(schedule)}.${extras(schedule)}`
     }
     removed = refused ? 0 : targets.size

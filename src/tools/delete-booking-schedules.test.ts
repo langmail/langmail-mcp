@@ -75,6 +75,8 @@ describe('deleteBookingSchedules', () => {
     const { deps } = setup(true)
     const result = await deleteBookingSchedules(deps, { args: { schedules: ['Old hours'] }, token: 't' })
     expect(result.isError).toBe(true)
-    expect(text(result)).toContain('1. Old hours: not removed: the mail server refused it: no.')
+    expect(text(result)).toContain(
+      '1. Old hours: not removed: the mail server refused it: no. list_booking_pages shows the schedules as they are.'
+    )
   })
 })
