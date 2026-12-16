@@ -119,7 +119,7 @@ describe('moveBooking', () => {
     const result = await moveBooking(
       fakeBookingDeps([page()], bookings, [], 'Europe/Berlin', [], undefined, {
         slots: FREE,
-        updateOutcome: () => ({
+        bookingUpdateOutcome: () => ({
           error: {
             description: 'Booking cannot be changed in this status',
             existingId: null,

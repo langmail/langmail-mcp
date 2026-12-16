@@ -298,9 +298,10 @@ never from guessing at environment variables.
 | `delete_contact` says `merge_contacts` keeps a contact's history | Says it keeps its addresses, phone numbers and notes | No interaction history is collected |
 
 The booking tools (`list_booking_pages`, `list_bookings`,
-`find_booking_times`, `create_booking_pages`, `delete_booking_pages`,
-`approve_bookings`, `decline_or_cancel_bookings`, `move_booking` and
-`ask_booker_to_reschedule`) are offered when the Stalwart has booking pages
+`find_booking_times`, `create_booking_pages`, `update_booking_pages`,
+`update_booking_schedule`, `delete_booking_pages`, `approve_bookings`,
+`decline_or_cancel_bookings`, `move_booking` and `ask_booker_to_reschedule`)
+are offered when the Stalwart has booking pages
 for the account (1.3 or later, with booking turned on), in both modes; the
 last four at `everything` only. Over stdio the server checks once, at start, so turning booking on
 later needs a restart; over HTTP it checks every five minutes.

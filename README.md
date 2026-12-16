@@ -296,6 +296,8 @@ mail app.
 | `move_booking` | No | `everything` |
 | `ask_booker_to_reschedule` | No | `everything` |
 | `create_booking_pages` | No | `no-send` |
+| `update_booking_pages` | No | `no-send` |
+| `update_booking_schedule` | No | `no-send` |
 | `delete_booking_pages` | No | `no-send` |
 | `create_calendar_event` | No | `no-send` |
 | `update_calendar_event` | No | `no-send` |
