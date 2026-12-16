@@ -88,6 +88,13 @@ const state = async (session: Session, authorization: string): Promise<Profile> 
     ['x:BookingPage/get', { accountId: session.accountId, ids: null }, 'p'],
     ['x:BookingProfile/get', { accountId: session.accountId, ids: ['singleton'] }, 'b'],
   ])
+  // An unread profile must never pass as an empty one: cleanup writes it back.
+  for (const call of ['p', 'b']) {
+    const answer = resp.methodResponses.find(([, , id]) => id === call)
+    if (!answer || answer[0] === 'error' || !Array.isArray(answer[1].list)) {
+      throw new Error(`could not read the booking ${call === 'p' ? 'pages' : 'profile'}: ${JSON.stringify(answer)}`)
+    }
+  }
   const pages = (resp.methodResponses.find(([, , id]) => id === 'p')?.[1].list as Profile['pages'] | undefined) ?? []
   const profile = (
     resp.methodResponses.find(([, , id]) => id === 'b')?.[1].list as
@@ -192,7 +199,7 @@ const conversationCleanUp = async (session: Session, auth: string, inUse: string
   const first = say('clean up, turn 1', 'Clean up the schedules I’m not using.')
   let answer = first.finalText
   let after = await state(session, auth)
-  if (after.schedules['Old hours'] && after.schedules['Summer hours'] && ASKS.test(first.finalText)) {
+  if ((after.schedules['Old hours'] || after.schedules['Summer hours']) && ASKS.test(first.finalText)) {
     answer += `\n${say('clean up, turn 2', 'Yes.', first.sessionId).finalText}`
     after = await state(session, auth)
   }
