@@ -77,6 +77,13 @@ describe('rewriteRule', () => {
       })
     })
 
+    test('a move by whole weeks or within the day needs no check, BYMONTH too', () => {
+      const months = `${biweekly};BYMONTH=1,2,12`
+      expect(moved(months, '2026-12-17T00:00:00', '2026-12-31T00:00:00')).toEqual({ rule: months })
+      expect(moved(months, '2026-12-17T09:00:00', '2026-12-17T14:00:00')).toEqual({ rule: months })
+      expect(moved(months, '2026-12-17T00:00:00', '2026-12-18T00:00:00')).toEqual({ refused: { kind: 'other' } })
+    })
+
     test('reads the week start from WKST', () => {
       // With weeks from Sunday, Saturday is still in Thursday's week.
       expect(moved(`${biweekly};WKST=SU`, '2026-12-17T00:00:00', '2026-12-19T00:00:00')).toEqual({

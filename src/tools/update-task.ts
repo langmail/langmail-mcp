@@ -102,9 +102,10 @@ export const updateTaskInput = z.object({
     .describe(
       'Required to change the due date of a repeating task: "this" moves only its open occurrence, which ' +
         'becomes a task of its own, and the series goes on as before; "this-and-following" moves it and every ' +
-        'later one, so "every Thursday" becomes "every Monday". If the user did not say which, ask them. ' +
-        'Every other change in a "this" call applies to that occurrence only. Not needed on the series’ last ' +
-        'occurrence (its repeat rule ends there): that one moves either way, and the task stops repeating.'
+        'later one, so "every Thursday" becomes "every Monday". Every other change in a "this" call applies to ' +
+        'that occurrence only. If the user did not say which, leave it out: the series’ last occurrence then ' +
+        'moves and the task stops repeating, and any other is left as it was, with a result that says to ask ' +
+        'the user.'
     ),
   priority: z
     .enum(['high', 'medium', 'low', NONE])
@@ -264,13 +265,16 @@ const repeatingRefusal = (id: string, outcome: Extract<UpdateOutcome, { kind: 'r
       )
     case 'last':
       return (
-        `This is the last occurrence in the repeat rule of ${task}, so there is no series left to keep: ` +
-        `occurrences: "this-and-following" moves it. ${NOTHING}`
+        `This is the last occurrence in the repeat rule of ${task}; only added dates follow it, so moving it ` +
+        `alone would leave no rule to repeat by: occurrences: "this-and-following" moves it. ${NOTHING}`
       )
     case 'rule':
       return `The series of ${task} cannot be moved to that date: ${ruleReason(outcome.rule)}. ${NOTHING} ${otherwise(outcome)}`
     case 'until':
-      return `The new date is too far after the end of ${task} to move the end with it. ${NOTHING} ${otherwise(outcome)}`
+      return (
+        `The series of ${task} cannot be moved to that date within its end date: the moved series would not ` +
+        `have its next occurrence there. ${NOTHING} ${otherwise(outcome)}`
+      )
     case 'before-done':
       return `The new date is on or before an occurrence of ${task} that is ticked off already. ${NOTHING} ${otherwise(outcome)}`
     default:
@@ -549,8 +553,9 @@ const applyChange = async (deps: UpdateTaskDeps, a: Apply): Promise<ToolResult> 
     )
   }
   const base = { alerts: plan.outcome.alerts, id, located, title: plan.outcome.title }
+  // Where new objects go: the list the task ends up in.
+  const list = dest ?? located.list
   if (split) {
-    const list = dest ?? located.list
     const failed = await writeSplit(deps, token, located, list, plan, id)
     if (failed) {
       return failed
@@ -558,9 +563,7 @@ const applyChange = async (deps: UpdateTaskDeps, a: Apply): Promise<ToolResult> 
     return textResult(resultText(args, { ...base, split: { ...split, list } }, dest, { now, timeZone }))
   }
   const fieldsChanged = changesFields(args)
-  const failed = fieldsChanged
-    ? await writeChange(deps, { index, list: located.list, located, plan, token })
-    : undefined
+  const failed = fieldsChanged ? await writeChange(deps, { index, list, located, plan, token }) : undefined
   if (failed) {
     return failed
   }
@@ -601,7 +604,7 @@ const writeChange = async (deps: UpdateTaskDeps, w: RecordsWrite): Promise<ToolR
 
 // The series' last occurrence made a one-off: the records of the occurrences
 // ticked off are written first (one already there, say from complete_tasks, is
-// left as it is), then the task. Should the server refuse the task, the new
+// left as it is), in the list the task ends up in, then the task. Should the server refuse the task, the new
 // records are deleted again, so they never show twice; should an exchange
 // break off, what was written is kept. Undefined when all were written.
 const writeWithRecords = async (deps: UpdateTaskDeps, w: RecordsWrite): Promise<ToolResult | undefined> => {
@@ -610,6 +613,9 @@ const writeWithRecords = async (deps: UpdateTaskDeps, w: RecordsWrite): Promise<
     const results = await Promise.allSettled(urls.map((url) => deps.deleteTask({ token: w.token, url })))
     return results.every((r) => r.status === 'fulfilled')
   }
+  const leftBehind =
+    'The server refused the change, but the records of the occurrences ticked off written before could not ' +
+    'all be deleted again: they now show twice. The user can delete them in their task app.'
   const broke =
     'Writing the records of the occurrences ticked off broke off and may or may not have happened. Check with ' +
     'list_tasks (status: "completed") before trying again: a record listed twice can be deleted in the task app.'
@@ -620,10 +626,10 @@ const writeWithRecords = async (deps: UpdateTaskDeps, w: RecordsWrite): Promise<
     try {
       urls.push(await deps.createTask({ calendarUrl: w.list.url, ical: record.ical, token: w.token }))
     } catch (err) {
-      if (err instanceof CalDavError && (await undo())) {
-        return errorResult(REFUSED)
+      if (!(err instanceof CalDavError)) {
+        return errorResult(broke)
       }
-      return errorResult(broke)
+      return (await undo()) ? errorResult(REFUSED) : errorResult(leftBehind)
     }
   }
   const task = await put(deps, w.token, w.located, w.plan.update ?? '')
@@ -637,12 +643,7 @@ const writeWithRecords = async (deps: UpdateTaskDeps, w: RecordsWrite): Promise<
         'the task app.'
     )
   }
-  return (await undo())
-    ? errorResult(REFUSED)
-    : errorResult(
-        'The server refused the change, but the records of the occurrences ticked off were written, and some ' +
-          'could not be deleted again: they now show twice. The user can delete them in their task app.'
-      )
+  return (await undo()) ? errorResult(REFUSED) : errorResult(leftBehind)
 }
 
 // `occurrences: "this"`: the occurrence written as a task of its own first,
@@ -729,8 +730,9 @@ export const registerUpdateTask = (
         'and remindAt take "none" to remove them, and notes: "" clears the notes. For a repeating task a ' +
         'change applies to the whole series, except a new due date, which needs occurrences: "this" for only the ' +
         'open occurrence ("push this week’s to Monday"), "this-and-following" for it and every later one ' +
-        '("Mondays from now on"); if the user did not say which, ask them, unless it is the series’ last ' +
-        'occurrence, which moves without it. The result names what changed and the list the task is in. To ' +
+        '("Mondays from now on"); if the user did not say which, leave occurrences out: the series’ last ' +
+        'occurrence moves without it, and otherwise the result says to ask the user. The result names what ' +
+        'changed and the list the task is in. To ' +
         'tick a task off, use complete_tasks. Something on the calendar, such as an appointment, is a calendar ' +
         'event: change it with update_calendar_event. Nobody is notified.',
       inputSchema: updateTaskInput,

@@ -321,6 +321,38 @@ describe('planUpdate', () => {
         expect(taskEntries(todos, 'open', ZONE).map((e) => e.id)).toEqual(['sync#2026-12-14'])
       })
 
+      test('a whole-day series’ UTC end is read as its date in the account’s zone', () => {
+        // Three Thursdays to the 31st, written by an app east of UTC.
+        const ical = todo(
+          'UID:sync',
+          'SUMMARY:Sync',
+          'DUE;VALUE=DATE:20261217',
+          'RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261230T230000Z'
+        )
+        const result = following(ical, { date: '2026-12-21' }, {}, 'sync')
+        expect(result.outcome).toMatchObject({ endMoved: '2027-01-04' })
+        // Written as a date, as RFC 5545 asks for a series of whole days.
+        expect(result.update).toContain('UNTIL=20270104')
+      })
+
+      test('an end it cannot reach is refused, offering this', () => {
+        // The open occurrence is the second of more than a thousand left.
+        const ical = calendar(
+          'BEGIN:VTODO',
+          'UID:sync',
+          'SUMMARY:Sync',
+          'DUE;VALUE=DATE:20261209',
+          'RRULE:FREQ=DAILY;UNTIL=20300101',
+          'END:VTODO',
+          'BEGIN:VTODO',
+          'UID:sync',
+          'RECURRENCE-ID;VALUE=DATE:20261209',
+          'STATUS:COMPLETED',
+          'END:VTODO'
+        )
+        expect(following(ical, { date: '2030-06-01' }, {}, 'sync').outcome).toMatchObject({ reason: 'until' })
+      })
+
       test('changed and skipped occurrences at the end move with it', () => {
         // Daily to the 20th, moved a day later: the old 19th becomes the 20th, the old 20th the 21st.
         const ical = calendar(
@@ -452,6 +484,34 @@ describe('planUpdate', () => {
           expect(out).toContain('RECURRENCE-ID;VALUE=DATE:20261210')
           expect(out).toContain('RECURRENCE-ID;VALUE=DATE:20270112')
           expect(open(out)).toEqual([['review#2026-12-22', '2026-12-22']])
+        })
+
+        test('a changed occurrence’s own times take the new type, its offset kept', () => {
+          const ical = calendar(
+            'BEGIN:VTODO',
+            'UID:sync',
+            'SUMMARY:Sync',
+            'DTSTART;TZID=Europe/Berlin:20261210T090000',
+            'DUE;TZID=Europe/Berlin:20261210T090000',
+            'RRULE:FREQ=WEEKLY;BYDAY=TH;COUNT=6',
+            'END:VTODO',
+            'BEGIN:VTODO',
+            'UID:sync',
+            'RECURRENCE-ID;TZID=Europe/Berlin:20261231T090000',
+            'DTSTART;TZID=Europe/Berlin:20270101T100000',
+            'DUE;TZID=Europe/Berlin:20270101T100000',
+            'END:VTODO'
+          )
+          // To whole days on Fridays: 31 December becomes 1 January, moved a day on to the 2nd.
+          const dates = followed(ical, { date: '2026-12-11' }, 'sync')
+          expect(dates).toContain(
+            'RECURRENCE-ID;VALUE=DATE:20270101\r\nDTSTART;VALUE=DATE:20270102\r\nDUE;VALUE=DATE:20270102'
+          )
+          // And back to times at 9.
+          const times = followed(dates, { at: new Date('2026-12-11T08:00:00Z'), timeZone: ZONE }, 'sync')
+          expect(times).toContain(
+            'RECURRENCE-ID;TZID=Europe/Berlin:20270101T090000\r\nDTSTART;TZID=Europe/Berlin:20270102T090000\r\nDUE;TZID=Europe/Berlin:20270102T090000'
+          )
         })
 
         test('a UTC value turns into its date in the series’ zone', () => {

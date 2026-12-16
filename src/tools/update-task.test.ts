@@ -518,6 +518,15 @@ describe('update_task', () => {
         expect(task?.recurrence).toBeUndefined()
       })
 
+      test('with a list, the records go to the list the task moves to', async () => {
+        const f = fixture()
+        plants(f)
+        await run(f.deps, { due: '2026-12-21', id: 'plants', list: 'Work' })
+        expect(f.writes[0]).toBe(`create ${WORK.url}`)
+        expect(f.stored('plants#2026-12-12')[0]?.list).toBe(WORK.url)
+        expect(f.stored('plants')[0]?.list).toBe(WORK.url)
+      })
+
       test('a record that is there already is left as it is', async () => {
         const f = fixture()
         plants(f)

@@ -607,8 +607,21 @@ const mappedOverride = (o: Stored, m: Mapping): Component | null | undefined => 
     'RECURRENCE-ID',
     (l) => `${keptHead(lineHead(l), m)}:${placedValue(lineValue(l), at.to, m)}`
   )
+  const retyped = m.retyped
   for (const name of ['DTSTART', 'DUE'] as const) {
-    c = withLine(c, name, (l) => `${lineHead(l)}:${shiftedValue(lineValue(l), wallBy, by)}`)
+    c = withLine(c, name, (l) => {
+      if (!retyped) {
+        return `${lineHead(l)}:${shiftedValue(lineValue(l), wallBy, by)}`
+      }
+      // A new type: a date or a new time of day moves by whole days, a
+      // floating time by as much as the occurrence; then it takes the type.
+      const days =
+        wallMs(new Date(at.to).toISOString().slice(0, 10)) - wallMs(new Date(at.from).toISOString().slice(0, 10))
+      const raw = lineValue(l)
+      const timeOnly = !retyped.allDay && (isoOf(raw) ?? '').length > 10
+      const shifted = timeOnly ? shiftedValue(raw, wallBy, by) : shiftedValue(raw, days, days)
+      return `${headIn(lineHead(l), retyped)}:${convertedValue(shifted, m.anchor, retyped, m.timeZone)}`
+    })
   }
   return c
 }
@@ -626,7 +639,8 @@ const openSlot = (master: Stored, step: OpenStep): Slot => {
 
 // The rule's occurrences from `fromWall` to its end, for a series starting at
 // `anchorWall`; at most MAX_MAPPED. ruleWalls leaves a UTC UNTIL to the
-// caller, as the walk in tasks.ts does.
+// caller, which reads it as the walk in tasks.ts does: for a series of whole
+// days, as the date it is in the account's zone.
 const wallsToEnd = (
   rule: string,
   anchorWall: number,
@@ -634,7 +648,11 @@ const wallsToEnd = (
   anchor: TaskTime,
   timeZone: string
 ): number[] => {
-  const until = splitUtcUntil(rule).until?.getTime() ?? Number.POSITIVE_INFINITY
+  const utc = splitUtcUntil(rule).until
+  let until = utc?.getTime() ?? Number.POSITIVE_INFINITY
+  if (utc && anchor.allDay) {
+    until = wallMs(toWallClockIso(utc, timeZone).slice(0, 10))
+  }
   return ruleWalls(rule, anchorWall, fromWall).filter((w) => occurrenceKey(w, anchor, timeZone) <= until)
 }
 
@@ -948,8 +966,9 @@ const wallOfKey = (key: number, anchor: TaskTime): number => {
   return key
 }
 
-// Whether the open occurrence is the series' last: no later one in the rule,
-// and no added date (RDATE) after it.
+// Whether the open occurrence is the series' last: no later open one in the
+// rule (skipped and ticked-off ones are over), and no added date (RDATE)
+// after it.
 const isLast = (master: Stored, step: OpenStep, timeZone: string): boolean => {
   if (step.following) {
     return false
@@ -965,7 +984,6 @@ const isLast = (master: Stored, step: OpenStep, timeZone: string): boolean => {
   )
 }
 
-const SERIES_DROPS = ['RRULE', 'EXDATE', 'RDATE']
 // The master's own lines the one-off keeps (occurrenceTask leaves them out):
 // the open occurrence's override wins for its progress.
 const KEPT = ['UID', 'CREATED', 'SEQUENCE', 'DTSTAMP', 'LAST-MODIFIED']
@@ -987,11 +1005,7 @@ const planLast = (cal: StoredCalendar, master: Stored, all: Stored[], step: Open
     ...KEPT.map((name) => [name, line(name, [master])]),
     ...PROGRESS.map((name) => [name, line(name, [source, master])]),
   ])
-  const oneOff = withProperties(task, {
-    ...dates,
-    ...kept,
-    ...Object.fromEntries(SERIES_DROPS.map((n) => [n, null])),
-  })
+  const oneOff = withProperties(task, { ...dates, ...kept })
   const others = cal.components.filter((c) => c.name !== 'VTODO')
   const ical = serializeCalendar({ ...cal, components: [...others, oneOff] })
   const { occurrences: _, ...changes } = p.changes

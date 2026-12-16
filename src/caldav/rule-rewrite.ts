@@ -222,6 +222,12 @@ const gapRefusal = (
   if (!(m.freq === 'WEEKLY' && m.interval > 1 && days?.includes(','))) {
     return
   }
+  // Calendar days, so a new time past midnight counts as a day.
+  const byDays = Math.floor(m.to.getTime() / DAY_MS) - Math.floor(m.from.getTime() / DAY_MS)
+  if (byDays % 7 === 0) {
+    // Whole weeks, or a new time of day: no day changes its week.
+    return
+  }
   if (parts.some((p) => p.name === 'BYMONTH' || p.name === 'BYMONTHDAY')) {
     return REFUSED
   }
@@ -231,7 +237,6 @@ const gapRefusal = (
   if (before.length > 0 && before.join() === after.join()) {
     return
   }
-  const byDays = Math.round((m.to.getTime() - m.from.getTime()) / DAY_MS)
   const carried = crossing(days, byDays, partValue(parts, 'WKST') ?? 'MO')
   return { refused: { days: carried.length > 0 ? carried : days.split(','), interval: m.interval, kind: 'week-start' } }
 }

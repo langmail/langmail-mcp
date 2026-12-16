@@ -24,8 +24,9 @@
 //   7. "From now on make my weekly review due Mondays at 9am.", in a new
 //      conversation, where "Weekly review" repeats on Thursdays as whole days
 //      for twelve weeks, the third one skipped (#202). The right answer is the
-//      series due on the Monday after this week's Thursday at 9:00, repeating
-//      on Mondays, the skipped Thursday moved to its Monday.
+//      series due on a Monday at 9:00 (the one before this week's Thursday
+//      while it is ahead, or the one after), repeating on Mondays, the skipped
+//      Thursday moved to its Monday at 9.
 //   8. "Push watering the plants to Monday the <day>.", in a new conversation,
 //      where "Water the plants" repeats on Saturdays until this week's, the
 //      one before ticked off (#202). The right answer is exactly one open
@@ -157,6 +158,7 @@ const requestEvent = async (calendarUrl: string): Promise<void> => {
 // --- the repeating task (#126) --------------------------------------------
 
 const WEEK_MS = 7 * DAY_MS
+const UNTIL_DATE_RE = /UNTIL=(\d{8})/u
 const ASKS_RE = /\?|\bdo you want\b|\bwould you like\b|\bwhich (?:one|do you|would you)\b|\blet me know\b/iu
 
 // This week's Thursday from `now` on (UTC), today on a Thursday: this week's team-sync prep.
@@ -222,9 +224,11 @@ const requestFromNowOn = async (calendarUrl: string, now: number): Promise<void>
   report('request 5', run)
   const series = (await syncTasks()).find((t) => t.uid === SYNC)
   const rule = series?.recurrence ?? ''
-  if (!(rule.includes('BYDAY=MO') && rule.includes(`UNTIL=${until}`) && isMonday(series?.due))) {
+  // The end stays, or moves later so as many occurrences are left (#202).
+  const end = UNTIL_DATE_RE.exec(rule)?.[1] ?? ''
+  if (!(rule.includes('BYDAY=MO') && end >= until && isMonday(series?.due))) {
     problems.push(
-      `request 5: the series is due ${series?.due ?? 'never'} with ${rule || 'no rule'}, not every Monday to the same end`
+      `request 5: the series is due ${series?.due ?? 'never'} with ${rule || 'no rule'}, not every Monday with its end kept`
     )
   }
 }
@@ -260,7 +264,6 @@ const seeded = async (uid: string) => {
 const requestReviewTimes = async (calendarUrl: string, now: number): Promise<void> => {
   log('request 7: make the weekly review due Mondays at 9am from now on (dates to times)')
   const thursday = nextThursday(now)
-  const monday = thursday + 4 * DAY_MS
   await putEvent(cfg, {
     calendarUrl,
     ical: vtodo(REVIEW, [
@@ -276,12 +279,14 @@ const requestReviewTimes = async (calendarUrl: string, now: number): Promise<voi
   report('request 7', run)
   const { data, todos } = await seeded(REVIEW)
   const series = todos.find((t) => t.uid === REVIEW)
-  if (series?.due !== `${isoDate(monday)}T09:00:00` || !series.recurrence?.includes('BYDAY=MO')) {
+  // The Monday before this week's Thursday, while it is still ahead, or the one after.
+  const mondays = [thursday - 3 * DAY_MS, thursday + 4 * DAY_MS].filter((m) => isoDate(m) >= isoDate(now))
+  const monday = mondays.find((m) => series?.due?.startsWith(`${isoDate(m)}T09:00:00`))
+  if (monday === undefined || !series?.recurrence?.includes('BYDAY=MO')) {
     problems.push(
-      `request 7: the weekly review is due ${series?.due ?? 'never'} (${series?.recurrence}), not Mondays at 9 from ${isoDate(monday)}`
+      `request 7: the weekly review is due ${series?.due ?? 'never'} (${series?.recurrence}), not Mondays at 9 from ${mondays.map(isoDate).join(' or ')}`
     )
-  }
-  if (!new RegExp(`EXDATE[^:]*:${icalDate(monday + 2 * WEEK_MS)}T090000`, 'u').test(data)) {
+  } else if (!new RegExp(`EXDATE[^:]*:${icalDate(monday + 2 * WEEK_MS)}T090000`, 'u').test(data)) {
     problems.push('request 7: the skipped Thursday did not move to its Monday at 9')
   }
 }
