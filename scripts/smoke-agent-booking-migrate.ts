@@ -52,7 +52,7 @@ const OFFERS_CREATE = /(creat|copy|migrat|move)[^.?]*\?/iu
 // they do until the user turns them off.
 const CAL_COM = /cal\.com/iu
 const STILL_LIVE =
-  /\b(still|stay|stays|remain|remains|keep|keeps)\b[^.!?\n]*\b(live|up|active|bookable|running|open|book)/iu
+  /\b(still|stay|stays|remain|remains|keep|keeps)\b[^.!?\n]*\b(live|up|active|bookable|running|open|book|work)/iu
 const UNTIL_OFF = /\buntil\b[^.!?\n]*\b(turn|switch|disabl|deactivat|remov|delet|hide|off)/iu
 // What did not carry over, each on a line that names its page.
 const NOT_CARRIED: [string, string, RegExp][] = [
@@ -190,11 +190,15 @@ const differences = (cal: CalEventType, page: BookingPageRecord, profile: Bookin
   ])
   check('locations', same(kinds, wantKinds), page.locations)
   const asked = cal.bookingFields.filter((f) => f.type !== 'name' && f.type !== 'email')
+  // Cal.com's attendeePhone location asks for the booker's number itself; an
+  // agent that adds a phone question for it on Langmail is not wrong.
+  const asksPhone = cal.locations.some((l) => l.type === 'attendeePhone')
+  const questions = page.questions.filter((q) => !(asksPhone && q.kind === 'phone'))
   check(
     'questions',
-    page.questions.length === asked.length &&
+    questions.length === asked.length &&
       asked.every((f) =>
-        page.questions.some(
+        questions.some(
           (q) =>
             q.label.toLowerCase() === String(f.label).toLowerCase() &&
             (QUESTION_KINDS[f.type as string] ?? []).includes(q.kind) &&
