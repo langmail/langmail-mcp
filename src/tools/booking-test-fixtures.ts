@@ -14,6 +14,7 @@ import {
   type BookingSetResult,
   type BookingStatusChange,
   type BookingsFilter,
+  type VideoProviderRecord,
 } from '../jmap/index.ts'
 import { type BookingDeps } from './booking-common.ts'
 
@@ -32,7 +33,8 @@ export const page = (over: Partial<BookingPageRecord> = {}): BookingPageRecord =
   name: 'Intro call',
   noticeMs: 14_400_000,
   privateLinks: [],
-  questions: [{ key: 'topic', label: 'What is it about?' }],
+  locations: [],
+  questions: [{ key: 'topic', kind: 'shortText', label: 'What is it about?', options: [], raw: {}, required: false }],
   requireApproval: false,
   schedule: null,
   slug: 'intro-call',
@@ -79,7 +81,8 @@ const createdRecord = (create: BookingPageCreate, id: string, paused: boolean): 
     maxPerWeek: create.settings.maxPerWeek ?? null,
     name: create.name,
     noticeMs: create.settings.noticeMs === undefined ? 14_400_000 : create.settings.noticeMs,
-    questions: [],
+    locations: create.locations ?? [],
+    questions: create.questions ?? [],
     requireApproval: create.requireApproval ?? false,
     schedule: create.schedule ?? null,
     slug: create.slug,
@@ -100,11 +103,13 @@ const updatedRecord = (record: BookingPageRecord, update: BookingPageUpdate): Bo
     description: pick(update.description, record.description),
     durations: pick(update.durationsMs, record.durations),
     enabled: pick(update.enabled, record.enabled),
+    locations: pick(update.locations, record.locations),
     maxPerDay: pick(s.maxPerDay, record.maxPerDay),
     maxPerMonth: pick(s.maxPerMonth, record.maxPerMonth),
     maxPerWeek: pick(s.maxPerWeek, record.maxPerWeek),
     name: pick(update.name, record.name),
     noticeMs: pick(s.noticeMs, record.noticeMs),
+    questions: pick(update.questions, record.questions),
     requireApproval: pick(update.requireApproval, record.requireApproval),
     schedule: pick(update.schedule, record.schedule),
     slug: pick(update.slug, record.slug),
@@ -151,6 +156,8 @@ export interface FakeBookingOptions {
   timeZone?: string | null
   // Stalwart's answer per page id; left out, the page is updated.
   updateOutcome?: (id: string) => BookingSetOutcome | undefined
+  // The account's video providers; left out, none.
+  videoProviders?: VideoProviderRecord[]
   writes?: BookingWrites
 }
 
@@ -261,4 +268,5 @@ export const fakeBookingDeps = (
     }
     return Promise.resolve(options.profileError ?? null)
   },
+  videoProviders: () => Promise.resolve(options.videoProviders ?? []),
 })
