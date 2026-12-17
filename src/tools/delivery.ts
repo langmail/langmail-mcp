@@ -20,14 +20,14 @@ const NO_LINKS =
   "this server makes no links (MCP_LINKS is off, or auto on a loopback address), so no link can carry a file between it and the user's computer."
 
 // No link would open and no folder is shared. `alternative` is the other
-// way to the user's goal, as a sentence. A download names the shared folder;
-// an upload names the links, since the folder takes no uploads.
+// way to the user's goal, as a sentence. Both name the shared folder, which
+// takes downloads and uploads; an upload names the links too.
 export const noLinksResult = (done: 'replaced' | 'saved' | 'uploaded', alternative: string): ToolResult =>
   errorResult(
     `Nothing was ${done}: ${NO_LINKS} ` +
       (done === 'saved'
         ? 'The user can set MCP_SHARED_DIR to a folder they share with this server and restart it, so files are saved there. '
-        : "The user can set MCP_LINKS to on where their computer reaches this server's port and restart it; MCP_SHARED_DIR shares a folder for downloads only. ") +
+        : "The user can set MCP_SHARED_DIR to a folder they share with this server and restart it, so files are read from there, or set MCP_LINKS to on where their computer reaches this server's port. ") +
       alternative
   )
 

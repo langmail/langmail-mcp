@@ -171,7 +171,8 @@ export interface McpHandlerConfig {
   // Ignored in self-hosted mode, which records no activity.
   recordAgentActivity: RecordAgentActivity
   // A self-hosted server's shared folder (MCP_SHARED_DIR): the download tools
-  // save files there instead of minting links.
+  // save files there and the upload tools read them from there, instead of
+  // minting links.
   sharedFolder?: SharedFolder
   stalwartUrl: string
   // Shared with the /attachments/:token route: the tool mints, the route redeems.
@@ -213,7 +214,13 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   }
   const downloadAttachmentDeps = makeDownloadAttachmentDeps(jmapLive, cfg.tickets, cfg.publicUrl, delivery)
   const downloadEmailDeps = makeDownloadEmailDeps(jmapLive, cfg.tickets, cfg.publicUrl, delivery)
-  const uploadAttachmentsDeps = makeUploadAttachmentsDeps(jmapLive, cfg.uploadTickets, cfg.publicUrl, links)
+  const uploadAttachmentsDeps = makeUploadAttachmentsDeps(
+    jmapLive,
+    cfg.uploadTickets,
+    cfg.publicUrl,
+    links,
+    cfg.sharedFolder
+  )
   const unsubscribeDeps = makeUnsubscribeDeps(jmapLive)
   const previewEmailDeps = makePreviewEmailDeps(jmapLive, cfg.tickets, cfg.imageTokens, cfg.publicUrl, links)
   // CalDAV tools discover against the same Stalwart base; tsdav follows
@@ -280,7 +287,14 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const downloadFilesDeps = { delivery, files, mintTicket: cfg.tickets.mint, publicUrl: cfg.publicUrl }
   // upload_files and replace_file mint into the same upload ticket store as
   // upload_attachments; the /attachments/uploads/:token route redeems both.
-  const fileUploadDeps = { files, links, mintUploadTicket: cfg.uploadTickets.mint, publicUrl: cfg.publicUrl }
+  // With a shared folder they read the file from it instead.
+  const fileUploadDeps = {
+    files,
+    links,
+    mintUploadTicket: cfg.uploadTickets.mint,
+    publicUrl: cfg.publicUrl,
+    ...(cfg.sharedFolder ? { sharedFolder: cfg.sharedFolder } : {}),
+  }
   // delete_files' confirmation codes, minted by its preview: one store for
   // every server this factory makes, so a confirming request finds them.
   const deleteFilesDeps = { codes: createDeleteCodeStore<DeleteBinding>(), files }

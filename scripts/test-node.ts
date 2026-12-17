@@ -21,6 +21,7 @@ const TEST_FILES = [
   ),
   path.join(ROOT, 'src/files/extract.test.ts'),
   path.join(ROOT, 'src/shared-folder/save.test.ts'),
+  path.join(ROOT, 'src/shared-folder/read.test.ts'),
   path.join(ROOT, 'src/email-render/image-proxy-tls.test.ts'),
   path.join(ROOT, 'src/email-render/embed-images.test.ts'),
 ]

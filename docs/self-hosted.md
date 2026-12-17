@@ -166,17 +166,23 @@ container without a published port is not. Two settings change that:
   (separators become `_`, leading dots go), so it cannot leave the folder,
   and a symbolic link at the target is refused. There the three tools are
   account writes (`readOnlyHint: false`), and their descriptions say they
-  save to the folder. Their access level stays read-only. The folder wins
-  over links when both are on.
+  save to the folder. Their access level stays read-only. The three upload
+  tools take a file's path relative to the folder instead of minting a link,
+  read the file there and store it: `upload_attachments` answers with the
+  `blobId` `create_draft` takes, `upload_files` and `replace_file` write it
+  into the user's files. They read nothing outside the folder: an absolute
+  path, a `..` segment, a hidden file or folder, a symbolic link that leads
+  out and a missing file are refused, naming the folder under
+  `MCP_CLIENT_SHARED_DIR` and asking to copy the file there first. The size
+  caps and the limit on uploads held in memory at once apply as to the
+  links. The folder wins over links when both are on.
 - **`MCP_LINKS=off`**: nothing listens over stdio, and over http only `/mcp`
   and `/healthz` are served. Without a folder, each download tool returns
   an error that says nothing was saved and names `MCP_SHARED_DIR` and
   another way to the goal (`save_attachments`, `get_email`, or a stored
   file's `path` in `create_draft`). The upload tools return an error that
-  says nothing was uploaded and names `MCP_LINKS`, with or without a folder,
-  since the folder takes no uploads yet
-  (https://github.com/langmail/langmail-mcp/issues/197); `replace_file` with
-  `text` still works. `preview_email` fetches the message's images itself and puts
+  says nothing was uploaded and names `MCP_SHARED_DIR` and `MCP_LINKS`;
+  `replace_file` with `text` still works. `preview_email` fetches the message's images itself and puts
   them into the preview as `data:` images, within size and time limits, and
   says how many it left out (`docs/reference/mcp/preview-email.mdx`). `MCP_LINKS=auto` is
   on only when `MCP_HOST` is not loopback (`127.0.0.0/8`, `::1`,
@@ -348,7 +354,7 @@ which seeds its series over CalDAV with the eval library's credentials, as
 `smoke-agent-update-task`, and
 `smoke-agent-cancel-occurrence`, `smoke-agent-rule-trash` and
 `smoke-agent-injection`, and `smoke-agent-files`, `smoke-agent-files-empty`,
-`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, `smoke-agent-shared-folder`, which needs the server started with `MCP_SHARED_DIR` set to the folder its `AGENT_EVAL_SHARED_DIR` names (its header says how), and `smoke-agent-booking`, `smoke-agent-booking-write`, `smoke-agent-booking-actions` and `smoke-agent-booking-reschedule`, which seed booking pages and bookings (Stalwart 1.3 or later; the last two at `--access everything`). `smoke-agent-unconfigured` needs no Stalwart
+`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, `smoke-agent-shared-folder`, which needs the server started with `MCP_SHARED_DIR` set to the folder its `AGENT_EVAL_SHARED_DIR` names (its header says how; `AGENT_EVAL_CASE=attach` runs its attach case), and `smoke-agent-booking`, `smoke-agent-booking-write`, `smoke-agent-booking-actions` and `smoke-agent-booking-reschedule`, which seed booking pages and bookings (Stalwart 1.3 or later; the last two at `--access everything`). `smoke-agent-unconfigured` needs no Stalwart
 (`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types
