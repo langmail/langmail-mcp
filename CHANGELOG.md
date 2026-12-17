@@ -1,3 +1,52 @@
+# [3.0.0](https://github.com/langmail/langmail-mcp/compare/v2.1.0...v3.0.0) (2026-12-16)
+
+### Bug Fixes
+
+* **auth:** name Better Auth's issuer as the authorization server ([#220](https://github.com/langmail/langmail-mcp/issues/220)) ([e17cdcb](https://github.com/langmail/langmail-mcp/commit/e17cdcbe3ee93a0d90c5e25b7fc00ebe6d7977ac)), closes [langmail/platform#1707](https://github.com/langmail/platform/issues/1707)
+
+### BREAKING CHANGES
+
+* **auth:** /.well-known/oauth-authorization-server on the MCP server
+  answers 404. Clients find the authorization server through
+  /.well-known/oauth-protected-resource (RFC 9728), as the MCP spec has
+  required since 2025-06-18.
+
+# [2.1.0](https://github.com/langmail/langmail-mcp/compare/v2.0.0...v2.1.0) (2026-12-16)
+
+### Features
+
+* **booking:** agents set where a booked meeting happens and what the page asks ([#218](https://github.com/langmail/langmail-mcp/issues/218)) ([6ffccba](https://github.com/langmail/langmail-mcp/commit/6ffccbaa565ca164e5e30b1411c6a7735e541877)), closes [#189](https://github.com/langmail/langmail-mcp/issues/189)
+
+# [2.0.0](https://github.com/langmail/langmail-mcp/compare/v1.5.0...v2.0.0) (2026-12-16)
+
+### Features
+
+* **self-hosted:** send the app password only over TLS, with ML-KEM where the runtime has it ([#217](https://github.com/langmail/langmail-mcp/issues/217)) ([073444e](https://github.com/langmail/langmail-mcp/commit/073444efd6edbd3a2e3027a3de5eecff8b79561e)), closes [#186](https://github.com/langmail/langmail-mcp/issues/186)
+
+### BREAKING CHANGES
+
+* **self-hosted:** the package now needs Node 22.20 or later, or 24.5 or
+  later (not 23), or Bun 1.4.1 or later; and an http:// STALWART_URL on a
+  host other than loopback stops the start unless
+  STALWART_ALLOW_INSECURE_HTTP=1 or --allow-insecure-http is set.
+
+# [1.5.0](https://github.com/langmail/langmail-mcp/compare/v1.4.0...v1.5.0) (2026-12-16)
+
+### Features
+
+* **tasks:** move a repeating task's last occurrence, past its end, and between dates and times ([#214](https://github.com/langmail/langmail-mcp/issues/214)) ([a980912](https://github.com/langmail/langmail-mcp/commit/a980912efb57939587047f158398581621bcc54e)), closes [#202](https://github.com/langmail/langmail-mcp/issues/202) [#202](https://github.com/langmail/langmail-mcp/issues/202)
+
+# [1.4.0](https://github.com/langmail/langmail-mcp/compare/v1.3.0...v1.4.0) (2026-12-16)
+
+### Bug Fixes
+
+* **tasks:** list tasks Stalwart stores without an .ics name ([#212](https://github.com/langmail/langmail-mcp/issues/212)) ([6b88d00](https://github.com/langmail/langmail-mcp/commit/6b88d0000256de3d37630ba354171c516f54d89b)), closes [#180](https://github.com/langmail/langmail-mcp/issues/180)
+
+### Features
+
+* **booking:** agents move bookings and ask bookers for another time ([#210](https://github.com/langmail/langmail-mcp/issues/210)) ([c6c9169](https://github.com/langmail/langmail-mcp/commit/c6c91694f441e3d1e6df63fd3deee81248c8d21c)), closes [#172](https://github.com/langmail/langmail-mcp/issues/172)
+* **self-hosted:** previews without links show the email's images ([#211](https://github.com/langmail/langmail-mcp/issues/211)) ([c0ca17f](https://github.com/langmail/langmail-mcp/commit/c0ca17f1e743b1758a7482a458e63cd7cb41c0da)), closes [#196](https://github.com/langmail/langmail-mcp/issues/196)
+
 # [1.3.0](https://github.com/langmail/langmail-mcp/compare/v1.2.0...v1.3.0) (2026-12-16)
 
 ### Features

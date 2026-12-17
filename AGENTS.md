@@ -24,11 +24,7 @@ What `WORKFLOW.md` and the shared skills need to know about this repository.
   `langmail/platform#123`.
   A defect in Stalwart or another dependency is a file under
   `docs/upstream/` (Upstream defects).
-- **Priorities:** No list here: every issue is for now until the maintainer
-  says otherwise. Triage closes a `needs-info` issue as not planned once it
-  has had no reply for 14 days since it started waiting (the latest of the
-  comment that asked, the label, a reopening and the latest reply), unless
-  it is `urgent` or assigned.
+- **Priorities:** Nothing beyond `PRIO.md`.
 - **Scope:** No backwards compatibility inside the code: break internal APIs
   freely and delete old code. A change that breaks what an MCP client or a
   package user sees is a breaking change and gets a `BREAKING CHANGE:`
@@ -85,7 +81,7 @@ base) that runs the TypeScript from source. `src/index.ts` may use Bun APIs
 (`Bun.serve`).
 
 The **self-hosted server** also ships as the `langmail-mcp` npm package, which
-runs under Node (`engines`: 22.12 or later, not 23) and Bun: `npx
+runs under Node (`engines`: 22.20 or later, or 24.5 or later, not 23) and Bun: `npx
 langmail-mcp`, or `bunx --bun langmail-mcp`. Code it reaches calls no Bun API
 at runtime:
 
