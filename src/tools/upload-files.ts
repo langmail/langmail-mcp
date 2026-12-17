@@ -19,7 +19,7 @@ import { z } from 'zod'
 import { processUploadBudget, type UploadBudget } from '../attachments/upload.ts'
 import { type FileUploadTicketInput, UPLOAD_TICKET_TTL_MINUTES } from '../attachments/upload-tickets.ts'
 import { filesFailure } from '../files/format.ts'
-import { displayPath, urlOf } from '../files/paths.ts'
+import { displayPath, PathError, urlOf } from '../files/paths.ts'
 import { type FilesClient, FilesError, MAX_FILE_BYTES, MAX_FILE_MB, unansweredWrite } from '../files/webdav.ts'
 import { contentTypeFor, nameProblem, quotaProblem, resolveFolder } from '../files/write.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
@@ -199,6 +199,44 @@ export const uploadFiles = async (
   }
 }
 
+// One file of the folder form: read from the shared folder and written to
+// `target` in the user's files. A failure of the user's file storage (quota
+// check, login) is thrown for filesFailure, since it is not the folder's.
+const saveFolderFile = async (
+  deps: UploadFilesDeps & { sharedFolder: SharedFolder },
+  authorization: string,
+  file: UploadFolderFilesArgs['files'][number],
+  target: string[]
+): Promise<{ saved: string } | { refused: string }> => {
+  const path = displayPath(target)
+  try {
+    return await withFolderFile<{ saved: string } | { refused: string }>(
+      deps.sharedFolder,
+      file.path,
+      { maxBytes: MAX_FILE_BYTES, what: "a file in the user's files" },
+      deps.budget ?? processUploadBudget,
+      async ({ bytes }) => {
+        const full = await quotaProblem(deps.files, authorization, bytes.byteLength)
+        if (full) {
+          return { refused: `${path}: ${full}` }
+        }
+        const type = contentTypeFor(target.at(-1) ?? '', { mimeType: file.mimeType })
+        try {
+          await deps.files.write(authorization, target, bytes, { condition: { create: true }, contentType: type })
+        } catch (error) {
+          return { refused: error instanceof FilesError ? error.message : unansweredWrite(path, 'no answer') }
+        }
+        return { saved: `${file.path} → ${path} (${type}, ${formatSize(bytes.byteLength)})` }
+      }
+    )
+  } catch (error) {
+    if (error instanceof FilesError || error instanceof PathError) {
+      throw error
+    }
+    return { refused: `${file.path}: ${folderReadFailureText(error)}` }
+  }
+}
+
 // The folder form: read each file from the shared folder and write it into
 // the user's files, never replacing one. Per file: a refused file is named,
 // the rest are stored; only a batch where nothing was stored is an error.
@@ -236,38 +274,13 @@ export const uploadFolderFiles = async (
         )
         continue
       }
-      try {
-        const line = await withFolderFile<{ saved: string } | { refused: string }>(
-          deps.sharedFolder,
-          file.path,
-          { maxBytes: MAX_FILE_BYTES, what: "a file in the user's files" },
-          deps.budget ?? processUploadBudget,
-          async ({ bytes }) => {
-            const full = await quotaProblem(deps.files, authorization, bytes.byteLength)
-            if (full) {
-              return { refused: `${path}: ${full}` }
-            }
-            const type = contentTypeFor(name, { mimeType: file.mimeType })
-            try {
-              await deps.files.write(authorization, [...at, name], bytes, {
-                condition: { create: true },
-                contentType: type,
-              })
-            } catch (error) {
-              return { refused: error instanceof FilesError ? error.message : unansweredWrite(path, 'no answer') }
-            }
-            return { saved: `${file.path} → ${path} (${type}, ${formatSize(bytes.byteLength)})` }
-          }
-        )
-        if ('saved' in line) {
-          // Two files of the same name in one call: the second is refused.
-          taken.add(name)
-          saved.push(line.saved)
-        } else {
-          refused.push(line.refused)
-        }
-      } catch (error) {
-        refused.push(`${file.path}: ${folderReadFailureText(error)}`)
+      const line = await saveFolderFile(deps, authorization, file, [...at, name])
+      if ('saved' in line) {
+        // Two files of the same name in one call: the second is refused.
+        taken.add(name)
+        saved.push(line.saved)
+      } else {
+        refused.push(line.refused)
       }
     }
     const notSaved = refused.length > 0 ? [`Not uploaded (${refused.length}):`, ...refused] : []

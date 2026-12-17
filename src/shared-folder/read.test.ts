@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -83,6 +84,15 @@ describe('withFolderFile', () => {
     assert.ok((await refusal('missing.pdf')).includes('/Users/ada/Shared/missing.pdf does not exist.'))
     assert.ok((await refusal('scans')).includes('"scans" is not a file.'))
     assert.ok((await refusal('.')).includes('names the folder itself'))
+  })
+
+  test('a named pipe is refused at once, not waited on', { skip: process.platform === 'win32' }, async () => {
+    execFileSync('mkfifo', [join(dir, 'pipe')])
+    try {
+      assert.ok((await refusal('pipe')).includes('"pipe" is not a file.'))
+    } finally {
+      rmSync(join(dir, 'pipe'))
+    }
   })
 
   test('a file over the cap is refused before it is read', async () => {

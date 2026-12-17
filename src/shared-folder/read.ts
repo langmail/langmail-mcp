@@ -42,6 +42,10 @@ const DRIVE_RE = /^[A-Za-z]:/u
 // O_NOFOLLOW is undefined on Windows; the post-open check covers the last
 // segment there too.
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0
+// A named pipe in the folder would block a plain open until a writer comes;
+// O_NONBLOCK opens it at once, and the isFile check then refuses it. It does
+// nothing for a regular file. Undefined on Windows, which has no FIFOs there.
+const NO_BLOCK = constants.O_NONBLOCK ?? 0
 
 // The refusal's tail: where the file has to be, and what to do.
 const copyFirst = (folder: SharedFolder): string =>
@@ -150,7 +154,7 @@ export const withFolderFile = async <T>(
   let handle: FileHandle
   try {
     // biome-ignore lint/suspicious/noBitwiseOperators: open(2) flags
-    handle = await open(checked, constants.O_RDONLY | NO_FOLLOW)
+    handle = await open(checked, constants.O_RDONLY | NO_FOLLOW | NO_BLOCK)
   } catch (error) {
     if (code(error) === 'ELOOP' || code(error) === 'ENOENT') {
       throw refuse(folder, `"${shown}" changed while it was being opened.`)

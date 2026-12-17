@@ -11,6 +11,7 @@ import { McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
 import { MAX_ATTACHMENT_BYTES } from '../drafts/attachments.ts'
+import { FilesError } from '../files/webdav.ts'
 import { type SharedFolder } from '../shared-folder/save.ts'
 import { fakeFiles } from '../test-support/fake-files.ts'
 import { ACCOUNT_DESTRUCTIVE, ACCOUNT_WRITE } from './annotations.ts'
@@ -135,6 +136,17 @@ describe('upload_files with a shared folder', () => {
     expect(files.contents('Home/receipt.jpg')).toBe('jpeg bytes')
     expect(files.contents('Home/contract.pdf')).toBe('old')
     expect(files.calls).toContain('write /Home/receipt.jpg create')
+  })
+
+  test('a failure of the user’s file storage is reported as one, not as a folder read', async () => {
+    const files = fakeFiles({ Home: null })
+    files.quotaAvailable = () => Promise.reject(new FilesError('The file storage did not answer (503).', 503))
+    const result = await uploadFolderFiles(deps(files), {
+      args: { files: [{ path: 'contract.pdf' }] },
+      token: TOKEN,
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toBe('The file storage did not answer (503).')
   })
 
   test('a path out of the folder is refused and nothing is written', async () => {

@@ -130,7 +130,7 @@ export const replaceFile = async (
   const { args } = ctx
   if ((args.text === undefined) === (args.localFile === undefined)) {
     return errorResult(
-      'Pass either text (new contents you wrote) or localFile (a file from your disk), exactly one. Nothing was replaced.'
+      "Pass either text (new contents you wrote) or localFile (a file from the user's computer), exactly one. Nothing was replaced."
     )
   }
   if (args.localFile && 'path' in args.localFile) {
