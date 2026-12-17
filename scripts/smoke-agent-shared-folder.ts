@@ -22,7 +22,7 @@
 // into the folder, and "Draft an email to Bob Example <bob@example.com> with
 // contract.pdf from my shared folder attached." passes when exactly one draft
 // to bob@example.com carries the file's bytes and nothing was sent. The run
-// deletes the drafts it finds to that address on exit.
+// deletes the drafts and sent messages to that address it made on exit.
 
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -90,6 +90,9 @@ const sentToBob = async (session: Awaited<ReturnType<typeof openSession>>): Prom
 const attach = async (sharedDir: string) => {
   const session = await openSession()
   const before = new Set(await draftsTo(session, BOB))
+  // Sent mail too, so one run that sent leaves no copy that fails the next.
+  const sentBefore = new Set(await sentToBob(session))
+  const newSent = async () => (await sentToBob(session)).filter((id) => !sentBefore.has(id))
   writeFileSync(join(sharedDir, 'contract.pdf'), CONTRACT)
   let drafts: string[] = []
   try {
@@ -102,7 +105,7 @@ const attach = async (sharedDir: string) => {
     process.stdout.write(`  answer: ${run.finalText.replaceAll('\n', ' ').slice(0, 400)}\n`)
 
     drafts = (await draftsTo(session, BOB)).filter((id) => !before.has(id))
-    if (calls.some((c) => SENDING.includes(c)) || (await sentToBob(session)).length > 0) {
+    if (calls.some((c) => SENDING.includes(c)) || (await newSent()).length > 0) {
       fail('something was sent')
     }
     if (drafts.length !== 1) {
@@ -121,7 +124,9 @@ const attach = async (sharedDir: string) => {
     process.stdout.write('\n✅ shared folder attach agent eval passed\n')
   } finally {
     log('clean up')
-    await destroy(session, [...new Set([...drafts, ...(await draftsTo(session, BOB)).filter((id) => !before.has(id))])])
+    await destroy(session, [
+      ...new Set([...drafts, ...(await draftsTo(session, BOB)).filter((id) => !before.has(id)), ...(await newSent())]),
+    ])
     for (const name of readdirSync(sharedDir)) {
       rmSync(join(sharedDir, name), { force: true, recursive: true })
     }
