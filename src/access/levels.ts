@@ -58,6 +58,7 @@ export const TOOL_ACCESS = {
   list_drafts: 'read-only',
   list_files: 'read-only',
   list_mail_rules: 'read-only',
+  list_meeting_polls: 'read-only',
   list_tasks: 'read-only',
   list_upcoming_birthdays: 'read-only',
   preview_email: 'read-only',

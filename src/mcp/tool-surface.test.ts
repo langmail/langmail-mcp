@@ -19,7 +19,12 @@ import { createMcpHandler } from './handler.ts'
 const handler = (sharing: boolean, selfHosted = false) =>
   createMcpHandler({
     ...(sharing
-      ? { bookingAvailable: async () => true, calendarShares: fakeShareStore(), customDomains: fakeDomainStore() }
+      ? {
+          bookingAvailable: async () => true,
+          calendarShares: fakeShareStore(),
+          customDomains: fakeDomainStore(),
+          pollsAvailable: async () => true,
+        }
       : {}),
     ...(selfHosted ? { mode: 'self-hosted' as const } : {}),
     imageTokens: createImageProxyStore(),
