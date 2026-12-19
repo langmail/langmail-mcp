@@ -1,3 +1,4 @@
+export type { StalwartCall } from './available.ts'
 export {
   type BlobReadParams,
   type BlobUploadParams,
@@ -152,6 +153,18 @@ export {
   type JmapLive,
   makeJmapLive,
 } from './live.ts'
+export {
+  type PollAnswer,
+  type PollComment,
+  type PollOptionRecord,
+  type PollRecord,
+  type PollResponseRecord,
+  type PollResponseStatus,
+  type PollStatus,
+  pollResponsesGet,
+  pollsAvailable,
+  pollsGet,
+} from './polls.ts'
 export {
   accountIdForContacts,
   accountIdForMail,

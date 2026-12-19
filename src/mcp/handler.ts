@@ -37,7 +37,8 @@ import { registerAddEmailAddresses } from '../tools/add-email-addresses.ts'
 import { registerApproveBookings } from '../tools/approve-bookings.ts'
 import { registerArchiveEmails } from '../tools/archive-emails.ts'
 import { registerAskBookerToReschedule } from '../tools/ask-booker-to-reschedule.ts'
-import { type BookingAvailability, makeLiveDeps as makeBookingDeps } from '../tools/booking-common.ts'
+import { type FeatureAvailability } from '../tools/availability.ts'
+import { makeLiveDeps as makeBookingDeps } from '../tools/booking-common.ts'
 import { makeLiveCalendarSharingDeps } from '../tools/calendar-share-common.ts'
 import { registerCheckDomain } from '../tools/check-domain.ts'
 import { makeLiveDeps as makeCompleteTasksDeps, registerCompleteTasks } from '../tools/complete-tasks.ts'
@@ -89,6 +90,7 @@ import { registerListCalendars } from '../tools/list-calendars.ts'
 import { registerListDrafts } from '../tools/list-drafts.ts'
 import { registerListFiles } from '../tools/list-files.ts'
 import { registerListMailRules } from '../tools/list-mail-rules.ts'
+import { registerListMeetingPolls } from '../tools/list-meeting-polls.ts'
 import { makeLiveDeps as makeListTasksDeps, registerListTasks } from '../tools/list-tasks.ts'
 import { registerListUpcomingBirthdays } from '../tools/list-upcoming-birthdays.ts'
 import { type MailRuleToolDeps } from '../tools/mail-rule-common.ts'
@@ -101,6 +103,7 @@ import {
 } from '../tools/move-calendar-events.ts'
 import { registerMoveEmails } from '../tools/move-emails.ts'
 import { registerMoveFiles } from '../tools/move-files.ts'
+import { makeLiveDeps as makePollDeps } from '../tools/poll-common.ts'
 import { makeLiveDeps as makePreviewEmailDeps, registerPreviewEmail } from '../tools/preview-email.ts'
 import { registerPreviewMailRule } from '../tools/preview-mail-rule.ts'
 import { registerReadFile } from '../tools/read-file.ts'
@@ -141,7 +144,7 @@ export interface McpHandlerConfig {
   // Whether the server offers booking pages to the account behind a
   // credential (booking-common.ts). createMcpHandler asks it per request and
   // offers the booking tools only on a yes; left out, they are never offered.
-  bookingAvailable?: BookingAvailability
+  bookingAvailable?: FeatureAvailability
   // The calendar shares share_calendar, stop_sharing_calendar and
   // list_calendars work on; undefined without Auth's internal endpoints,
   // which leaves the two sharing tools out.
@@ -165,6 +168,10 @@ export interface McpHandlerConfig {
   // Collected address book, and words search_emails and the contact tools for
   // mail nobody classified (see mode.ts).
   mode?: ServerMode
+  // Whether the server offers meeting polls to the account behind a
+  // credential (poll-common.ts), asked like bookingAvailable; left out, the
+  // poll tools are never offered.
+  pollsAvailable?: FeatureAvailability
   // Base URL the download tools mint links under.
   publicUrl: string
   // Called after each successful tool call, with the caller's user id.
@@ -185,9 +192,12 @@ export interface McpHandlerConfig {
 // builds it per request from the validated bearer (AuthContext); the
 // self-hosted one builds it once from its settings. `access` is the level the
 // agent was connected at: the server offers only that level's tools.
-// `booking` says whether the account has booking pages: the booking tools
-// are registered only then.
-export type ServerContext = Pick<AuthContext, 'access' | 'principal' | 'token' | 'userId'> & { booking?: boolean }
+// `booking` says whether the account has booking pages, `polls` whether it
+// has meeting polls: those tools are registered only then.
+export type ServerContext = Pick<AuthContext, 'access' | 'principal' | 'token' | 'userId'> & {
+  booking?: boolean
+  polls?: boolean
+}
 
 // Builds a fresh McpServer with the tool surface of one context's access level. The
 // deps behind it (JMAP session cache, replay cache, send guard) are built once
@@ -237,6 +247,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const updateCalendarDeps = makeUpdateCalendarDeps(caldavCfg)
   const listCalendarEventsDeps = makeListCalendarEventsDeps(caldavCfg)
   const bookingDeps = makeBookingDeps(jmapLive, resolveTimeZone)
+  const pollDeps = makePollDeps(jmapLive, resolveTimeZone)
   const listCalendarEventsWithBookings = withBookingMarkers(listCalendarEventsDeps, bookingDeps)
   const listTasksDeps = makeListTasksDeps(caldavCfg, resolveTimeZone, jmapLive)
   const createTaskDeps = makeCreateTaskDeps(caldavCfg, resolveTimeZone, jmapLive)
@@ -286,8 +297,8 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   const deleteFilesDeps = { codes: createDeleteCodeStore<DeleteBinding>(), files }
 
   const instructionsByKey = new Map<string, string>()
-  const instructionsFor = (level: AccessLevel, booking: boolean): string => {
-    const key = `${level}:${booking}`
+  const instructionsFor = (level: AccessLevel, booking: boolean, polls: boolean): string => {
+    const key = `${level}:${booking}:${polls}`
     let text = instructionsByKey.get(key)
     if (text === undefined) {
       text = buildInstructions({
@@ -295,6 +306,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
         domains: customDomains !== undefined,
         level,
         mode,
+        polls,
         sharedFolder: cfg.sharedFolder !== undefined,
         sharing: calendarShares !== undefined,
       })
@@ -315,7 +327,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
         // semantic-release bumps package.json; the package bundle inlines it.
         version: packageJson.version,
       },
-      { instructions: instructionsFor(ctx.access, ctx.booking === true) }
+      { instructions: instructionsFor(ctx.access, ctx.booking === true, ctx.polls === true) }
     )
     // Before any registerTool call, and before the logging wrapper: a tool
     // outside the level is never registered, and a call to one is refused.
@@ -394,6 +406,9 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
       registerUpdateBookingPages(server, bookingDeps, () => ctx.token)
       registerUpdateBookingSchedule(server, bookingDeps, () => ctx.token)
       registerDeleteBookingPages(server, bookingDeps, () => ctx.token)
+    }
+    if (ctx.polls) {
+      registerListMeetingPolls(server, pollDeps, () => ctx.token)
     }
     registerCreateCalendarEvent(server, createCalendarEventDeps, () => ctx.token, ctx.access)
     registerUpdateCalendarEvent(
@@ -491,16 +506,21 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
 
 export const createMcpHandler = (cfg: McpHandlerConfig): ((req: Request, ctx: AuthContext) => Promise<Response>) => {
   const serve = serveOverHttp(createMcpServerFactory(cfg))
-  const { bookingAvailable } = cfg
-  return async (req, ctx) =>
-    serve(req, { ...ctx, booking: bookingAvailable ? await bookingAvailable(ctx.token) : false })
+  const { bookingAvailable, pollsAvailable } = cfg
+  return async (req, ctx) => {
+    const [booking, polls] = await Promise.all([
+      bookingAvailable ? bookingAvailable(ctx.token) : false,
+      pollsAvailable ? pollsAvailable(ctx.token) : false,
+    ])
+    return serve(req, { ...ctx, booking, polls })
+  }
 }
 
 // The Streamable HTTP side of createMcpHandler, for a caller that builds its
 // servers itself (self-hosted/unconfigured.ts).
 export const serveOverHttp = (
-  buildServer: (ctx: AuthContext & Pick<ServerContext, 'booking'>) => McpServer
-): ((req: Request, ctx: AuthContext & Pick<ServerContext, 'booking'>) => Promise<Response>) => {
+  buildServer: (ctx: AuthContext & Pick<ServerContext, 'booking' | 'polls'>) => McpServer
+): ((req: Request, ctx: AuthContext & Pick<ServerContext, 'booking' | 'polls'>) => Promise<Response>) => {
   return async (req, ctx) => {
     const server = buildServer(ctx)
 

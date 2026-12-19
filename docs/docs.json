@@ -160,6 +160,7 @@
               "reference/mcp/find-booking-times",
               "reference/mcp/move-booking",
               "reference/mcp/ask-booker-to-reschedule",
+              "reference/mcp/list-meeting-polls",
               "reference/mcp/create-calendar-event",
               "reference/mcp/update-calendar-event",
               "reference/mcp/delete-calendar-event",

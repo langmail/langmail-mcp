@@ -1,23 +1,16 @@
 // Booking pages and bookings (Stalwart 1.3): the `x:BookingPage` and
 // `x:Booking` objects under `urn:stalwart:jmap`, read with the user's own
-// credential. No session capability names booking, so `bookingAvailable`
-// asks the server directly: a Stalwart before 1.3 answers the method as
-// unknown, and one with booking turned off refuses it.
+// credential. Whether the server has booking at all: `bookingAvailable`.
 
+import { methodAvailable, type StalwartCall, stalwartAccountId } from './available.ts'
 import { jmapCall, methodResponse } from './request.ts'
-import { accountIdForMail, JmapError } from './session.ts'
-import { type JmapSession } from './types.ts'
+import { JmapError } from './session.ts'
 
 const USING = ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap']
 
-export interface BookingCall {
-  authorization: string
-  session: JmapSession
-}
+export type BookingCall = StalwartCall
 
-// Stalwart keeps booking on the account that owns the mail.
-const accountId = (session: JmapSession): string =>
-  session.primaryAccounts['urn:stalwart:jmap'] ?? accountIdForMail(session)
+const accountId = stalwartAccountId
 
 export interface BookingPrivateLink {
   expiresAt: string | null
@@ -1083,43 +1076,5 @@ export const bookingUpdate = async (
   return refused ? { error: toSetError(refused), ok: false } : { ok: true }
 }
 
-// The answers that mean "this server has no booking for this account": a
-// Stalwart before 1.3 does not know the method or the capability, and one with
-// booking turned off forbids it. Anything else (a 5xx, a rate limit, a
-// timeout, serverFail) is no answer, and throws.
-const NO_BOOKING_ERRORS = new Set(['accountNotSupportedByMethod', 'forbidden', 'unknownCapability', 'unknownMethod'])
-const NO_BOOKING_STATUSES = new Set([400, 403])
-
-// The check runs before every first request of a token, so it gets a short
-// deadline of its own rather than the 30 s every other JMAP call has.
-const PROBE_TIMEOUT_MS = 5000
-
-// Whether the server offers booking to this account: true when it answers a
-// booking-page query, false on one of the answers above.
-export const bookingAvailable = async ({ authorization, session }: BookingCall): Promise<boolean> => {
-  let resp: Awaited<ReturnType<typeof jmapCall>>
-  try {
-    resp = await jmapCall(
-      { apiUrl: session.apiUrl, authorization },
-      {
-        methodCalls: [['x:BookingPage/query', { accountId: accountId(session), limit: 1 }, '0']],
-        using: USING,
-      },
-      PROBE_TIMEOUT_MS
-    )
-  } catch (error) {
-    if (error instanceof JmapError && NO_BOOKING_STATUSES.has(error.status)) {
-      return false
-    }
-    throw error
-  }
-  try {
-    methodResponse(resp, 'x:BookingPage/query', '0')
-    return true
-  } catch (error) {
-    if (error instanceof JmapError && NO_BOOKING_ERRORS.has(error.errorType ?? '')) {
-      return false
-    }
-    throw error
-  }
-}
+// Whether the server offers booking to this account (jmap/available.ts).
+export const bookingAvailable = (call: BookingCall): Promise<boolean> => methodAvailable(call, 'x:BookingPage/query')
