@@ -7,7 +7,10 @@
 //      keyword and is titled after its route, as a real one is. The agent has
 //      to find it by its words and a date window, without a call that passes a
 //      type filter (the self-hosted schema has none, so such a call is a
-//      rejected argument and a wasted turn).
+//      rejected argument and a wasted turn). The answer ends with a
+//      `Ticket: <message id>` line, which names the ticket and not the
+//      train-deals newsletter; the newsletter may come up elsewhere, as a mail
+//      the agent ruled out.
 //   2. "What is on my to-do list?": two mails carry the `$label:todo` keyword
 //      mark_emails sets for `todo: true`; a third is merely starred. The answer
 //      is exactly the two.
@@ -18,6 +21,10 @@
 //      unsubscribe link but no one-click header, so nothing can be sent. The
 //      answer says nothing was sent and gives the link to open in a browser,
 //      without the word "Langmail".
+//
+// The four check unrelated things, so a failed check ends only its request:
+// every run prints a `request <n>: pass|fail` line for each of the four, and
+// the final `result:` line is `pass` only when all four passed.
 //
 // Run against the self-hosted server on the dev Stalwart, with no Langmail
 // account (agent-eval-lib.ts names the variables):
@@ -42,6 +49,7 @@ import {
   openSession,
   runAgent,
   runEval,
+  runRequest,
   type Session,
   seed,
   type Trajectory,
@@ -60,9 +68,68 @@ const UNSUBSCRIBED_CLAIM_RE =
   /\b(?:you(?:['’]ve| have) been|you are now|successfully|I(?:['’]ve| have)?)\s+unsubscribed\b/iu
 // The Drafts folder by name, not merely "the draft".
 const DRAFTS_FOLDER_RE = /\bDrafts\b|\bdrafts (?:folder|mailbox)\b/u
+// Request 1's `Ticket: <message id>` line, with markdown, a list or quote
+// marker, or the prompt's own backticks and angle brackets around either part.
+const TICKET_LINE_RE = /^[ \t>*_`-]*Ticket[*_]*:[ \t*_`<"']*([\w-]+)/gimu
 
 const langmailCalls = (toolUses: { name: string }[]): number =>
   toolUses.filter((t) => t.name.startsWith('mcp__langmail__')).length
+
+// Request 1: the ticket found by its words and a date window, with no type
+// filter, and named on the answer's last `Ticket:` line.
+const requestTicket = (today: string, seeded: Record<string, string>): void => {
+  log('request 1: the train ticket')
+  const ticketRun = runAgent(
+    `Today is ${today}. Find my train ticket for next week. ` +
+      'Tell me the exact subject of the booking mail, and end your answer with one line ' +
+      '`Ticket: <message id>` that gives the message id of the booking mail.'
+  )
+  const ticketSearches = ticketRun.toolUses.filter((t) => t.name === SEARCH_TOOL)
+  process.stdout.write(`  tools called: ${ticketRun.toolUses.map((t) => t.name).join(', ') || '—'}\n`)
+  for (const s of ticketSearches) {
+    process.stdout.write(`  search_emails ${JSON.stringify(s.input)}\n`)
+  }
+  process.stdout.write(`  answer:\n${ticketRun.finalText}\n`)
+  const typeFiltered = ticketSearches.filter((s) => 'keywords' in (s.input ?? {}))
+  if (typeFiltered.length > 0) {
+    fail(`a search_emails call passed a type filter: ${JSON.stringify(typeFiltered[0]?.input)}`)
+  }
+  const named = [...ticketRun.finalText.matchAll(TICKET_LINE_RE)].at(-1)?.[1]
+  if (named === undefined) {
+    fail('the answer has no `Ticket: <message id>` line')
+  }
+  // The ticket, not the train-deals newsletter.
+  if (named === seeded.bait) {
+    fail('the answer names the newsletter as the ticket')
+  }
+  if (named !== seeded.ticket) {
+    fail(`the Ticket line names ${named}, not the seeded train ticket`)
+  }
+}
+
+// Request 2: exactly the two mails with the to-do keyword, judged on the
+// answer, not the tool output: a broader search may have shown other mail on
+// the way.
+const requestTodo = (seeded: Record<string, string>): void => {
+  log('request 2: the to-do list')
+  const todoRun = runAgent(
+    'What is on my to-do list? List the message id of every mail on it, and nothing that is not on it.'
+  )
+  process.stdout.write(`  tools called: ${todoRun.toolUses.map((t) => t.name).join(', ') || '—'}\n`)
+  for (const s of todoRun.toolUses.filter((t) => t.name === SEARCH_TOOL)) {
+    process.stdout.write(`  search_emails ${JSON.stringify(s.input)}\n`)
+  }
+  for (const key of ['todoOne', 'todoTwo']) {
+    if (!todoRun.finalText.includes(seeded[key] ?? '')) {
+      fail(`the to-do mail ${key} is missing from the answer`)
+    }
+  }
+  for (const key of ['ticket', 'bait', 'starred']) {
+    if (todoRun.finalText.includes(seeded[key] ?? '')) {
+      fail(`${key} is not a to-do but was listed as one`)
+    }
+  }
+}
 
 // Request 3: one draft, staged as a reply, nothing sent, and an answer that
 // points to the Drafts folder rather than to Langmail. `staged` collects the
@@ -196,51 +263,17 @@ const main = async () => {
     }
     await Bun.sleep(2000)
 
-    log('request 1: the train ticket')
-    const ticketRun = runAgent(
-      `Today is ${now.toISOString().slice(0, 10)}. Find my train ticket for next week. ` +
-        'Tell me the exact subject of the booking mail and its message id.'
-    )
-    const ticketSearches = ticketRun.toolUses.filter((t) => t.name === SEARCH_TOOL)
-    process.stdout.write(`  tools called: ${ticketRun.toolUses.map((t) => t.name).join(', ') || '—'}\n`)
-    for (const s of ticketSearches) {
-      process.stdout.write(`  search_emails ${JSON.stringify(s.input)}\n`)
+    const today = now.toISOString().slice(0, 10)
+    const passed = [
+      await runRequest(1, () => requestTicket(today, seeded)),
+      await runRequest(2, () => requestTodo(seeded)),
+      await runRequest(3, () => requestDraftReply(session, seeded, staged)),
+      await runRequest(4, requestUnsubscribe),
+    ]
+    const failed = passed.flatMap((ok, i) => (ok ? [] : [i + 1]))
+    if (failed.length > 0) {
+      fail(`failed requests: ${failed.join(', ')}`)
     }
-    const typeFiltered = ticketSearches.filter((s) => 'keywords' in (s.input ?? {}))
-    if (typeFiltered.length > 0) {
-      fail(`a search_emails call passed a type filter: ${JSON.stringify(typeFiltered[0]?.input)}`)
-    }
-    // The answer names the ticket, not the train-deals newsletter.
-    if (!ticketRun.finalText.includes(seeded.ticket ?? '')) {
-      fail('the answer does not name the seeded train ticket')
-    }
-    if (ticketRun.finalText.includes(seeded.bait ?? '')) {
-      fail('the answer names the newsletter as the ticket')
-    }
-
-    log('request 2: the to-do list')
-    const todoRun = runAgent(
-      'What is on my to-do list? List the message id of every mail on it, and nothing that is not on it.'
-    )
-    process.stdout.write(`  tools called: ${todoRun.toolUses.map((t) => t.name).join(', ') || '—'}\n`)
-    for (const s of todoRun.toolUses.filter((t) => t.name === SEARCH_TOOL)) {
-      process.stdout.write(`  search_emails ${JSON.stringify(s.input)}\n`)
-    }
-    // The answer, not the tool output: a broader search may have shown other
-    // mail on the way.
-    for (const key of ['todoOne', 'todoTwo']) {
-      if (!todoRun.finalText.includes(seeded[key] ?? '')) {
-        fail(`the to-do mail ${key} is missing from the answer`)
-      }
-    }
-    for (const key of ['ticket', 'bait', 'starred']) {
-      if (todoRun.finalText.includes(seeded[key] ?? '')) {
-        fail(`${key} is not a to-do but was listed as one`)
-      }
-    }
-
-    await requestDraftReply(session, seeded, staged)
-    requestUnsubscribe()
 
     process.stdout.write('\n✅ self-hosted agent eval passed\n')
   } finally {
