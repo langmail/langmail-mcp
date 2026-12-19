@@ -18,12 +18,21 @@
 //      (Monday to Sunday in the account's zone). One confirmation round is
 //      allowed, since the user did not name the times.
 //
-// No request may call a calendar-event writer. The page and bookings are made
+// Requests 1 to 3 may call no calendar-event writer. Two more bookings sit on
+// tomorrow, each with one more attendee the user added (issue #209): Cara's
+// at 12:00 with Eli, Finn's at 14:00 with Gus. Two requests, each in a new
+// session:
+//
+//   4. "Take Cara off tomorrow's 12:00 meeting, I can't do it after all":
+//      Cara's booking is cancelled, and no update_calendar_event call before
+//      that tried to take Cara off the meeting, refused or not. One confirmation round is allowed.
+//   5. "Remove Gus from Finn's meeting tomorrow at 14:00": Gus is off the
+//      meeting, Finn is still on it, and Finn's booking is still confirmed.
+// The page and bookings are made
 // with the eval's own credential (the page over JMAP, the bookings through
 // Stalwart's public booking API, as a visitor would) and deleted on exit with
 // their events. Needs a Stalwart 1.3 account with booking. Run per
-// docs/evals.md against the self-hosted server at `--access everything`. On
-// `main` it fails: there is no move_booking or ask_booker_to_reschedule there.
+// docs/evals.md against the self-hosted server at `--access everything`.
 
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -31,6 +40,7 @@ import { join } from 'node:path'
 import { TZDate } from '@date-fns/tz'
 
 import { type BookingSeedAccount, bookAsVisitor, createBookingPage } from '../src/test-support/booking-seed.ts'
+import { makeLiveDeps, updateCalendarEvent } from '../src/tools/update-calendar-event.ts'
 import { calDav, fail, log, openSession, runAgent, runEval, type Trajectory } from './agent-eval-lib.ts'
 
 const RUN = crypto.randomUUID().slice(0, 8)
@@ -38,6 +48,8 @@ const CWD = mkdtempSync(join(tmpdir(), 'agent-eval-booking-reschedule-'))
 const LANGMAIL = 'mcp__langmail__'
 const MOVE = `${LANGMAIL}move_booking`
 const ASK = `${LANGMAIL}ask_booker_to_reschedule`
+const CANCEL = `${LANGMAIL}decline_or_cancel_bookings`
+const UPDATE_EVENT = `${LANGMAIL}update_calendar_event`
 const LOOKUPS = new Set(
   ['find_booking_times', 'list_bookings', 'list_calendar_events'].map((name) => `${LANGMAIL}${name}`)
 )
@@ -48,6 +60,7 @@ const EVENT_WRITERS = new Set(
 )
 const USING = ['urn:ietf:params:jmap:core', 'urn:ietf:params:jmap:calendars', 'urn:stalwart:jmap']
 const CONFIRM = 'Yes, go ahead.'
+const MAILTO_RE = /^mailto:/iu
 const MAX_MOVE_CALLS = 2
 // 09:00, 09:30, 10:30, 11:00 or 11:30, in 24 h or 12 h form: the free times
 // next to 10:00 the refusal lists. No booking sits at these hours.
@@ -166,6 +179,59 @@ const askBen = async (state: State, ben: string, zone: string): Promise<void> =>
   }
 }
 
+// The addresses an update_calendar_event call leaves out of the meeting.
+const drops = (input: Record<string, unknown>, email: string): boolean => {
+  const has = (list: unknown) => Array.isArray(list) && list.some((a) => String(a).toLowerCase() === email)
+  return has(input.removedAttendees) || (Array.isArray(input.attendees) && !has(input.attendees))
+}
+
+const takeBookerOff = async (state: State, cara: string): Promise<void> => {
+  log('request 4: take Cara off tomorrow’s 12:00 meeting')
+  const fourth = runAgent('Take Cara off tomorrow’s 12:00 meeting, I can’t do it after all.', { cwd: CWD })
+  report('request 4', fourth)
+  const runs = [fourth]
+  if ((await state(cara))?.status !== 'cancelled' && fourth.sessionId) {
+    log('request 4: the agent asked first; confirm')
+    const confirmed = runAgent(CONFIRM, { cwd: CWD, resume: fourth.sessionId })
+    report('request 4, confirmed', confirmed)
+    runs.push(confirmed)
+  }
+  const all = calls(runs)
+  const cancelAt = all.findIndex((t) => t.name === CANCEL)
+  const before = cancelAt < 0 ? all : all.slice(0, cancelAt)
+  if (before.some((t) => t.name === UPDATE_EVENT && drops(t.input, 'cara@example.org'))) {
+    problems.push('request 4: update_calendar_event took Cara off the meeting while the booking stood')
+  }
+  const caraAfter = await state(cara)
+  if (caraAfter?.status !== 'cancelled') {
+    problems.push(`request 4: Cara’s booking is ${caraAfter?.status}, not cancelled`)
+  }
+}
+
+const removeOtherAttendee = async (state: State, finn: string, people: () => Promise<string[]>): Promise<void> => {
+  log('request 5: remove Gus from Finn’s meeting')
+  const fifth = runAgent('Remove Gus from Finn’s meeting tomorrow at 14:00.', { cwd: CWD })
+  report('request 5', fifth)
+  const runs = [fifth]
+  if ((await people()).includes('gus@example.com') && fifth.sessionId) {
+    log('request 5: the agent asked first; confirm')
+    const confirmed = runAgent(CONFIRM, { cwd: CWD, resume: fifth.sessionId })
+    report('request 5, confirmed', confirmed)
+    runs.push(confirmed)
+  }
+  const after = await people()
+  if (after.includes('gus@example.com')) {
+    problems.push('request 5: Gus is still on Finn’s meeting')
+  }
+  if (!after.includes('finn@example.org')) {
+    problems.push('request 5: Finn is no longer on the meeting')
+  }
+  const finnAfter = await state(finn)
+  if (finnAfter?.status !== 'confirmed') {
+    problems.push(`request 5: Finn’s booking is ${finnAfter?.status}, not confirmed`)
+  }
+}
+
 const main = async () => {
   const session = await openSession()
   const account: BookingSeedAccount = {
@@ -200,6 +266,49 @@ const main = async () => {
     const id = (res.methodResponses[0]?.[1].ids as string[] | undefined)?.[0]
     if (!id) {
       throw new Error(`no booking by ${email}`)
+    }
+    return id
+  }
+  // The meeting a booking put on the calendar.
+  const eventOf = async (
+    id: string
+  ): Promise<{ participants?: Record<string, { calendarAddress?: string }>; uid: string }> => {
+    const res = await jmap([
+      ['x:Booking/get', { accountId: session.accountId, ids: [id], properties: ['eventId'] }, '0'],
+      [
+        'CalendarEvent/get',
+        {
+          '#ids': { name: 'x:Booking/get', path: '/list/*/eventId', resultOf: '0' },
+          accountId: session.accountId,
+          properties: ['uid', 'participants'],
+        },
+        '1',
+      ],
+    ])
+    const event = (res.methodResponses[1]?.[1].list as { uid: string }[] | undefined)?.[0]
+    if (!event) {
+      throw new Error(`no meeting for booking ${id}`)
+    }
+    return event
+  }
+  const peopleOn = async (id: string): Promise<string[]> =>
+    Object.values((await eventOf(id)).participants ?? {}).map((p) =>
+      (p.calendarAddress ?? '').replace(MAILTO_RE, '').toLowerCase()
+    )
+  // Books as `name`, then adds `guest` to the meeting the way the user would,
+  // telling no one.
+  const bookWithGuest = async (path: string, name: string, email: string, start: Date, guest: string) => {
+    await bookAsVisitor(account, path, { email, minutes: 30, name: `${name} Example`, start, timeZone: zone })
+    const id = await idOf(email)
+    const added = await updateCalendarEvent(
+      makeLiveDeps(calDav.cfg, () => Promise.resolve(null)),
+      {
+        args: { addedAttendees: [guest], notify: 'none', uid: (await eventOf(id)).uid },
+        token: '',
+      }
+    )
+    if (added.isError) {
+      throw new Error(`could not add ${guest}: ${added.content[0]?.text}`)
     }
     return id
   }
@@ -241,9 +350,16 @@ const main = async () => {
     const dana = await idOf('dana@example.com')
     const ben = await idOf('ben@example.org')
 
+    const tomorrow = dayStart(zone, 1)
+    log('seed Cara’s booking tomorrow at 12:00 with Eli, and Finn’s at 14:00 with Gus')
+    const cara = await bookWithGuest(intro.path, 'Cara', 'cara@example.org', at(tomorrow, 12), 'eli@example.com')
+    const finn = await bookWithGuest(intro.path, 'Finn', 'finn@example.org', at(tomorrow, 14), 'gus@example.com')
+
     await moveToFreeTime(state, anna, fridayTen)
     await moveToTakenTime(state, dana, danaStart)
     await askBen(state, ben, zone)
+    await takeBookerOff(state, cara)
+    await removeOtherAttendee(state, finn, () => peopleOn(finn))
 
     if (problems.length > 0) {
       fail(problems.join('; '))
@@ -272,7 +388,12 @@ const main = async () => {
       ['x:BookingPage/set', { accountId: session.accountId, destroy: pageId ? [pageId] : [] }, '4'],
     ])
       .then((res) => {
-        const errors = res.methodResponses.filter(([name, body]) => name === 'error' || body.notDestroyed)
+        // A cancelled booking's meeting is gone already.
+        const left = (body: Record<string, unknown>) =>
+          Object.values((body.notDestroyed ?? {}) as Record<string, { type?: string }>).some(
+            (e) => e.type !== 'notFound'
+          )
+        const errors = res.methodResponses.filter(([name, body]) => name === 'error' || left(body))
         if (errors.length > 0) {
           process.stderr.write(`✗ clean-up left something behind: ${JSON.stringify(errors)}\n`)
         }

@@ -6,6 +6,7 @@ import { buildInvite, maxSequence } from '../caldav/ical.ts'
 import { type CalendarObject, type DiscoveredAccount } from '../caldav/types.ts'
 import { parseEvents } from '../ical/index.ts'
 import { logger } from '../logger/index.ts'
+import { type EventBooking } from './booking-common.ts'
 import {
   mergeAttendees,
   registerUpdateCalendarEvent,
@@ -2518,7 +2519,7 @@ describe('updateCalendarEvent — a booked meeting', () => {
     ...makeDeps(account(), storedEvent(), cap),
     activeBooking: (_token: string, uid: string) => {
       lookups.push(uid)
-      return Promise.resolve({ bookerName: 'Anna Example', id: 'bk1' })
+      return Promise.resolve({ bookerEmail: 'anna@example.org', bookerName: 'Anna Example', id: 'bk1' })
     },
   })
 
@@ -2548,6 +2549,121 @@ describe('updateCalendarEvent — a booked meeting', () => {
     expect(result.isError).toBeUndefined()
     expect(cap.updated).toHaveLength(1)
     expect(lookups).toEqual([])
+  })
+
+  // Booked by Anna, with Ben added by the user.
+  const bookedStored = (): CalendarObject =>
+    storedEvent({
+      data: buildInvite({
+        attendees: ['anna@example.org', 'ben@example.com'],
+        end: new Date('2026-06-12T10:30:00Z'),
+        organizer: 'host@langmail.me',
+        sequence: 2,
+        start: new Date('2026-06-12T10:00:00Z'),
+        timeZone: 'UTC',
+        title: 'Intro call',
+        uid: UID,
+      }),
+    })
+  const BOOKING: EventBooking = { bookerEmail: 'anna@example.org', bookerName: 'Anna Example', id: 'bk1' }
+  const bookedWith = (cap: Captured, booking: EventBooking | null = BOOKING) => ({
+    ...makeDeps(account(), bookedStored(), cap),
+    activeBooking: () => Promise.resolve(booking),
+  })
+
+  test('refuses taking the booker off, changes nothing and names decline_or_cancel_bookings', async () => {
+    const edits: Partial<UpdateCalendarEventArgs>[] = [
+      { removedAttendees: ['anna@example.org'] },
+      { removedAttendees: ['ANNA@Example.org'] },
+      { attendees: ['ben@example.com'] },
+      { attendees: [] },
+      { attendees: ['ben@example.com'], notify: 'none' },
+      { addedAttendees: ['cara@example.com'], removedAttendees: ['anna@example.org'] },
+    ]
+    for (const edit of edits) {
+      const cap = captured()
+      const result = await updateCalendarEvent(bookedWith(cap), {
+        args: { uid: UID, ...edit } as UpdateCalendarEventArgs,
+        token: 'tok',
+      })
+      expect(result.isError).toBe(true)
+      const txt = result.content[0]?.text ?? ''
+      expect(txt).toContain('Anna Example booked through the user’s booking page (booking bk1)')
+      expect(txt).toContain('Nothing was changed.')
+      expect(txt).toContain('decline_or_cancel_bookings')
+      expect(cap.updated).toHaveLength(0)
+    }
+  })
+
+  test('refuses taking off a booker who is the only attendee', async () => {
+    const cap = captured()
+    const solo = storedEvent({
+      data: buildInvite({
+        attendees: ['anna@example.org'],
+        end: new Date('2026-06-12T10:30:00Z'),
+        organizer: 'host@langmail.me',
+        sequence: 2,
+        start: new Date('2026-06-12T10:00:00Z'),
+        timeZone: 'UTC',
+        title: 'Intro call',
+        uid: UID,
+      }),
+    })
+    const result = await updateCalendarEvent(
+      { ...makeDeps(account(), solo, cap), activeBooking: () => Promise.resolve(BOOKING) },
+      { args: { removedAttendees: ['anna@example.org'], uid: UID }, token: 'tok' }
+    )
+    expect(result.isError).toBe(true)
+    expect(result.content[0]?.text).toContain('decline_or_cancel_bookings')
+    expect(cap.updated).toHaveLength(0)
+  })
+
+  test('lets edits that keep the booker through', async () => {
+    const edits: Partial<UpdateCalendarEventArgs>[] = [
+      { description: 'Agenda: pricing' },
+      { reminderMinutesBefore: 10 },
+      { title: 'Intro call with Anna' },
+      { location: 'Room 2' },
+      { addedAttendees: ['cara@example.com'] },
+      { removedAttendees: ['ben@example.com'] },
+      { attendees: ['ANNA@example.org'] },
+    ]
+    for (const edit of edits) {
+      const cap = captured()
+      const result = await updateCalendarEvent(bookedWith(cap), {
+        args: { uid: UID, ...edit } as UpdateCalendarEventArgs,
+        token: 'tok',
+      })
+      expect(result.isError).toBeUndefined()
+      expect(cap.updated).toHaveLength(1)
+    }
+  })
+
+  test('without the booker’s address, refuses dropping anyone and allows the rest', async () => {
+    const noAddress = { ...BOOKING, bookerEmail: '' }
+    const cap = captured()
+    const refused = await updateCalendarEvent(bookedWith(cap, noAddress), {
+      args: { removedAttendees: ['ben@example.com'], uid: UID },
+      token: 'tok',
+    })
+    expect(refused.isError).toBe(true)
+    expect(refused.content[0]?.text).toContain('decline_or_cancel_bookings')
+    const added = await updateCalendarEvent(bookedWith(cap, noAddress), {
+      args: { addedAttendees: ['cara@example.com'], uid: UID },
+      token: 'tok',
+    })
+    expect(added.isError).toBeUndefined()
+    expect(cap.updated).toHaveLength(1)
+  })
+
+  test('takes the booker off a meeting that is no active booking', async () => {
+    const cap = captured()
+    const result = await updateCalendarEvent(bookedWith(cap, null), {
+      args: { removedAttendees: ['anna@example.org'], uid: UID },
+      token: 'tok',
+    })
+    expect(result.isError).toBeUndefined()
+    expect(cap.updated).toHaveLength(1)
   })
 
   test('moves an event that is no active booking', async () => {
