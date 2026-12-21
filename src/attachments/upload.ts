@@ -100,8 +100,9 @@ export const createUploadBudget = (maxBytes: number): UploadBudget => {
   }
 }
 
-// One budget for the process, shared by every handler that does not bring its own.
-const processBudget = createUploadBudget(UPLOAD_BUDGET_BYTES)
+// One budget for the process, shared by every handler that does not bring its own
+// and by the tools that read a file from the shared folder (shared-folder/read.ts).
+export const processUploadBudget = createUploadBudget(UPLOAD_BUDGET_BYTES)
 
 const json = (body: Record<string, unknown>, status: number, headers: Record<string, string> = {}): Response =>
   new Response(`${JSON.stringify(body)}\n`, {
@@ -289,7 +290,7 @@ export interface AttachmentUploadOptions {
 export const createAttachmentUpload = (
   live: JmapLive,
   tickets: UploadTicketStore,
-  { budget = processBudget, deadlineMs = uploadDeadlineMs }: AttachmentUploadOptions = {}
+  { budget = processUploadBudget, deadlineMs = uploadDeadlineMs }: AttachmentUploadOptions = {}
 ): AttachmentUpload => {
   return async (token, req) => {
     // Unknown, used, and expired tokens are indistinguishable on purpose.

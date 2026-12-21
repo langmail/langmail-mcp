@@ -83,6 +83,13 @@ const filesLine = (mode: ServerMode, sharedFolder: boolean | undefined): string 
 // Every level that writes adds files; read-only does not.
 const filesWrite = (files: string): string =>
   `${files} save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.`
+// The levels that write, on a self-hosted server with a shared folder: the
+// upload tools read from that folder (tools/upload-attachments.ts), which
+// list_files does not see.
+const SHARED_FOLDER_UPLOADS =
+  '- The user’s shared folder (on their computer, shared with this server) is not their stored files: upload_attachments attaches a file from it and upload_files stores one, by its path in that folder.'
+const folderUploadLines = (mode: ServerMode, sharedFolder: boolean | undefined): string[] =>
+  mode === 'self-hosted' && sharedFolder ? [SHARED_FOLDER_UPLOADS] : []
 
 const DRAFTS_READ = '- Drafts: list_drafts shows every draft, including ones the user wrote; get_draft reads one.'
 
@@ -165,6 +172,7 @@ export const buildInstructions = ({
   const withDomains = domains && !selfHosted
   const domainLine = (line: string): string[] => (withDomains ? [line] : [])
   const files = filesLine(mode, sharedFolder)
+  const folderUploads = folderUploadLines(mode, sharedFolder)
   const bookingPages = booking ? [BOOKING_PAGES] : []
 
   if (level === 'everything') {
@@ -177,6 +185,7 @@ export const buildInstructions = ({
       TASKS_WRITE,
       CONTACTS,
       filesWrite(files),
+      ...folderUploads,
       RULES,
       ...domainLine(DOMAIN),
       '',
@@ -236,6 +245,7 @@ export const buildInstructions = ({
     TASKS_WRITE,
     CONTACTS,
     filesWrite(files),
+    ...folderUploads,
     RULES_NO_SEND,
     ...domainLine(DOMAIN_NO_SEND),
     '',
