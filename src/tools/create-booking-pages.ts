@@ -1,6 +1,7 @@
 // create_booking_pages tool — makes booking pages from what the user says, in
 // their units (minutes, days), and gives back each page's public link and
-// settings. Hours are an existing schedule by name or weekly hours, which
+// settings. Hours are a schedule by name (one the user has, or one an earlier
+// page in the call adds) or weekly hours, which
 // reuse a schedule with the same hours and zone or add one; an existing
 // schedule is never changed. Offered only when the server has booking
 // (mcp/handler.ts).
@@ -61,7 +62,7 @@ const pageShape = z.strictObject({
   hours: hoursShape
     .optional()
     .describe(
-      'When people can book. { schedule: "<name>" } uses an existing schedule; { weekly: […] } reuses a ' +
+      'When people can book. { schedule: "<name>" } uses that schedule; { weekly: […] } reuses a ' +
         'schedule with the same hours and zone, or creates one. Existing schedules are never changed. Left ' +
         'out: the user’s default schedule, or at any time of day when there is none.'
     ),
@@ -280,19 +281,23 @@ const turnProfileOn = async (deps: BookingDeps, token: string): Promise<string> 
 }
 
 // One page's part of the result: its settings once created, or why not.
+// refusedSchedules holds the new schedules the mail server refused, with its
+// reason: bookingPagesCreate sends no page that needs one of them, the page
+// that adds it or a later one that reuses it.
 const createdLine = (
   head: string,
   planned: Planned,
   outcome: BookingSetOutcome,
-  profileError: BookingSetError | null,
+  refusedSchedules: Map<string, string>,
   after: AfterCreate
 ): string => {
   if (!outcome.ok) {
-    const profileWhy =
-      profileError && planned.newSchedule
-        ? ` Its new schedule was refused too: ${profileError.description ?? profileError.type}.`
-        : ''
-    return `${head}: not created: ${refusalWords(outcome.error, planned.create, after.pages)}${profileWhy}`
+    const schedule = planned.create.schedule
+    const why = schedule === undefined ? undefined : refusedSchedules.get(schedule)
+    if (schedule !== undefined && why !== undefined) {
+      return `${head}: not created: the mail server refused the new schedule ${schedule} that its hours need, so the page was not sent: ${why}.`
+    }
+    return `${head}: not created: ${refusalWords(outcome.error, planned.create, after.pages)}`
   }
   const record = after.pages.find((p) => p.id === outcome.id)
   if (!record) {
@@ -353,12 +358,16 @@ export const createBookingPages = async (
     }
     const namesAfter = new Set(after.profile.schedules.map((s) => s.name))
     newSchedules.push(...schedules.filter((s) => namesAfter.has(s.name)))
+    const { profileError } = result
+    const refusedSchedules = new Map(
+      profileError ? schedules.map((s) => [s.name, profileError.description ?? profileError.type]) : []
+    )
 
     args.pages.forEach((page, i) => {
       const planned = toCreate.get(String(i))
       const outcome = result.pages.get(String(i))
       if (planned && outcome) {
-        lines[i] = createdLine(`${i + 1}. ${page.name}`, planned, outcome, result.profileError, after)
+        lines[i] = createdLine(`${i + 1}. ${page.name}`, planned, outcome, refusedSchedules, after)
       }
     })
   }
