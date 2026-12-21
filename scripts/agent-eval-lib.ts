@@ -44,6 +44,23 @@ export const fail = (msg: string): never => {
   throw new EvalFailure(msg)
 }
 
+// One request of an eval whose requests check unrelated things, so a failed
+// check ends that request and not the eval: prints `request <n>: pass|fail`,
+// with the failed check, and says whether it passed. A crash still ends the eval.
+export const runRequest = async (n: number, request: () => Promise<void> | void): Promise<boolean> => {
+  try {
+    await request()
+  } catch (error) {
+    if (!(error instanceof EvalFailure)) {
+      throw error
+    }
+    process.stdout.write(`request ${n}: fail · ${error.message}\n`)
+    return false
+  }
+  process.stdout.write(`request ${n}: pass\n`)
+  return true
+}
+
 const requireEnv = (name: string): string => {
   const v = process.env[name]
   if (!v) {
