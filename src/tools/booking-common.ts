@@ -112,6 +112,8 @@ export const statusWords = (status: string): string => STATUS_WORDS[status] ?? s
 
 // The active booking an event was made by: its id and booker.
 export interface EventBooking {
+  // Empty when the booking record has none.
+  bookerEmail: string
   bookerName: string
   id: string
 }
@@ -130,7 +132,7 @@ export const activeBookingLookup =
       const { bookings } = await booking.bookings(token, { status: ACTIVE })
       const now = Date.now()
       const found = bookings.find((b) => b.eventUid === uid && new Date(b.end).getTime() > now)
-      return found ? { bookerName: found.bookerName, id: found.id } : null
+      return found ? { bookerEmail: found.bookerEmail, bookerName: found.bookerName, id: found.id } : null
     } catch (err) {
       logger.warn({ err, tool }, 'booking lookup for an event write failed; writing without it')
       return null

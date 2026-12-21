@@ -1139,22 +1139,63 @@ const loadEvent = async (
   return { existing, ok: true, organizer: account.organizer, stored }
 }
 
-// Changing a booked meeting's time here would leave the booking at the old
-// time, unchecked against the page, with the booker's manage link stale.
-// Other edits (a note, a reminder) stay allowed.
-const bookedMeetingRefusal = async (
+// A booked meeting changes through its booking. Changing its time here would
+// leave the booking at the old time, unchecked against the page, with the
+// booker's manage link stale; taking the booker off it would cancel their
+// invitation and leave the booking confirmed, the slot still blocked. Other
+// edits (a note, a reminder, another attendee) stay allowed. Looked up only
+// for an edit that could do either, and only at Everything: below it the
+// meeting refusal covers a booked meeting, which has the booker on it.
+const lookUpBooking = async (
   deps: UpdateCalendarEventDeps,
   { args, narrowed, token }: UpdateCalendarEventContext
-): Promise<ToolResult | null> => {
+): Promise<EventBooking | null> => {
   const movesTime = args.start !== undefined || args.end !== undefined || args.recurrence !== undefined
-  const booking = movesTime && !narrowed ? await deps.activeBooking?.(token, args.uid) : null
-  if (!booking) {
+  const dropsAttendees = args.attendees !== undefined || (args.removedAttendees?.length ?? 0) > 0
+  if (narrowed || !(movesTime || dropsAttendees)) {
+    return null
+  }
+  return (await deps.activeBooking?.(token, args.uid)) ?? null
+}
+
+const bookedMeeting = (uid: string, booking: EventBooking): string =>
+  `Event ${uid} is the meeting ${booking.bookerName || 'someone'} booked through the user’s booking page ` +
+  `(booking ${booking.id}). Nothing was changed.`
+
+const bookedTimeRefusal = (args: UpdateCalendarEventArgs, booking: EventBooking | null): ToolResult | null => {
+  const movesTime = args.start !== undefined || args.end !== undefined || args.recurrence !== undefined
+  if (!(booking && movesTime)) {
     return null
   }
   return errorResult(
-    `Event ${args.uid} is the meeting ${booking.bookerName || 'someone'} booked through the user’s booking page ` +
-      `(booking ${booking.id}). Nothing was changed. To change its time, use move_booking with that id, or ` +
+    `${bookedMeeting(args.uid, booking)} To change its time, use move_booking with that id, or ` +
       'ask_booker_to_reschedule to let them pick: both check the page’s free times and tell the booker.'
+  )
+}
+
+// Refuses an edit whose attendee list would leave the booker out. Without the
+// booker's address on the booking, dropping anyone might drop the booker.
+const bookerRemovalRefusal = (
+  args: UpdateCalendarEventArgs,
+  booking: EventBooking | null,
+  stored: string[]
+): ToolResult | null => {
+  if (!booking) {
+    return null
+  }
+  const isDelta = args.addedAttendees !== undefined || args.removedAttendees !== undefined
+  const meant = isDelta
+    ? mergeAttendees(stored, args.addedAttendees ?? [], args.removedAttendees ?? [])
+    : (args.attendees ?? stored)
+  const removed = removedAttendees(stored, meant)
+  const booker = booking.bookerEmail.toLowerCase()
+  const dropsBooker = booker ? removed.some((email) => email.toLowerCase() === booker) : removed.length > 0
+  if (!dropsBooker) {
+    return null
+  }
+  return errorResult(
+    `${bookedMeeting(args.uid, booking)} Taking the booker off it cancels the booking: use ` +
+      'decline_or_cancel_bookings with that id, which tells the booker once and frees the time on the page.'
   )
 }
 
@@ -1176,9 +1217,10 @@ export const updateCalendarEvent = async (
   if (!loaded.ok) {
     return loaded.result
   }
-  const booked = await bookedMeetingRefusal(deps, ctx)
-  if (booked) {
-    return booked
+  const booking = await lookUpBooking(deps, ctx)
+  const bookedTime = bookedTimeRefusal(args, booking)
+  if (bookedTime) {
+    return bookedTime
   }
   const { existing, organizer, stored } = loaded
   const storedMaster = stored.find((e) => e.recurrence !== undefined) ?? stored[0]
@@ -1190,6 +1232,13 @@ export const updateCalendarEvent = async (
     return errorResult(`${scope.error} Nothing was changed.`)
   }
   const { base, recurrenceId } = scope
+
+  // Before the attendee list is resolved, whose errors (a delta that empties
+  // the list) would otherwise answer a booker who is the only attendee.
+  const bookerRemoval = bookerRemovalRefusal(args, booking, base.attendees)
+  if (bookerRemoval) {
+    return bookerRemoval
+  }
 
   const reminderOnly = await reminderOnlyResult({ args, deps, existing, recurrenceId, stored, storedMaster, token })
   if (reminderOnly) {
@@ -1357,7 +1406,8 @@ export const registerUpdateCalendarEvent = (
         'change it with update_task.' +
         (deps.activeBooking
           ? ' A meeting someone booked through the user’s booking page moves with move_booking; this tool ' +
-            'refuses to change its time.'
+            'refuses to change its time. Taking the booker off it is cancelling the booking: use ' +
+            'decline_or_cancel_bookings.'
           : ''),
       inputSchema: updateCalendarEventInput,
       title: 'Update calendar event',
