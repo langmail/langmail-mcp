@@ -25,6 +25,7 @@ import { createMcpHandler } from './mcp/handler.ts'
 import { logObservabilityConfig } from './observability/config.ts'
 import { describeError } from './observability/errors.ts'
 import { makeBookingAvailability } from './tools/booking-common.ts'
+import { makePollAvailability } from './tools/poll-common.ts'
 
 initErrorTracking('mcp')
 
@@ -74,6 +75,7 @@ const routes = createRoutes({
       : {}),
     imageTokens,
     live: jmapLive,
+    pollsAvailable: makePollAvailability(jmapLive),
     publicUrl: PUBLIC_URL,
     recordAgentActivity: agentActivityRecorderFromEnv(internalAuth),
     stalwartUrl: STALWART_URL,

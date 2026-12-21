@@ -303,6 +303,7 @@ mail app.
 | `update_booking_pages` | No | `no-send` |
 | `update_booking_schedule` | No | `no-send` |
 | `delete_booking_pages` | No | `no-send` |
+| `list_meeting_polls` | Yes | `read-only` |
 | `create_calendar_event` | No | `no-send` |
 | `update_calendar_event` | No | `no-send` |
 | `delete_calendar_event` | No | `no-send` |

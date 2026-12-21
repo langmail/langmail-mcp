@@ -21,6 +21,7 @@ import { initErrorTracking } from '../logger/error-tracking.ts'
 import { logger } from '../logger/index.ts'
 import { createMcpHandler, createMcpServerFactory, type McpHandlerConfig, type ServerContext } from '../mcp/handler.ts'
 import { makeBookingAvailability } from '../tools/booking-common.ts'
+import { makePollAvailability } from '../tools/poll-common.ts'
 import { checkStalwartCredentials } from './check-credentials.ts'
 import { basicAuthorization, defaultPublicUrl, type ParseResult, parseSelfHostedConfig } from './config.ts'
 import { type Listener, listen } from './listen.ts'
@@ -117,12 +118,14 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
   }
 
   const bookingAvailable = makeBookingAvailability(jmapLive)
+  const pollsAvailable = makePollAvailability(jmapLive)
   const mcpConfig: McpHandlerConfig = {
     bookingAvailable,
     imageTokens,
     links: config.links,
     live: jmapLive,
     mode: 'self-hosted',
+    pollsAvailable,
     publicUrl,
     recordAgentActivity: () => Promise.resolve(),
     ...(config.sharedFolder ? { sharedFolder: config.sharedFolder } : {}),
@@ -137,9 +140,10 @@ export const startSelfHosted = async (opts: StartOptions): Promise<StartResult> 
     const authCtx = { ...ctx, exp: 0 }
     handleMcp = (req) => handler(req, authCtx)
   } else {
-    // One session for the life of the process: booking is checked once, at
-    // start; turning it on later needs a restart.
-    const mcpServer = createMcpServerFactory(mcpConfig)({ ...ctx, booking: await bookingAvailable(ctx.token) })
+    // One session for the life of the process: booking and polls are checked
+    // once, at start; turning one on later needs a restart.
+    const [booking, polls] = await Promise.all([bookingAvailable(ctx.token), pollsAvailable(ctx.token)])
+    const mcpServer = createMcpServerFactory(mcpConfig)({ ...ctx, booking, polls })
     const transport = new StdioServerTransport(opts.stdin, opts.stdout)
     await mcpServer.connect(transport)
     closeStdio = () => mcpServer.close()

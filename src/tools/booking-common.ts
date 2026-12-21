@@ -47,6 +47,7 @@ import {
   type WeeklyHours,
 } from '../jmap/index.ts'
 import { logger } from '../logger/index.ts'
+import { type FeatureAvailability, makeAvailability } from './availability.ts'
 import { formLines } from './booking-form.ts'
 
 export interface BookingDeps {
@@ -137,46 +138,9 @@ export const activeBookingLookup =
     }
   }
 
-export type BookingAvailability = (token: string) => Promise<boolean>
-
-const DEFAULT_TTL_SECONDS = 300
-const FAILURE_TTL_SECONDS = 60
-
-// Per-token answer to "does this account have booking?", kept for a few
-// minutes so each MCP request does not ask Stalwart again. When Stalwart does
-// not answer, the last answer for the token stands, so a hiccup does not take
-// the tools away mid-session; with none yet, the tools are left out. Either is
-// kept for a minute, so an outage does not make every request wait on a check.
-export const makeBookingAvailability = (
-  live: JmapLive,
-  ttlSeconds: number = DEFAULT_TTL_SECONDS
-): BookingAvailability => {
-  const cache = new Map<string, { available: boolean; exp: number }>()
-  return async (token) => {
-    const nowSec = Math.floor(Date.now() / 1000)
-    const hit = cache.get(token)
-    if (hit && hit.exp > nowSec) {
-      return hit.available
-    }
-    for (const [key, entry] of cache) {
-      // An expired answer stays a little longer as the fallback for a failed check.
-      if (entry.exp + ttlSeconds <= nowSec) {
-        cache.delete(key)
-      }
-    }
-    try {
-      const authorization = bearerAuthorization(token)
-      const available = await bookingAvailable({ authorization, session: await live.getSession(authorization) })
-      cache.set(token, { available, exp: nowSec + ttlSeconds })
-      return available
-    } catch (err) {
-      logger.warn({ err }, 'booking availability check failed; keeping the last answer')
-      const available = hit?.available ?? false
-      cache.set(token, { available, exp: nowSec + Math.min(ttlSeconds, FAILURE_TTL_SECONDS) })
-      return available
-    }
-  }
-}
+// Per-token answer to "does this account have booking?" (availability.ts).
+export const makeBookingAvailability = (live: JmapLive, ttlSeconds?: number): FeatureAvailability =>
+  makeAvailability(live, bookingAvailable, 'booking', ttlSeconds)
 
 // "Wed, 16 Dec 2026, 07:00 Europe/Berlin (2026-12-16T06:00:00Z)": the wall
 // clock in the account's zone, with the exact instant beside it.

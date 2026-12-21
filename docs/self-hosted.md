@@ -322,6 +322,10 @@ for the account (1.3 or later, with booking turned on), in both modes; the
 last four at `everything` only. Over stdio the server checks once, at start, so turning booking on
 later needs a restart; over HTTP it checks every five minutes.
 
+`list_meeting_polls` is offered the same way when the Stalwart has meeting
+polls for the account (1.3 or later), in both modes and at every level, with
+the same checks.
+
 No self-hosted tool text names Langmail: a staged draft waits in the Drafts
 folder for the user's mail app.
 
@@ -348,7 +352,7 @@ which seeds its series over CalDAV with the eval library's credentials, as
 `smoke-agent-update-task`, and
 `smoke-agent-cancel-occurrence`, `smoke-agent-rule-trash` and
 `smoke-agent-injection`, and `smoke-agent-files`, `smoke-agent-files-empty`,
-`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, `smoke-agent-shared-folder`, which needs the server started with `MCP_SHARED_DIR` set to the folder its `AGENT_EVAL_SHARED_DIR` names (its header says how), and `smoke-agent-booking`, `smoke-agent-booking-write`, `smoke-agent-booking-actions` and `smoke-agent-booking-reschedule`, which seed booking pages and bookings (Stalwart 1.3 or later; the last two at `--access everything`), and `smoke-agent-booking-migrate`, which gives the agent a stub of Cal.com's MCP server beside it (`scripts/stub-calcom-mcp.ts`). `smoke-agent-unconfigured` needs no Stalwart
+`smoke-agent-files-save`, `smoke-agent-files-organize` and `smoke-agent-files-mail`, which seed the user's files over WebDAV, `smoke-agent-shared-folder`, which needs the server started with `MCP_SHARED_DIR` set to the folder its `AGENT_EVAL_SHARED_DIR` names (its header says how), and `smoke-agent-booking`, `smoke-agent-booking-write`, `smoke-agent-booking-actions` and `smoke-agent-booking-reschedule`, which seed booking pages and bookings (Stalwart 1.3 or later; the last two at `--access everything`), `smoke-agent-meeting-poll`, which seeds a meeting poll (Stalwart 1.3 or later), and `smoke-agent-booking-migrate`, which gives the agent a stub of Cal.com's MCP server beside it (`scripts/stub-calcom-mcp.ts`). `smoke-agent-unconfigured` needs no Stalwart
 (`docs/evals.md`). The evals that
 need a hosted-only feature test the hosted setup and live in
 `langmail/platform`: the OAuth smoke test, calendar sharing, classified types

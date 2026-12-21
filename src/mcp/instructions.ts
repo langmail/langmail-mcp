@@ -25,6 +25,8 @@ const CALENDAR_SHARED_READ =
   '- Calendar: list_calendar_events for what is on the calendar; list_calendars for the calendars themselves and who each is shared with.'
 const CALENDAR_WITHOUT_SHARING =
   '- Calendar: list_calendar_events for what is on the calendar; list_calendars for the calendars themselves.'
+// With meeting polls (Stalwart 1.3 or later), appended to the calendar line.
+const POLLS = ' list_meeting_polls for meeting polls.'
 
 // Hosted with Auth's internal endpoints (auth-internal.ts): the user's own
 // domain. The MX warning itself is in the tools' report; this line carries the
@@ -38,7 +40,7 @@ const REMOVES_ADDRESS = ', removing addresses (remove_email_addresses)'
 const TASKS_READ =
   '- Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app. The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.'
 const TASKS =
-  '- Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app; create_task adds one ("remind me to pay this invoice by Friday"); complete_tasks ticks tasks off or reopens them; update_task changes one ("push the dentist call to Monday"). The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.'
+  '- Tasks: list_tasks for the user’s task lists and what is due or overdue, from their task or reminders app; create_task adds one ("remind me to pay this invoice by Friday"); complete_tasks ticks off or reopens tasks; update_task changes one. The to-do list is mail flagged as a to-do (search_emails), not tasks; tasks are not calendar events either.'
 // Every level that writes renames task lists; read-only does not.
 const TASKS_WRITE = `${TASKS} update_task_list renames or recolors a task list; a task list is not a calendar.`
 
@@ -141,6 +143,9 @@ export interface InstructionsOptions {
   domains: boolean
   level: AccessLevel
   mode: ServerMode
+  // Whether the meeting-poll tools are registered (the server has polls for
+  // the account, mcp/handler.ts).
+  polls?: boolean
   // A self-hosted server's shared folder is set (MCP_SHARED_DIR).
   sharedFolder?: boolean
   // Whether share_calendar and stop_sharing_calendar are registered (hosted
@@ -153,6 +158,7 @@ export const buildInstructions = ({
   domains,
   level,
   mode,
+  polls,
   sharedFolder,
   sharing,
 }: InstructionsOptions): string => {
@@ -166,6 +172,7 @@ export const buildInstructions = ({
   const domainLine = (line: string): string[] => (withDomains ? [line] : [])
   const files = filesLine(mode, sharedFolder)
   const bookingPages = booking ? [BOOKING_PAGES] : []
+  const pollsLine = polls ? POLLS : ''
 
   if (level === 'everything') {
     return [
@@ -173,7 +180,7 @@ export const buildInstructions = ({
       '',
       'Where to start:',
       mail,
-      withSharing ? CALENDAR_WITH_SHARING : CALENDAR_WITHOUT_SHARING,
+      `${withSharing ? CALENDAR_WITH_SHARING : CALENDAR_WITHOUT_SHARING}${pollsLine}`,
       TASKS_WRITE,
       CONTACTS,
       filesWrite(files),
@@ -202,6 +209,7 @@ export const buildInstructions = ({
   if (level === 'no-send') {
     calendar = `${calendar} create_calendar_event adds a personal event, such as an appointment.`
   }
+  calendar = `${calendar}${pollsLine}`
 
   if (level === 'read-only') {
     return [
