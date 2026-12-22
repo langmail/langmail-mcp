@@ -45,17 +45,10 @@ export interface BookingQuestion {
 }
 
 export type BookingLocationKind =
-  | 'InPerson'
-  | 'AttendeeAddress'
-  | 'PhoneHostCalls'
-  | 'PhoneBookerCalls'
-  | 'Video'
-  | 'Custom'
+  'InPerson' | 'AttendeeAddress' | 'PhoneHostCalls' | 'PhoneBookerCalls' | 'Video' | 'Custom'
 
 export type BookingConference =
-  | { kind: 'default' }
-  | { kind: 'provider'; providerId: string }
-  | { kind: 'link'; url: string }
+  { kind: 'default' } | { kind: 'provider'; providerId: string } | { kind: 'link'; url: string }
 
 export interface BookingLocation {
   key: string
