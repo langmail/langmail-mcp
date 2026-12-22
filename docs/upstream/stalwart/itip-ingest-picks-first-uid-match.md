@@ -41,7 +41,9 @@ let document_id = self
 At `v1.3.0` this lookup is unchanged (lines 709-719). The 1.3.0 fix "An RSVP
 link only updates the attendee's copy organized by the link's organizer" filters
 the RSVP page's own lookup (`http_rsvp_attendee_copy`) by organizer; it does not
-touch `itip_ingest`.
+touch `itip_ingest`. At `v1.3.2` the lookup is unchanged too, now lines 726-736;
+1.3.2 adds sender checks around it (a `REQUEST` not from the organizer is refused)
+and a choice to merge or refuse uninvited replies, none of which changes which copy it finds.
 
 Only that document is updated. The other copy is not touched and nothing
 reports that it exists.
