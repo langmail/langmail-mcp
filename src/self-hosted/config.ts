@@ -51,8 +51,7 @@ export interface SelfHostedConfig {
 // Why it started without one; exampleHost is the reserved host and unset the
 // other account settings left unset, for the tool error and the stderr notice.
 export type UnconfiguredWhy =
-  | { exampleHost: string; unset: AccountCredential[]; why: 'example-url' }
-  | { why: 'no-account' }
+  { exampleHost: string; unset: AccountCredential[]; why: 'example-url' } | { why: 'no-account' }
 
 export type AccountCredential = 'STALWART_PASSWORD' | 'STALWART_USERNAME'
 

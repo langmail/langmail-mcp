@@ -255,8 +255,7 @@ export const setSeriesPartstat = (ical: string, attendeeEmail: string, partstat:
 // The outcome of answering one occurrence. `answered` carries the object to
 // PUT; `unchanged` means the user already gave that answer for it.
 export type OccurrenceAnswer =
-  | { ical: string; outcome: 'answered' }
-  | { outcome: 'cancelled' | 'not-invited' | 'no-series' | 'unchanged' }
+  { ical: string; outcome: 'answered' } | { outcome: 'cancelled' | 'not-invited' | 'no-series' | 'unchanged' }
 
 // A date-time in the master DTSTART's own form (RFC 5545 §3.3.5): a DATE for
 // an all-day series, wall clock in the series' zone for a TZID start, UTC for
