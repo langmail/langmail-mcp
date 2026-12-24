@@ -12,8 +12,8 @@ Sonnet the installed `claude` knows, so compare runs made with the same
 `claude` version.
 
 You need the `claude` CLI on `PATH` and a Stalwart account that can be filled
-with test mail. The dev Stalwart in `infra/dev/stalwart` works: start it with
-`docker compose -f infra/dev/stalwart/docker-compose.yml up -d`, then create a
+with test mail. The dev Stalwart in `infra/dev/stalwart` works: start and set
+it up as the header of `infra/dev/stalwart/docker-compose.yml` says, then create a
 throwaway user with an app password in its admin at `http://127.0.0.1:9090` (`admin` / `devpassword`).
 A stock account has no Archive mailbox: an eval that archives
 (`smoke-agent-triage-junk`) needs one with the `archive` role, made with a JMAP
