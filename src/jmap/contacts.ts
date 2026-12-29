@@ -104,8 +104,7 @@ export interface ContactCardFilterCondition {
 }
 
 export type ContactCardFilter =
-  | ContactCardFilterCondition
-  | { conditions: ContactCardFilter[]; operator: 'AND' | 'NOT' | 'OR' }
+  ContactCardFilterCondition | { conditions: ContactCardFilter[]; operator: 'AND' | 'NOT' | 'OR' }
 
 export interface ContactCardQueryParams extends JmapCall {
   accountId: string
