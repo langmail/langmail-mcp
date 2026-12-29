@@ -206,8 +206,8 @@ export interface ContactCardCreateParams extends JmapCall {
 }
 
 // The card's `uid` is already held in its address book. Stalwart 1.0 answers
-// that as `invalidProperties` on `uid` (assert_is_unique_uid in
-// crates/jmap/src/contact/mod.rs), not with a type of its own, so this is the
+// that as `invalidProperties` on `uid` (CreatedUids::assert_unique in
+// crates/jmap/src/contact/mod.rs at 1.4.0), not with a type of its own, so this is the
 // one shape callers can tell apart from a malformed card.
 export class ContactUidTakenError extends JmapError {
   constructor() {

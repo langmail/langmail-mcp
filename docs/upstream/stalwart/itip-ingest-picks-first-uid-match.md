@@ -38,9 +38,9 @@ let document_id = self
     .next();
 ```
 
-At `v1.3.0` this lookup is unchanged (lines 709-719). The 1.3.0 fix "An RSVP
+At `v1.3.0` this lookup is unchanged (lines 709-719); at `v1.4.0` `itip.rs` is gone and the same first-match lookup is `ItipIngestor::attempt` in `crates/groupware/src/scheduling/ingest/ingestor.rs:164-174`. The 1.3.0 fix "An RSVP
 link only updates the attendee's copy organized by the link's organizer" filters
-the RSVP page's own lookup (`http_rsvp_attendee_copy`) by organizer; it does not
+the RSVP page's own lookup (`http_rsvp_attendee_copy`; `RsvpResponder::attendee_copy` in `scheduling/rsvp/responder.rs` from 1.4.0) by organizer; it does not
 touch `itip_ingest`.
 
 Only that document is updated. The other copy is not touched and nothing
