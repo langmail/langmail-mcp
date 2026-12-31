@@ -211,7 +211,7 @@ dependencies as `fix(deps)` for that reason.
 
 ## Upstream defects
 
-Defects in Stalwart, `@date-fns/tz` and `timezones-ical-library` that the
-code works around are recorded under `docs/upstream/` (`docs/upstream/AGENTS.md`).
+Defects in dependencies that the code works around are recorded under
+`docs/upstream/`, one folder per dependency (`docs/upstream/AGENTS.md`).
 Read the matching entry before changing a workaround; each has a "Drop
 workaround when" clause.

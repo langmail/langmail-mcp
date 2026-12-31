@@ -9,9 +9,8 @@ tags: [docs, conventions, upstream, agents]
 # Upstream issues
 
 This folder is the registry of defects, missing features and undocumented
-limitations in the software we depend on but do not own (Stalwart, @date-fns/tz,
-timezones-ical-library and whatever comes next) that have shaped a design decision or a workaround
-in this repository.
+limitations that have shaped a design decision or a workaround in this
+repository, in software we depend on but do not own.
 
 It exists so that the workaround and the reason for it are never separated.
 A workaround whose reason is lost cannot be removed safely; a reason recorded
