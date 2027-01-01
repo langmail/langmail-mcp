@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   generateSieveScript,
   type MailRule,
+  type MailRuleAction,
   mailRuleSchema,
   normalizeConditions,
   parseSieveScript,
@@ -152,6 +153,25 @@ describe('generateSieveScript', () => {
     ])
     expect(script).toContain('header :contains "subject" "quo\\"te \\\\ slash"')
     expect(script).toContain('fileinto :create "Sales \\"EMEA\\"";')
+  })
+
+  test('files a move or copy to a place name into the folder holding its role', () => {
+    const fileinto = (action: MailRuleAction): string =>
+      generateSieveScript([rule({ actions: [action] })])
+        .split('\n')
+        .find((line) => line.startsWith('  fileinto')) ?? ''
+    expect(fileinto({ mailbox: 'Junk', type: 'move' })).toBe('  fileinto :specialuse "\\\\Junk" :create "Junk";')
+    expect(fileinto({ mailbox: 'spam', type: 'move' })).toBe('  fileinto :specialuse "\\\\Junk" :create "spam";')
+    expect(fileinto({ mailbox: 'Sent', type: 'copy' })).toBe('  fileinto :copy :specialuse "\\\\Sent" :create "Sent";')
+    expect(fileinto({ mailbox: 'Archive', type: 'move' })).toBe(
+      '  fileinto :specialuse "\\\\Archive" :create "Archive";'
+    )
+    expect(fileinto({ mailbox: 'Drafts', type: 'move' })).toBe('  fileinto :specialuse "\\\\Drafts" :create "Drafts";')
+    expect(fileinto({ mailbox: 'inbox', type: 'move' })).toBe('  fileinto "INBOX";')
+    expect(fileinto({ mailbox: 'Inbox', type: 'copy' })).toBe('  fileinto :copy "INBOX";')
+    // Trash keeps filing by name: a rule trashes mail with the delete action.
+    expect(fileinto({ mailbox: 'Trash', type: 'move' })).toBe('  fileinto :create "Trash";')
+    expect(fileinto({ mailbox: 'Sent Items', type: 'move' })).toBe('  fileinto :create "Sent Items";')
   })
 })
 

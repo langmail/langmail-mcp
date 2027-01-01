@@ -36,8 +36,8 @@ This tool is for **ongoing behavior** ("automatically…", "from now on…", "wh
   1–10 actions, applied in order. Each is `{ "type": … }` plus its fields:
 
   - `archive` — move out of the Inbox into the Archive folder
-  - `move` / `copy` — `mailbox`: target folder, 1–100 characters (created if missing); for Trash, use `delete`
-  - `addTag` / `removeTag` — `tag`: tag name, 1–50 characters, slugified (`"Acme Corp"` → `acme-corp`)
+  - `move` / `copy` — `mailbox`: target folder, 1–100 characters. Inbox, Archive, Sent, Drafts and Junk (or Spam) mean the folder that holds that role, whatever the server calls it, for existing and future mail alike; it is created under the typed name only if no folder holds the role. Any other name must match a folder exactly and is created if missing; for Trash, use `delete`
+  - `addTag` / `removeTag` — `tag`: tag name, 1–50 characters, slugified (`"Acme Corp"` → `acme-corp`); `removeTag` takes the name `addTag` took, or the one `list_mail_rules` shows
   - `markRead` / `markUnread` / `flag`
   - `delete` — move to Trash (not a permanent erase). Every match goes, and with `existingMail` every existing match too, so confirm the conditions with the user first
   - `forward` — `to`: address that receives a copy; the original still lands in the mailbox
