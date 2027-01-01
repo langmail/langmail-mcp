@@ -144,7 +144,7 @@ const attachmentEntrySchemaFor = (uploads: boolean) =>
       .optional()
       .describe(
         'Name the recipient sees, e.g. "invoice-2026-006.pdf". Required with `blobId` — pass the filename ' +
-          'listed beside it (or the one you uploaded it as), or the file arrives unnamed. Always worth ' +
+          `listed beside it${uploads ? ' (or the one you uploaded it as)' : ''}, or the file arrives unnamed. Always worth ` +
           "setting with `content` too. With `path` it defaults to the file's own name, or the folder's name " +
           'plus .zip.'
       ),
@@ -166,7 +166,7 @@ const attachmentsSchemaFor = (uploads: boolean) =>
       `Files to attach, at most ${MAX_ATTACHMENTS}. Each entry names its file in one way: by \`blobId\` (already ` +
         `in the mailbox${uploads ? ', or uploaded with upload_attachments' : ''}), by \`path\` (a file or folder in the user's file ` +
         'storage, as list_files shows it) — with neither does anything pass through the conversation — or by base64 ' +
-        '`content` (a small file you just generated). The `path` and `content` entries may come to at most ' +
+        `\`content\` (a small file you ${uploads ? 'just generated' : 'generated or have on your disk'}). The \`path\` and \`content\` entries may come to at most ` +
         `${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB between them. This server runs elsewhere and cannot read your ` +
         (uploads
           ? 'disk: upload a file from your disk with upload_attachments instead.'

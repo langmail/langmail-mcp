@@ -186,11 +186,13 @@ describe('with links off', () => {
     const none = buildInstructions(opts)
     expect(none).not.toContain('download_files')
     expect(none).not.toContain('upload_files')
-    expect(none).toContain('MCP_SHARED_DIR enables downloads to a shared folder, MCP_LINKS=on links.')
+    expect(none).toContain('MCP_SHARED_DIR enables downloads to a shared folder, and MCP_LINKS=on enables links.')
     const folder = buildInstructions({ ...opts, sharedFolder: true })
     expect(folder).toContain('download_files gets files to the user')
     expect(folder).not.toContain('upload_files')
     expect(folder).toContain('MCP_LINKS=on enables uploads.')
+    // Read only offers no upload tool at any setting.
+    expect(buildInstructions({ ...opts, level: 'read-only', sharedFolder: true })).not.toContain('MCP_LINKS')
   })
 
   test('replace_file with text still replaces: it returns no link', async () => {

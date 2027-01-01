@@ -61,10 +61,9 @@ export const listCalendarsDescription = (sharing: boolean, access: AccessLevel):
   const writes = access !== 'read-only'
   const use = `Use this to see which calendars exist${writes ? ' before adding an event to a specific one, or to find the calendar to rename or recolor' : ''}${sharing ? ', or to answer who can see the user’s calendars' : ''}. `
   const returns =
-    'Returns each calendar’s name, CalDAV URL, color when it has one' +
     (sharing
-      ? ', and every person it is shared with at which level (the share links themselves cannot be shown again)'
-      : '') +
+      ? 'Returns each calendar’s name, CalDAV URL, color when it has one, and every person it is shared with at which level (the share links themselves cannot be shown again)'
+      : 'Returns each calendar’s name, CalDAV URL and color, when it has one') +
     (writes
       ? '; the URL is what create_calendar_event, update_calendar and move_calendar_events take. '
       : '; the URL is what list_calendar_events takes. ')

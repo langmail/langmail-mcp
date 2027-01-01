@@ -92,6 +92,13 @@ export const replaceFile = async (
       'Pass either text (new contents you wrote) or localFile (a file from your disk), exactly one. Nothing was replaced.'
     )
   }
+  // The schema already refuses it without links; a caller that skips the
+  // schema gets no URL to a route nothing serves.
+  if (args.localFile && deps.links === false) {
+    return errorResult(
+      'This server takes no files from your disk: pass the new contents as text. Nothing was replaced.'
+    )
+  }
   const bytes = args.text === undefined ? undefined : new TextEncoder().encode(args.text)
   const size = bytes?.length ?? args.localFile?.sizeBytes
   if (size !== undefined && size > MAX_FILE_BYTES) {

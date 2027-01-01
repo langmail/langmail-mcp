@@ -83,7 +83,7 @@ const SELF_HOSTED_FILES = FILES.replace('download_files gives links', 'download_
 // and says what the user can set.
 const FILES_NO_DOWNLOADS = FILES.replace('; download_files gives links', '')
 const NO_TRANSFERS =
-  ' This server moves no files to or from the user’s computer: MCP_SHARED_DIR enables downloads to a shared folder, MCP_LINKS=on links.'
+  ' This server moves no files to or from the user’s computer: MCP_SHARED_DIR enables downloads to a shared folder, and MCP_LINKS=on enables links.'
 const NO_UPLOADS = ' This server takes no files from the user’s computer: MCP_LINKS=on enables uploads.'
 const filesLine = (mode: ServerMode, links: boolean, sharedFolder: boolean): string => {
   if (links) {
@@ -91,8 +91,10 @@ const filesLine = (mode: ServerMode, links: boolean, sharedFolder: boolean): str
   }
   return sharedFolder ? SELF_HOSTED_FILES : FILES_NO_DOWNLOADS
 }
-const transfersNote = (mode: ServerMode, links: boolean, sharedFolder: boolean): string => {
-  if (links || mode !== 'self-hosted') {
+// Read only offers no upload tool at any setting, so with a folder, where only
+// uploads are missing, it gets no note.
+const transfersNote = (mode: ServerMode, level: AccessLevel, links: boolean, sharedFolder: boolean): string => {
+  if (links || mode !== 'self-hosted' || (sharedFolder && level === 'read-only')) {
     return ''
   }
   return sharedFolder ? NO_UPLOADS : NO_TRANSFERS
@@ -186,7 +188,7 @@ export const buildInstructions = ({
   const withDomains = domains && !selfHosted
   const domainLine = (line: string): string[] => (withDomains ? [line] : [])
   const files = filesLine(mode, links, sharedFolder)
-  const note = transfersNote(mode, links, sharedFolder)
+  const note = transfersNote(mode, level, links, sharedFolder)
   const bookingPages = booking ? [BOOKING_PAGES] : []
 
   if (level === 'everything') {

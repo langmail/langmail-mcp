@@ -9,7 +9,7 @@
 // fixes. The test fails on any other miss, and on a KNOWN entry that no
 // longer occurs, so the list only shrinks.
 
-import { describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { ACCESS_LEVELS, type AccessLevel, TOOL_ACCESS } from '../access/levels.ts'
 import { createTicketStore } from '../attachments/tickets.ts'
@@ -185,17 +185,20 @@ const misses = async (s: Surface): Promise<string[]> => {
 }
 
 describe('no text names a tool the surface does not offer', () => {
-  const seen = new Set<string>()
+  // Collected once, so each test reads them whatever runs or in what order.
+  const found = new Map<string, string[]>()
+  beforeAll(async () => {
+    for (const surface of SURFACES) {
+      found.set(label(surface), await misses(surface))
+    }
+  })
   for (const surface of SURFACES) {
-    test(label(surface), async () => {
-      const found = await misses(surface)
-      for (const miss of found) {
-        seen.add(miss)
-      }
-      expect(found.filter((miss) => !KNOWN.has(miss))).toEqual([])
+    test(label(surface), () => {
+      expect((found.get(label(surface)) ?? []).filter((miss) => !KNOWN.has(miss))).toEqual([])
     })
   }
   test('every KNOWN miss still occurs', () => {
+    const seen = new Set([...found.values()].flat())
     expect([...KNOWN].filter((miss) => !seen.has(miss))).toEqual([])
   })
 })
