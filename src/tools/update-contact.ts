@@ -38,7 +38,7 @@ import {
   type ContactCardEmail,
   type ContactCardPhone,
 } from '../jmap/index.ts'
-import { ACCOUNT_WRITE } from './annotations.ts'
+import { ACCOUNT_DESTRUCTIVE } from './annotations.ts'
 import {
   birthdaySchema,
   type ContactWriteDeps,
@@ -426,7 +426,7 @@ export const registerUpdateContact = (server: McpServer, deps: ContactWriteDeps,
   server.registerTool(
     'update_contact',
     {
-      annotations: ACCOUNT_WRITE,
+      annotations: ACCOUNT_DESTRUCTIVE,
       description:
         'Edit a stored contact by id, changing only the fields you name — everything else ' +
         'is kept, so you never have to read the record and re-send it. Set `name`, ' +

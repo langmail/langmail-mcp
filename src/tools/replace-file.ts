@@ -144,7 +144,8 @@ export const registerReplaceFile = (server: McpServer, deps: ReplaceFileDeps, ge
       annotations: ACCOUNT_DESTRUCTIVE,
       description:
         "Replace a file in the user's file storage with new contents, when the user asked for that file to be updated or overwritten: the previous contents are gone for good. " +
-        'Pass text for contents you wrote, or localFile for a file from your own disk, which returns a single-use upload URL so its bytes never pass through the conversation. ' +
+        'Pass text for contents you wrote, which returns the path, size and type the file now has and confirms the previous contents are gone, ' +
+        'or localFile for a file from your own disk, which returns a single-use upload URL so its bytes never pass through the conversation. ' +
         'A file that changed since this call read it is refused, not overwritten. The upload URL is a credential: never echo it to the user. ' +
         'To add a new file use save_file or upload_files, which never replace anything; find the path with list_files.',
       inputSchema: z.object(replaceFileShape),

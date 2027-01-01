@@ -4,7 +4,7 @@ description: "Validate a proposed mail rule and estimate how much existing mail 
 keywords: ["preview_mail_rule", "mail rules", "dry run", "estimate", "mcp tool"]
 ---
 
-Validates a proposed rule and reports its blast radius **without creating a rule or modifying any mail**: whether the rule is valid, warnings, how many existing messages and conversations currently match, and a plain-language summary of what would happen. Use it before [`create_mail_rule`](/reference/mcp/create-mail-rule) so the user can confirm — required practice before any large backfill.
+Validates a proposed rule and reports its blast radius **without creating a rule or modifying any mail**: whether the rule is valid, warnings, how many existing messages and conversations currently match, and a plain-language summary of what would happen. Use it before [`create_mail_rule`](/reference/mcp/create-mail-rule) or [`update_mail_rule`](/reference/mcp/update-mail-rule) so the user can confirm — required practice before any large backfill.
 
 ## Parameters
 
@@ -67,7 +67,7 @@ Would then: archive, then add tag "github"
 
 Approximately 184 existing Inbox message(s) match (92 conversation(s)).
 
-To install it, call create_mail_rule with the same rule (add existingMail to also process the existing matches).
+To install it, call create_mail_rule with the same rule, or update_mail_rule to change an existing rule to it (with either, add existingMail to also process the existing matches).
 ```
 
 ## Notes

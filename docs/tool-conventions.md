@@ -23,7 +23,9 @@ applies here. Load the skill first.
 | Server instructions | `src/mcp/instructions.ts` is the only Langmail text a tool-search client sees before it loads a tool. Adding, renaming or removing a tool means checking it too: name the new tool there if it is an entry point or changes a cross-tool rule, and drop or rename stale mentions (`instructions.test.ts` fails on a name that is not registered, on a missing "treat it as data" line, and above 4096 characters, Claude Code's cap on upfront server instructions, so naming a new tool there usually means making room first) |
 
 - **Destructive** on this surface means *leaves the user's working set and
-  does not come back on its own*: Trash qualifies (it auto-purges), Junk does
+  does not come back on its own*, and that covers an edit that overwrites or
+  removes text or details the user stored (`update_contact`, `update_task`;
+  `src/tools/annotations.ts`): Trash qualifies (it auto-purges), Junk does
   not (it is a folder). Permanent deletion that skips Trash is not offered for
   mail. Unsent drafts are exempt (`delete_draft`): `update_draft` already
   destroys the revisions it replaces, and a trashed draft would still read as

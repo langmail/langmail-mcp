@@ -86,7 +86,7 @@ export const previewMailRule = async (
   }
   lines.push(
     '',
-    'To install it, call create_mail_rule with the same rule (add existingMail to also process the existing matches).'
+    'To install it, call create_mail_rule with the same rule, or update_mail_rule to change an existing rule to it (with either, add existingMail to also process the existing matches).'
   )
   return textResult(lines.join('\n'))
 }
@@ -102,8 +102,8 @@ export const registerPreviewMailRule = (server: McpServer, deps: MailRuleToolDep
         'Validate a proposed mail rule and estimate its effect WITHOUT creating or changing ' +
         'anything — returns whether the rule is valid, warnings, how many existing messages ' +
         'and conversations currently match, and a plain-language summary of what would happen. ' +
-        'Use this before create_mail_rule when the user should see the blast radius first, and ' +
-        'always before applying a rule to existing mail (large backfills require the count to ' +
+        'Use this before create_mail_rule or update_mail_rule when the user should see the blast radius first, and ' +
+        'always before applying a rule to existing mail with either of them (large backfills require the count to ' +
         'be confirmed). This tool never modifies mail and never installs a rule.',
       inputSchema: z.object(previewMailRuleShape),
       title: 'Preview mail rule',

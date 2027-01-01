@@ -52,7 +52,7 @@ import {
 import { type CalendarObject, type CalendarSummary } from '../caldav/types.ts'
 import { type TodoDue } from '../caldav/vtodo.ts'
 import { parseTodos } from '../ical/index.ts'
-import { ACCOUNT_WRITE } from './annotations.ts'
+import { ACCOUNT_DESTRUCTIVE } from './annotations.ts'
 import { calendarLabel, resolveTaskList } from './calendar-lookup.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 import { type Located, loadTaskIndex, resolveTaskId, type Target, type TaskIndex } from './task-lookup.ts'
@@ -720,7 +720,7 @@ export const registerUpdateTask = (
   server.registerTool(
     'update_task',
     {
-      annotations: ACCOUNT_WRITE,
+      annotations: ACCOUNT_DESTRUCTIVE,
       description:
         'Change one of the user’s tasks, the items in their task or reminders app (Apple Reminders, Tasks.org, ' +
         'Thunderbird and other CalDAV task apps): its title, due date, notes, priority or alert, or move it to ' +
