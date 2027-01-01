@@ -23,7 +23,6 @@ import {
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, mimeTypeFor } from '../drafts/attachments.ts'
 import { bearerAuthorization, type JmapLive } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
-import { noLinksResult } from './delivery.ts'
 import { formatSize } from './format.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -66,8 +65,6 @@ export const uploadAttachmentsInput = z.object(uploadAttachmentsShape)
 export type UploadAttachmentsArgs = z.infer<typeof uploadAttachmentsInput>
 
 export interface UploadAttachmentsDeps {
-  // False when the server serves no links (MCP_LINKS off): nothing is minted.
-  links?: boolean
   mintUploadTicket: (input: AttachmentTicketInput) => { expiresAt: number; token: string }
   // Base URL minted links live under, e.g. https://mcp.langmail.me.
   publicUrl: string
@@ -84,12 +81,6 @@ export const uploadAttachments = async (
   ctx: UploadAttachmentsContext
 ): Promise<ToolResult> => {
   const { args, token } = ctx
-  if (deps.links === false) {
-    return noLinksResult(
-      'uploaded',
-      "To attach a file that is in the user's file storage, pass its path in create_draft's attachments."
-    )
-  }
   // Per file, like the other batch tools: an oversized file is named and
   // skipped, the rest still get URLs. Only a batch where nothing fits is an error.
   const isOversized = (f: { sizeBytes?: number | undefined }): boolean =>
@@ -139,10 +130,8 @@ export const uploadAttachments = async (
 export const makeLiveDeps = (
   live: JmapLive,
   uploadTickets: UploadTicketStore,
-  publicUrl: string,
-  links = true
+  publicUrl: string
 ): UploadAttachmentsDeps => ({
-  links,
   mintUploadTicket: uploadTickets.mint,
   publicUrl,
   resolveAccountId: live.resolveAccountId,

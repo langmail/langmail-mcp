@@ -67,7 +67,7 @@ import { registerDeleteContact } from '../tools/delete-contact.ts'
 import { registerDeleteDraft } from '../tools/delete-draft.ts'
 import { type DeleteBinding, registerDeleteFiles } from '../tools/delete-files.ts'
 import { registerDeleteMailRule } from '../tools/delete-mail-rule.ts'
-import { type FileDelivery } from '../tools/delivery.ts'
+import { type FileDelivery, fileTransfers } from '../tools/delivery.ts'
 import { makeLiveDeps as makeDownloadAttachmentDeps, registerDownloadAttachment } from '../tools/download-attachment.ts'
 import { makeLiveDeps as makeDownloadEmailDeps, registerDownloadEmail } from '../tools/download-email.ts'
 import { registerDownloadFiles } from '../tools/download-files.ts'
@@ -154,7 +154,8 @@ export interface McpHandlerConfig {
   // route redeems.
   imageTokens: ImageProxyStore
   // False when nothing serves the links the tools mint (self-hosted
-  // MCP_LINKS off): the tools that would return one say so instead. True
+  // MCP_LINKS off): the upload tools are left out, the download tools too
+  // unless a shared folder is set, and replace_file takes text only. True
   // when left out.
   links?: boolean
   // Shared with the /attachments/:token route (handler.ts) so a bearer's
@@ -189,6 +190,13 @@ export interface McpHandlerConfig {
 // are registered only then.
 export type ServerContext = Pick<AuthContext, 'access' | 'principal' | 'token' | 'userId'> & { booking?: boolean }
 
+// Registers a tool only where it can work (the file tools, delivery.ts).
+const registerIf = (offered: boolean, register: () => void): void => {
+  if (offered) {
+    register()
+  }
+}
+
 // Builds a fresh McpServer with the tool surface of one context's access level. The
 // deps behind it (JMAP session cache, replay cache, send guard) are built once
 // and shared by every server the factory makes.
@@ -206,14 +214,15 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // JMAP session cache.
   const fileEmailsDeps = makeFileEmailsDeps(jmapLive)
   // How the file tools hand files over: links, or a shared folder, which wins.
+  // Which of them are offered at all: only those that can work here.
   const links = cfg.links ?? true
-  const delivery: FileDelivery = {
-    links,
-    ...(cfg.sharedFolder ? { saveToFolder: makeSaveToFolder(makeFetchDownload(jmapLive), cfg.sharedFolder) } : {}),
-  }
+  const transfers = fileTransfers(links, cfg.sharedFolder !== undefined)
+  const delivery: FileDelivery = cfg.sharedFolder
+    ? { saveToFolder: makeSaveToFolder(makeFetchDownload(jmapLive), cfg.sharedFolder) }
+    : {}
   const downloadAttachmentDeps = makeDownloadAttachmentDeps(jmapLive, cfg.tickets, cfg.publicUrl, delivery)
   const downloadEmailDeps = makeDownloadEmailDeps(jmapLive, cfg.tickets, cfg.publicUrl, delivery)
-  const uploadAttachmentsDeps = makeUploadAttachmentsDeps(jmapLive, cfg.uploadTickets, cfg.publicUrl, links)
+  const uploadAttachmentsDeps = makeUploadAttachmentsDeps(jmapLive, cfg.uploadTickets, cfg.publicUrl)
   const unsubscribeDeps = makeUnsubscribeDeps(jmapLive)
   const previewEmailDeps = makePreviewEmailDeps(jmapLive, cfg.tickets, cfg.imageTokens, cfg.publicUrl, links)
   // CalDAV tools discover against the same Stalwart base; tsdav follows
@@ -275,7 +284,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
   // each credential's file root is looked up once.
   const files = createFilesClient({ serverUrl: cfg.stalwartUrl })
   // The draft tools read an attachment given by `path` from the same storage.
-  const draftDeps = makeDraftDeps(jmapLive, files)
+  const draftDeps = makeDraftDeps(jmapLive, files, transfers.uploads)
   const saveAttachmentsDeps = makeSaveAttachmentsDeps(jmapLive, files)
   const downloadFilesDeps = { delivery, files, mintTicket: cfg.tickets.mint, publicUrl: cfg.publicUrl }
   // upload_files and replace_file mint into the same upload ticket store as
@@ -294,6 +303,7 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
         booking,
         domains: customDomains !== undefined,
         level,
+        links,
         mode,
         sharedFolder: cfg.sharedFolder !== undefined,
         sharing: calendarShares !== undefined,
@@ -322,21 +332,23 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     restrictToAccess(server, ctx.access, mode)
     // Before any registerTool call — the wrapper only covers later registrations.
     instrumentToolLogging(server, () => recordAgentActivity(ctx.userId))
-    registerSearchEmails(server, searchEmailsDeps, () => ctx.token, mode)
-    registerGetEmail(server, getEmailDeps, () => ctx.token)
+    registerSearchEmails(server, searchEmailsDeps, () => ctx.token, mode, transfers)
+    registerGetEmail(server, getEmailDeps, () => ctx.token, transfers)
     registerPreviewEmail(server, previewEmailDeps, () => ctx.token)
     // The tool's UI template (SEP-1865). Registering it also turns on the
     // `resources` capability for this per-request server.
     registerEmailViewerResource(server, cfg.publicUrl, links)
-    registerGetThread(server, getThreadDeps, () => ctx.token)
+    registerGetThread(server, getThreadDeps, () => ctx.token, transfers)
     registerArchiveEmails(server, fileEmailsDeps, () => ctx.token)
     registerMoveEmails(server, fileEmailsDeps, () => ctx.token)
     registerTrashEmails(server, fileEmailsDeps, () => ctx.token)
     registerMarkEmails(server, fileEmailsDeps, () => ctx.token)
     registerUnsubscribeFromList(server, unsubscribeDeps, () => ctx.token)
-    registerDownloadAttachment(server, downloadAttachmentDeps, () => ctx.token)
-    registerDownloadEmail(server, downloadEmailDeps, () => ctx.token)
-    registerUploadAttachments(server, uploadAttachmentsDeps, () => ctx.token)
+    registerIf(transfers.downloads, () => {
+      registerDownloadAttachment(server, downloadAttachmentDeps, () => ctx.token)
+      registerDownloadEmail(server, downloadEmailDeps, () => ctx.token)
+    })
+    registerIf(transfers.uploads, () => registerUploadAttachments(server, uploadAttachmentsDeps, () => ctx.token))
     registerPreviewMailRule(server, mailRuleDeps, () => ctx.token)
     registerCreateMailRule(server, mailRuleDeps, () => ctx.token, ctx.access)
     registerListMailRules(server, mailRuleDeps, () => ctx.token)
@@ -346,7 +358,8 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
       server,
       calendarSharingDeps,
       () => ctx.token,
-      () => ctx.userId
+      () => ctx.userId,
+      ctx.access
     )
     if (calendarShares) {
       registerShareCalendar(
@@ -427,16 +440,16 @@ export const createMcpServerFactory = (cfg: McpHandlerConfig): ((ctx: ServerCont
     // Writes through the write bundle, then renders the result with the read
     // side's subject and title lookups.
     registerMergeContacts(server, { ...searchContactsDeps, ...contactWriteDeps }, () => ctx.token, mode)
-    registerListFiles(server, { files }, () => ctx.token)
-    registerReadFile(server, { files }, () => ctx.token)
-    registerDownloadFiles(server, downloadFilesDeps, () => ctx.token)
-    registerSaveFile(server, { files }, () => ctx.token)
-    registerUploadFiles(server, fileUploadDeps, () => ctx.token)
-    registerCreateFolder(server, { files }, () => ctx.token)
+    registerListFiles(server, { files }, () => ctx.token, transfers)
+    registerReadFile(server, { downloads: transfers.downloads, files }, () => ctx.token)
+    registerIf(transfers.downloads, () => registerDownloadFiles(server, downloadFilesDeps, () => ctx.token))
+    registerSaveFile(server, { files }, () => ctx.token, transfers)
+    registerIf(transfers.uploads, () => registerUploadFiles(server, fileUploadDeps, () => ctx.token))
+    registerCreateFolder(server, { files }, () => ctx.token, transfers)
     registerReplaceFile(server, fileUploadDeps, () => ctx.token)
     registerMoveFiles(server, { files }, () => ctx.token)
     registerCopyFiles(server, { files }, () => ctx.token)
-    registerSaveAttachments(server, saveAttachmentsDeps, () => ctx.token)
+    registerSaveAttachments(server, saveAttachmentsDeps, () => ctx.token, transfers)
     registerRenameFile(server, { files }, () => ctx.token)
     registerDeleteFiles(server, deleteFilesDeps, () => ({ principal: ctx.principal, token: ctx.token }))
     registerCreateDraft(

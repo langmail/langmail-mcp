@@ -12,6 +12,7 @@ import { type FileEntry, type FilesClient } from '../files/webdav.ts'
 import { nameProblem } from '../files/write.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
+import { ALL_TRANSFERS, type FileTransfers } from './delivery.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
 const createFolderShape = {
@@ -119,14 +120,19 @@ export const createFolder = async (
   return createdResult(at, created)
 }
 
-export const registerCreateFolder = (server: McpServer, deps: CreateFolderDeps, getToken: () => string): void => {
+export const registerCreateFolder = (
+  server: McpServer,
+  deps: CreateFolderDeps,
+  getToken: () => string,
+  transfers: FileTransfers = ALL_TRANSFERS
+): void => {
   server.registerTool(
     'create_folder',
     {
       annotations: ACCOUNT_WRITE,
       description:
         'Make a folder in the user\'s file storage, such as "/Projects/Alpha", together with any missing folder above it. ' +
-        'Use it when the user asks for a new folder, or before save_file or upload_files when the folder they named does not exist yet. ' +
+        `Use it when the user asks for a new folder, or before ${transfers.uploads ? 'save_file or upload_files' : 'save_file'} when the folder they named does not exist yet. ` +
         'The result names the folders that were new; a folder that already exists changes nothing, so it is safe to call again. ' +
         'To see which folders exist use list_files.',
       inputSchema: z.object(createFolderShape),

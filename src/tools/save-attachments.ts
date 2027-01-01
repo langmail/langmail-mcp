@@ -28,6 +28,7 @@ import {
   type JmapLive,
 } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
+import { ALL_TRANSFERS, type FileTransfers } from './delivery.ts'
 import { formatSize, isInlinePart } from './format.ts'
 import { errorResult, type ToolResult } from './result.ts'
 
@@ -307,7 +308,12 @@ export const makeLiveDeps = (live: JmapLive, files: FilesClient): SaveAttachment
 
 // --- MCP registration ----------------------------------------------------
 
-export const registerSaveAttachments = (server: McpServer, deps: SaveAttachmentsDeps, getToken: () => string): void => {
+export const registerSaveAttachments = (
+  server: McpServer,
+  deps: SaveAttachmentsDeps,
+  getToken: () => string,
+  transfers: FileTransfers = ALL_TRANSFERS
+): void => {
   server.registerTool(
     'save_attachments',
     {
@@ -319,7 +325,8 @@ export const registerSaveAttachments = (server: McpServer, deps: SaveAttachments
         'The files go from the mailbox to the files directly and never pass through the conversation. The folder must already exist; make a new one with create_folder first. ' +
         'Each file keeps its name; it never replaces a file, and a name the folder already has gets a number, such as "invoice (2).pdf". ' +
         'Returns the path each attachment was saved as, and names each one that was not, with why. ' +
-        "To attach a file from the user's files to an email, pass its `path` in create_draft's or update_draft's attachments; to get an attachment onto your own disk use download_attachment.",
+        "To attach a file from the user's files to an email, pass its `path` in create_draft's or update_draft's attachments" +
+        (transfers.downloads ? '; to get an attachment onto your own disk use download_attachment.' : '.'),
       inputSchema: z.object(saveAttachmentsShape),
       title: 'Save attachments',
     },

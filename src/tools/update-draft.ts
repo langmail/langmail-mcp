@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto'
 import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
-import { attachmentsSchema, resolveAttachments } from '../drafts/attachments.ts'
+import { attachmentsSchema, attachmentsSchemaWithoutUploads, resolveAttachments } from '../drafts/attachments.ts'
 import {
   bearerAuthorization,
   type DraftAttachment,
@@ -79,14 +79,17 @@ const addressListSchema = (field: string): z.ZodOptional<z.ZodArray<z.ZodString>
         'is a bare address (person@example.com) or the "Name <person@example.com>" form.'
     )
 
-export const updateDraftInput = z.object({
-  attachments: attachmentsSchema
+const updateAttachments = (schema: typeof attachmentsSchema) =>
+  schema
     .optional()
     .describe(
-      `${attachmentsSchema.description} Omit to keep the files already attached; pass an empty array to ` +
+      `${schema.description} Omit to keep the files already attached; pass an empty array to ` +
         'remove them all. Supplying the field replaces the whole list, so to add one more file, list the ' +
         'existing ones by the blobIds get_draft reports alongside the new one.'
-    ),
+    )
+
+export const updateDraftInput = z.object({
+  attachments: updateAttachments(attachmentsSchema),
   bcc: addressListSchema('Bcc'),
   cc: addressListSchema('Cc'),
   draftId: z
@@ -824,7 +827,12 @@ export const registerUpdateDraft = (
         'both `text` and `html` or neither; replacing one would leave the other saying the old thing. The ' +
         'sender and the reply threading cannot be changed here; stage a new draft with create_draft instead, then retire this one ' +
         'with delete_draft. Returns the edited draft with its draftId.',
-      inputSchema: updateDraftInput,
+      // Without uploads the same schema, with attachment texts that name no
+      // upload tool.
+      inputSchema:
+        deps.uploads === false
+          ? updateDraftInput.extend({ attachments: updateAttachments(attachmentsSchemaWithoutUploads) })
+          : updateDraftInput,
       title: 'Update draft',
     },
     (args) => {

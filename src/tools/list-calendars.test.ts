@@ -2,7 +2,10 @@ import { describe, expect, test } from 'bun:test'
 
 import { type CalendarSummary } from '../caldav/types.ts'
 import { FAMILY, fakeShareStore, PERSONAL, shareRow, sharingDeps } from './calendar-share-test-fixtures.ts'
-import { listCalendars } from './list-calendars.ts'
+import { listCalendars, listCalendarsDescription } from './list-calendars.ts'
+
+const SHARING_RE = /shar/u
+const WRITE_TOOL_RE = /_calendar\b|update_|move_|create_/u
 
 const deps = (calendars: CalendarSummary[]) => sharingDeps(undefined, calendars)
 
@@ -65,5 +68,26 @@ describe('listCalendars', () => {
     expect(result.isError).toBeUndefined()
     expect(result.content[0]?.text).toContain('Personal')
     expect(result.content[0]?.text).toContain('sharing: unknown')
+  })
+
+  test('with sharing off, prints no sharing line at all', async () => {
+    const result = await listCalendars(deps([PERSONAL]), { token: 'tok', userId: 'user-1' })
+    expect(result.content[0]?.text).toBe(`1 calendar(s):\n\n1. Personal\n   url: ${PERSONAL.url}`)
+  })
+})
+
+describe('listCalendarsDescription', () => {
+  test('without sharing, says nothing about sharing at any level', () => {
+    for (const access of ['read-only', 'no-send', 'everything'] as const) {
+      expect(listCalendarsDescription(false, access)).not.toMatch(SHARING_RE)
+    }
+  })
+
+  test('with sharing, names the sharing tools the level offers', () => {
+    expect(listCalendarsDescription(true, 'everything')).toContain('use share_calendar or stop_sharing_calendar')
+    expect(listCalendarsDescription(true, 'no-send')).toContain('to stop a share use stop_sharing_calendar')
+    expect(listCalendarsDescription(true, 'no-send')).not.toContain('share_calendar ')
+    expect(listCalendarsDescription(true, 'read-only')).not.toMatch(WRITE_TOOL_RE)
+    expect(listCalendarsDescription(true, 'read-only')).toContain('who can see the user’s calendars')
   })
 })

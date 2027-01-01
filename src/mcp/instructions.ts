@@ -78,11 +78,28 @@ const FILES =
 // A self-hosted download_files with a shared folder saves into it instead of
 // giving links (tools/delivery.ts).
 const SELF_HOSTED_FILES = FILES.replace('download_files gives links', 'download_files gets files to the user')
-const filesLine = (mode: ServerMode, sharedFolder: boolean | undefined): string =>
-  mode === 'self-hosted' && sharedFolder ? SELF_HOSTED_FILES : FILES
+// Self-hosted with MCP_LINKS off offers no upload tool, and no download tool
+// either without a shared folder (tools/delivery.ts): the line names neither
+// and says what the user can set.
+const FILES_NO_DOWNLOADS = FILES.replace('; download_files gives links', '')
+const NO_TRANSFERS =
+  ' This server moves no files to or from the user’s computer: MCP_SHARED_DIR enables downloads to a shared folder, MCP_LINKS=on links.'
+const NO_UPLOADS = ' This server takes no files from the user’s computer: MCP_LINKS=on enables uploads.'
+const filesLine = (mode: ServerMode, links: boolean, sharedFolder: boolean): string => {
+  if (links) {
+    return mode === 'self-hosted' && sharedFolder ? SELF_HOSTED_FILES : FILES
+  }
+  return sharedFolder ? SELF_HOSTED_FILES : FILES_NO_DOWNLOADS
+}
+const transfersNote = (mode: ServerMode, links: boolean, sharedFolder: boolean): string => {
+  if (links || mode !== 'self-hosted') {
+    return ''
+  }
+  return sharedFolder ? NO_UPLOADS : NO_TRANSFERS
+}
 // Every level that writes adds files; read-only does not.
-const filesWrite = (files: string): string =>
-  `${files} save_file, upload_files, create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.`
+const filesWrite = (files: string, links: boolean): string =>
+  `${files} ${links ? 'save_file, upload_files,' : 'save_file,'} create_folder and save_attachments never overwrite; replace_file overwrites and delete_files deletes for good, only when asked.`
 
 const DRAFTS_READ = '- Drafts: list_drafts shows every draft, including ones the user wrote; get_draft reads one.'
 
@@ -140,6 +157,9 @@ export interface InstructionsOptions {
   // internal endpoints).
   domains: boolean
   level: AccessLevel
+  // False when the server makes no links (self-hosted MCP_LINKS off). True
+  // when left out.
+  links?: boolean
   mode: ServerMode
   // A self-hosted server's shared folder is set (MCP_SHARED_DIR).
   sharedFolder?: boolean
@@ -152,8 +172,9 @@ export const buildInstructions = ({
   booking,
   domains,
   level,
+  links = true,
   mode,
-  sharedFolder,
+  sharedFolder = false,
   sharing,
 }: InstructionsOptions): string => {
   const selfHosted = mode === 'self-hosted'
@@ -164,7 +185,8 @@ export const buildInstructions = ({
   const withSharing = sharing && !selfHosted
   const withDomains = domains && !selfHosted
   const domainLine = (line: string): string[] => (withDomains ? [line] : [])
-  const files = filesLine(mode, sharedFolder)
+  const files = filesLine(mode, links, sharedFolder)
+  const note = transfersNote(mode, links, sharedFolder)
   const bookingPages = booking ? [BOOKING_PAGES] : []
 
   if (level === 'everything') {
@@ -176,7 +198,7 @@ export const buildInstructions = ({
       withSharing ? CALENDAR_WITH_SHARING : CALENDAR_WITHOUT_SHARING,
       TASKS_WRITE,
       CONTACTS,
-      filesWrite(files),
+      filesWrite(files, links) + note,
       RULES,
       ...domainLine(DOMAIN),
       '',
@@ -214,7 +236,7 @@ export const buildInstructions = ({
       calendar,
       TASKS_READ,
       CONTACTS_READ,
-      files,
+      files + note,
       RULES_READ,
       ...domainLine(DOMAIN_READ),
       DRAFTS_READ,
@@ -235,7 +257,7 @@ export const buildInstructions = ({
     calendar,
     TASKS_WRITE,
     CONTACTS,
-    filesWrite(files),
+    filesWrite(files, links) + note,
     RULES_NO_SEND,
     ...domainLine(DOMAIN_NO_SEND),
     '',

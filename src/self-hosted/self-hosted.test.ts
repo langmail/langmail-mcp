@@ -34,7 +34,6 @@ const MCP_TOKEN = 'operator-secret'
 const TYPE_FILTER_WORDING_RE = /classif|email type|by type|keywords/iu
 const COLLECTED_BOOK_WORDING_RE = /mail headers|collected/iu
 const LANGMAIL_RE = /langmail/iu
-const NO_UPLOAD_RE = /Nothing was uploaded: this server makes no links/u
 
 let stalwart: FakeStalwart
 let stalwartUrl: string
@@ -434,13 +433,11 @@ describe('self-hosted with links off or a shared folder', () => {
   test('over http with links off it serves only /mcp and /healthz', async () => {
     const { listenUrl } = await startHttp(['--links', 'off'])
     assert.equal((await originalFetch(`${listenUrl}/healthz`)).status, 200)
-    // The tools reach the setting through the handler: an upload mints nothing.
-    const called = (await rpc(listenUrl, 'tools/call', {
-      arguments: { files: [{ filename: 'scan.pdf' }] },
-      name: 'upload_attachments',
-    })) as { content: { text: string }[]; isError?: boolean }
-    assert.equal(called.isError, true)
-    assert.match(called.content[0]?.text ?? '', NO_UPLOAD_RE)
+    // The tools reach the setting through the handler: no tool that needs a
+    // link is offered.
+    const { tools } = (await rpc(listenUrl, 'tools/list', {})) as { tools: ListedTool[] }
+    assert.ok(tools.some((tool) => tool.name === 'get_email'))
+    assert.ok(!tools.some((tool) => tool.name === 'upload_attachments'))
   })
 
   test('over stdio with links off nothing listens, and closing stdin still ends the server', async () => {
@@ -464,7 +461,8 @@ describe('self-hosted with links off or a shared folder', () => {
     const client = stdioClient(stdin, stdout)
     await client.initialize()
     const { tools } = (await client.request('tools/list', {})) as { tools: ListedTool[] }
-    assert.ok(tools.some((tool) => tool.name === 'download_attachment'))
+    assert.ok(tools.some((tool) => tool.name === 'get_email'))
+    assert.ok(!tools.some((tool) => tool.name === 'download_attachment'))
     stdin.end()
     for (let i = 0; i < 100 && !closed; i++) {
       await sleep(10)

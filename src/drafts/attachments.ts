@@ -24,7 +24,9 @@
 // The agent's filesystem and the server's are different machines, so `path`
 // means the user's file storage and never a path on either disk; the
 // `.describe()` text and `unnamedEntry` say so, and name the upload tool for a
-// file on the agent's disk.
+// file on the agent's disk. A server that makes no links offers no upload
+// tool (tools/delivery.ts), so there the texts name none: `content` is then
+// the only way for a file on the agent's disk.
 //
 // Inline parts (`cid`) are not exposed here yet. src/jmap models them
 // (`DraftAttachment.cid`), so an HTML body referencing a generated chart is a
@@ -99,71 +101,90 @@ export const MIME_TYPES_BY_EXTENSION: Record<string, string> = {
   zip: 'application/zip',
 }
 
-const attachmentEntrySchema = z.object({
-  blobId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      'Attach a file already on the server, by the blobId search_emails, get_thread, get_email, or ' +
-        'get_draft listed for it, or the one an upload from upload_attachments returned. Nothing ' +
-        'passes through the conversation — this is how you forward an attachment and how you attach a ' +
-        'file from your disk. Prefer this over `content` whenever you can.'
-    ),
-  content: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      'Base64-encoded bytes of a small file you generated. The bytes pass through the conversation, so ' +
-        'for a file on disk use upload_attachments and pass the `blobId` it returns instead.'
-    ),
-  path: z
-    .string()
-    .min(1)
-    .optional()
-    .describe(
-      "Attach a file from the user's file storage (not from your own disk), by its path as list_files shows it, " +
-        'such as "/Taxes/2025/receipt.pdf"; case does not need to match. A folder, such as "/Taxes/2025", is ' +
-        'attached as one .zip of everything in it. Nothing passes through the conversation.'
-    ),
-  filename: z
-    .string()
-    .min(1)
-    .max(255)
-    .optional()
-    .describe(
-      'Name the recipient sees, e.g. "invoice-2026-006.pdf". Required with `blobId` — pass the filename ' +
-        'listed beside it (or the one you uploaded it as), or the file arrives unnamed. Always worth ' +
-        "setting with `content` too. With `path` it defaults to the file's own name, or the folder's name " +
-        'plus .zip.'
-    ),
-  mimeType: z
-    .string()
-    .min(3)
-    .max(255)
-    .optional()
-    .describe('Media type, e.g. "application/pdf". Guessed from the filename extension when omitted.'),
-})
+const attachmentEntrySchemaFor = (uploads: boolean) =>
+  z.object({
+    blobId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        uploads
+          ? 'Attach a file already on the server, by the blobId search_emails, get_thread, get_email, or ' +
+              'get_draft listed for it, or the one an upload from upload_attachments returned. Nothing ' +
+              'passes through the conversation — this is how you forward an attachment and how you attach a ' +
+              'file from your disk. Prefer this over `content` whenever you can.'
+          : 'Attach a file already on the server, by the blobId search_emails, get_thread, get_email, or ' +
+              'get_draft listed for it. Nothing passes through the conversation — this is how you forward an ' +
+              'attachment. Prefer this over `content` whenever you can.'
+      ),
+    content: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        uploads
+          ? 'Base64-encoded bytes of a small file you generated. The bytes pass through the conversation, so ' +
+              'for a file on disk use upload_attachments and pass the `blobId` it returns instead.'
+          : 'Base64-encoded bytes of a small file you generated or have on your disk. The bytes pass through ' +
+              'the conversation, and this server takes no uploads, so only a small file can go this way.'
+      ),
+    path: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        "Attach a file from the user's file storage (not from your own disk), by its path as list_files shows it, " +
+          'such as "/Taxes/2025/receipt.pdf"; case does not need to match. A folder, such as "/Taxes/2025", is ' +
+          'attached as one .zip of everything in it. Nothing passes through the conversation.'
+      ),
+    filename: z
+      .string()
+      .min(1)
+      .max(255)
+      .optional()
+      .describe(
+        'Name the recipient sees, e.g. "invoice-2026-006.pdf". Required with `blobId` — pass the filename ' +
+          'listed beside it (or the one you uploaded it as), or the file arrives unnamed. Always worth ' +
+          "setting with `content` too. With `path` it defaults to the file's own name, or the folder's name " +
+          'plus .zip.'
+      ),
+    mimeType: z
+      .string()
+      .min(3)
+      .max(255)
+      .optional()
+      .describe('Media type, e.g. "application/pdf". Guessed from the filename extension when omitted.'),
+  })
 
-export type AttachmentEntry = z.infer<typeof attachmentEntrySchema>
+export type AttachmentEntry = z.infer<ReturnType<typeof attachmentEntrySchemaFor>>
 
-export const attachmentsSchema = z
-  .array(attachmentEntrySchema)
-  .max(MAX_ATTACHMENTS)
-  .describe(
-    `Files to attach, at most ${MAX_ATTACHMENTS}. Each entry names its file in one way: by \`blobId\` (already ` +
-      "in the mailbox, or uploaded with upload_attachments), by `path` (a file or folder in the user's file " +
-      'storage, as list_files shows it) — with neither does anything pass through the conversation — or by base64 ' +
-      '`content` (a small file you just generated). The `path` and `content` entries may come to at most ' +
-      `${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB between them. This server runs elsewhere and cannot read your ` +
-      'disk: upload a file from your disk with upload_attachments instead.'
-  )
+const attachmentsSchemaFor = (uploads: boolean) =>
+  z
+    .array(attachmentEntrySchemaFor(uploads))
+    .max(MAX_ATTACHMENTS)
+    .describe(
+      `Files to attach, at most ${MAX_ATTACHMENTS}. Each entry names its file in one way: by \`blobId\` (already ` +
+        `in the mailbox${uploads ? ', or uploaded with upload_attachments' : ''}), by \`path\` (a file or folder in the user's file ` +
+        'storage, as list_files shows it) — with neither does anything pass through the conversation — or by base64 ' +
+        '`content` (a small file you just generated). The `path` and `content` entries may come to at most ' +
+        `${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB between them. This server runs elsewhere and cannot read your ` +
+        (uploads
+          ? 'disk: upload a file from your disk with upload_attachments instead.'
+          : 'disk, and it takes no uploads: a file from your disk can go only as `content`, within that limit.')
+    )
+
+export const attachmentsSchema = attachmentsSchemaFor(true)
+
+// For a server that offers no upload tool (tools/delivery.ts): the same
+// schema, with texts that name none.
+export const attachmentsSchemaWithoutUploads = attachmentsSchemaFor(false)
 
 export interface AttachmentUploadDeps {
   blobUpload: (p: BlobUploadParams) => Promise<string>
   // The user's file storage, which `path` entries are read from.
   files: FilesClient
+  // False when the server offers no upload tool: the answers then name none.
+  uploads?: boolean
 }
 
 export interface AttachmentResolution {
@@ -185,12 +206,14 @@ export const mimeTypeFor = (entry: AttachmentEntry): string => {
 const label = (entry: AttachmentEntry, index: number): string =>
   entry.filename ? `"${entry.filename}"` : `attachment ${index + 1}`
 
-const unnamedEntry = (index: number): string =>
+const unnamedEntry = (index: number, uploads: boolean): string =>
   `Attachment ${index + 1} names no file. Give it \`blobId\` (for a file already in the mailbox — ` +
   "the blobId that search_emails or get_email listed), `path` (a file or folder in the user's file storage, " +
   'as list_files shows it) or `content` (base64 bytes). This MCP server runs on a different machine from you ' +
-  'and cannot read your filesystem, so upload a file from your disk with upload_attachments and pass the ' +
-  '`blobId` it returns.'
+  (uploads
+    ? 'and cannot read your filesystem, so upload a file from your disk with upload_attachments and pass the ' +
+      '`blobId` it returns.'
+    : 'and cannot read your filesystem or take uploads, so a small file from your disk can go only as `content`.')
 
 const overBudget = (): string =>
   `These attachments come to more than the ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB of new files a ` +
@@ -201,9 +224,11 @@ const overBudget = (): string =>
 // leaves nothing uploaded. `budget` is what the 25 MB upload cap leaves.
 type StoredRead = { bytes: Uint8Array; name: string; type: string | undefined } | { error: string }
 
-const missingPath = (message: string): string =>
+const missingPath = (message: string, uploads: boolean): string =>
   `${message} Nothing was staged. \`path\` names a file in the user's file storage, not on your disk: ` +
-  'find it with list_files, or upload a file from your disk with upload_attachments.'
+  (uploads
+    ? 'find it with list_files, or upload a file from your disk with upload_attachments.'
+    : 'find it with list_files.')
 
 // Every file under `folder`, at any depth, with its path inside the folder.
 const walkFolder = async (
@@ -240,11 +265,12 @@ const readStored = async (
   files: FilesClient,
   authorization: string,
   path: string,
-  budget: number
+  budget: number,
+  uploads: boolean
 ): Promise<StoredRead> => {
   const resolved = await resolvePath(files, authorization, path)
   if (!resolved.ok) {
-    return { error: missingPath(resolved.message) }
+    return { error: missingPath(resolved.message, uploads) }
   }
   const { entry } = resolved
   if (!entry.folder) {
@@ -356,11 +382,12 @@ const storedUpload = async (
   files: FilesClient,
   authorization: string,
   entry: AttachmentEntry & { path: string },
-  budget: number
+  budget: number,
+  uploads: boolean
 ): Promise<{ bytes: Uint8Array; name: string; type: string } | { error: string }> => {
   let stored: StoredRead
   try {
-    stored = await readStored(files, authorization, entry.path, budget)
+    stored = await readStored(files, authorization, entry.path, budget, uploads)
   } catch (error) {
     return storedFailure(error)
   }
@@ -396,7 +423,13 @@ const resolveEntry = async (
     }
   }
   if (entry.path !== undefined) {
-    const stored = await storedUpload(deps.files, authorization, { ...entry, path: entry.path }, budget)
+    const stored = await storedUpload(
+      deps.files,
+      authorization,
+      { ...entry, path: entry.path },
+      budget,
+      deps.uploads !== false
+    )
     if ('error' in stored) {
       return stored
     }
@@ -424,7 +457,7 @@ const resolveEntry = async (
     return { attachment: { blobId: entry.blobId, name: entry.filename, type } }
   }
   if (!entry.content) {
-    return { error: unnamedEntry(index) }
+    return { error: unnamedEntry(index, deps.uploads !== false) }
   }
   const base64 = cleanBase64(entry.content, label(entry, index))
   if ('error' in base64) {
