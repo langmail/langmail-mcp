@@ -1,5 +1,6 @@
 // What the tool list tells an agent that reads nothing else, checked at every
-// access level in both modes: the mail-rule writers are destructive, tools
+// access level in both modes: the mail-rule writers and the edits that can
+// erase stored details are destructive, tools
 // that return text other people wrote say to treat it as data, and every
 // argument that takes an id or a URL names a tool, registered at that level,
 // that hands it out.
@@ -87,6 +88,11 @@ const RETURNS_OTHERS_TEXT = [
   'unsubscribe_from_list',
   'list_drafts',
   'get_draft',
+  'create_draft',
+  'update_draft',
+  'send_draft',
+  'reply_to_message',
+  'forward_message',
   'search_contacts',
   'merge_contacts',
   'list_upcoming_birthdays',
@@ -138,6 +144,16 @@ describe('tool text', () => {
       for (const name of ['create_mail_rule', 'update_mail_rule']) {
         const tool = tools.find((t) => t.name === name)
         expect(tool?.annotations).toMatchObject({ destructiveHint: true, openWorldHint: openWorld })
+      }
+    }
+  })
+
+  test('edits that can overwrite or erase stored details are destructive', async () => {
+    for (const selfHosted of [false, true]) {
+      const tools = await listTools('no-send', selfHosted)
+      for (const name of ['update_contact', 'update_task']) {
+        const tool = tools.find((t) => t.name === name)
+        expect(tool?.annotations).toMatchObject({ destructiveHint: true, openWorldHint: false })
       }
     }
   })

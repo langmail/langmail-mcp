@@ -32,6 +32,7 @@ import { OUTWARD_DESTRUCTIVE } from './annotations.ts'
 import {
   type ComposeMailboxes,
   countRecipients,
+  DRAFT_SAFETY,
   type DraftToolDeps,
   draftFromRecord,
   formatDraft,
@@ -397,7 +398,8 @@ export const registerSendDraft = (
         'an existing one with list_drafts, and read it back with get_draft ' +
         'before sending something you did not write. Use the draftId create_draft returned; editing a draft ' +
         'with update_draft keeps it. Returns the sent message’s id, which get_email can ' +
-        'read back. A draft that has already been sent is refused rather than sent twice.',
+        'read back. A draft that has already been sent is refused rather than sent twice. ' +
+        DRAFT_SAFETY,
       inputSchema: sendDraftInput,
       title: 'Send draft',
     },

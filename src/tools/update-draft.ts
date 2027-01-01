@@ -34,6 +34,7 @@ import { ACCOUNT_DESTRUCTIVE } from './annotations.ts'
 import {
   bodyTruncated,
   type ComposeMailboxes,
+  DRAFT_SAFETY,
   type DraftToolDeps,
   draftFromRecord,
   draftLabelKeywords,
@@ -823,7 +824,8 @@ export const registerUpdateDraft = (
         '`text`/`html` is the note only: the forwarded message is rebuilt below it. The previous version is not recoverable. If the draft has both a plain-text and an HTML body, pass ' +
         'both `text` and `html` or neither; replacing one would leave the other saying the old thing. The ' +
         'sender and the reply threading cannot be changed here; stage a new draft with create_draft instead, then retire this one ' +
-        'with delete_draft. Returns the edited draft with its draftId.',
+        'with delete_draft. Returns the edited draft with its draftId. ' +
+        DRAFT_SAFETY,
       inputSchema: updateDraftInput,
       title: 'Update draft',
     },

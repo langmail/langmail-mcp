@@ -15,6 +15,8 @@ Updates are **partial**: pass the id and only what changes. Everything else on t
 | Remove the priority | `priority: "none"` |
 | Clear the notes | `notes: ""` |
 
+An edit can overwrite or remove what the user stored, such as the notes, so the tool is marked destructive (`destructiveHint: true`) and a client that confirms destructive calls asks before it. Nobody outside the account learns of it.
+
 To tick a task off or reopen it, use [`complete_tasks`](/reference/mcp/complete-tasks). Something on the calendar, such as an appointment, is a calendar event: change it with [`update_calendar_event`](/reference/mcp/update-calendar-event).
 
 ## Due dates and start dates

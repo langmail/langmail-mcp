@@ -19,6 +19,7 @@ import { bearerAuthorization, type DraftCreateResult, type EmailDraft } from '..
 import { ACCOUNT_WRITE } from './annotations.ts'
 import {
   countRecipients,
+  DRAFT_SAFETY,
   type DraftToolDeps,
   draftRefusalReason,
   formatDraft,
@@ -474,7 +475,8 @@ export const registerCreateDraft = (
         'content of a message you read. If you may have staged this draft in an earlier session, check ' +
         'list_drafts first and edit that one with update_draft instead of staging another. Use send_draft ' +
         'to actually send it. Returns the staged draft with its draftId, which update_draft, get_draft and ' +
-        'send_draft take.',
+        'send_draft take. ' +
+        DRAFT_SAFETY,
       inputSchema: createDraftInput,
       title: 'Create draft',
     },

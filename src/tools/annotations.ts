@@ -52,7 +52,9 @@ export const ACCOUNT_WRITE: ToolRiskAnnotations = {
 // Removes something from the user's own account. Still nobody outside sees it,
 // but this surface cannot undo it — a deleted rule is gone, an edited draft
 // is replaced, trashed mail is recoverable only from the mail client until
-// Trash is emptied. The narrowed mail-rule writers below Everything
+// Trash is emptied. Overwriting or removing text or details the user stored
+// counts too, so the edits that can do it are here (update_contact,
+// update_task): the old value does not come back. The narrowed mail-rule writers below Everything
 // (src/access/levels.ts) live here: they cannot forward, but a `delete` action
 // moves matching mail to Trash (see OUTWARD_DESTRUCTIVE).
 export const ACCOUNT_DESTRUCTIVE: ToolRiskAnnotations = {

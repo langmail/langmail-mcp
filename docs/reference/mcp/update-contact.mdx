@@ -10,6 +10,8 @@ This is the same shape [`update_calendar_event`](/reference/mcp/update-calendar-
 
 Find the `contact_id` and the `[a0]`-style handles with [`search_contacts`](/reference/mcp/search-contacts) — the id appears in both response formats, the handles in `detailed`. It returns the contact as stored after the edit.
 
+An edit can overwrite or remove what the user stored, such as a note or an address, so the tool is marked destructive (`destructiveHint: true`) and a client that confirms destructive calls asks before it. Nobody outside the account learns of it.
+
 <Warning>
 The edit syncs to every device connected over CardDAV.
 </Warning>
