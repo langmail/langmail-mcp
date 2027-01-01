@@ -12,6 +12,7 @@ import { resolvePath } from '../files/resolve.ts'
 import { type FileEntry, type FilesClient } from '../files/webdav.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
 import { READ_ONLY } from './annotations.ts'
+import { ALL_TRANSFERS, type FileTransfers } from './delivery.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
 /** A name search lists at most this many folders, */
@@ -163,7 +164,12 @@ export const listFiles = async (
   }
 }
 
-export const registerListFiles = (server: McpServer, deps: ListFilesDeps, getToken: () => string): void => {
+export const registerListFiles = (
+  server: McpServer,
+  deps: ListFilesDeps,
+  getToken: () => string,
+  transfers: FileTransfers = ALL_TRANSFERS
+): void => {
   server.registerTool(
     'list_files',
     {
@@ -172,7 +178,9 @@ export const registerListFiles = (server: McpServer, deps: ListFilesDeps, getTok
         "List a folder of the user's file storage (their saved documents; for email attachments use search_emails), or find files by name anywhere below it. " +
         'Each line gives the full path, file or folder, size and last change. ' +
         'Pass name to search ("where is my lease?"): it matches part of the name, ignoring case; a search over many folders stops early and says so. ' +
-        'Read a file with read_file, or get it as a download link with download_files, using the path shown here.',
+        (transfers.downloads
+          ? 'Read a file with read_file, or get it as a download link with download_files, using the path shown here.'
+          : 'Read a file with read_file, using the path shown here.'),
       inputSchema: z.object(listFilesShape),
       title: 'List files',
     },

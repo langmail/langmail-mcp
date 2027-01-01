@@ -115,6 +115,9 @@ export interface DraftToolDeps {
   resolveSubmissionAccountId: (authorization: string) => Promise<string>
   // The message a reply draft answers, found in the draft's own thread.
   threadMessageFind: (p: ThreadMessageFindParams) => Promise<string | null>
+  // False when the server offers no upload tool (tools/delivery.ts): the
+  // attachment texts then name none (drafts/attachments.ts).
+  uploads?: boolean
 }
 
 // --- addresses -------------------------------------------------------------
@@ -784,7 +787,8 @@ const attachmentLines = (attachments: DraftAttachment[], unreferencable: string[
 
 // `live` is shared across the JMAP tools (built once in the handler) so a
 // bearer's session is resolved once per request cycle, not once per tool.
-export const makeLiveDeps = (live: JmapLive, files: FilesClient): DraftToolDeps => ({
+export const makeLiveDeps = (live: JmapLive, files: FilesClient, uploads = true): DraftToolDeps => ({
+  uploads,
   blobUpload: async (p) => blobUpload({ ...p, uploadUrl: (await live.getSession(p.authorization)).uploadUrl }),
   draftCreate: async (p) => draftCreate({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),
   draftDestroy: async (p) => draftDestroy({ ...p, apiUrl: (await live.getSession(p.authorization)).apiUrl }),

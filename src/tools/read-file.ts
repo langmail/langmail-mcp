@@ -151,13 +151,18 @@ export const readFileInput = z.object(readFileShape)
 export type ReadFileArgs = z.infer<typeof readFileInput>
 
 export interface ReadFileDeps {
+  // False when the server offers no download tool (self-hosted, links off and
+  // no shared folder): the answers then name none.
+  downloads?: boolean
   files: FilesClient
 }
 
-const noText = (entry: FileEntry, why: string): ToolResult =>
+const giveFile = (deps: ReadFileDeps): string =>
+  deps.downloads === false ? '' : ' To give the user the file itself, use download_files.'
+
+const noText = (deps: ReadFileDeps, entry: FileEntry, why: string): ToolResult =>
   textResult(
-    `${entryLine(entry)}\n${displayPath(entry.segments)} ${why}, so read_file cannot return it. ` +
-      'To give the user the file itself, use download_files.'
+    `${entryLine(entry)}\n${displayPath(entry.segments)} ${why}, so read_file cannot return it.${giveFile(deps)}`
   )
 
 /** The file's text, sheets and pages marked, as one string. */
@@ -200,6 +205,7 @@ const loadText = async (
   if (form === 'none') {
     return {
       result: noText(
+        deps,
         entry,
         'has no text to read (an image, audio, video, archive or a format read_file does not open)'
       ),
@@ -207,28 +213,30 @@ const loadText = async (
   }
   const tooLarge = `is larger than the ${formatSize(MAX_READ_BYTES)} read_file reads`
   if ((entry.size ?? 0) > MAX_READ_BYTES) {
-    return { result: noText(entry, tooLarge) }
+    return { result: noText(deps, entry, tooLarge) }
   }
   try {
     if (form === 'sniff') {
       const start = await deps.files.read(authorization, entry.segments, SNIFF_BYTES)
       if (!looksLikeText(start.bytes)) {
-        return { result: noText(entry, 'is not text and not a format read_file opens') }
+        return { result: noText(deps, entry, 'is not text and not a format read_file opens') }
       }
     }
     // The listed size may be missing or wrong: stop at the limit.
     const { bytes, more } = await deps.files.read(authorization, entry.segments, MAX_READ_BYTES)
-    return more ? { result: noText(entry, tooLarge) } : { text: await textOf(form === 'sniff' ? 'text' : form, bytes) }
+    return more
+      ? { result: noText(deps, entry, tooLarge) }
+      : { text: await textOf(form === 'sniff' ? 'text' : form, bytes) }
   } catch (error) {
     if (error instanceof TooLargeError) {
-      return { result: noText(entry, `is too large to read here (${error.message})`) }
+      return { result: noText(deps, entry, `is too large to read here (${error.message})`) }
     }
     if (error instanceof FilesError) {
       return { result: filesFailure(error) }
     }
     return {
       result: errorResult(
-        `${displayPath(entry.segments)} could not be read as ${KIND_WORDS[form]}: ${(error as Error).message}. It may be damaged or protected with a password. To give the user the file itself, use download_files.`
+        `${displayPath(entry.segments)} could not be read as ${KIND_WORDS[form]}: ${(error as Error).message}. It may be damaged or protected with a password.${giveFile(deps)}`
       ),
     }
   }
@@ -282,6 +290,7 @@ export const readFile = async (deps: ReadFileDeps, ctx: { args: ReadFileArgs; to
   }
   if (loaded.text.trim() === '') {
     return noText(
+      deps,
       entry,
       formOf(entry) === 'pdf'
         ? 'has no text, only pictures (probably a scan); read_file does not recognize text in pictures'
@@ -292,6 +301,10 @@ export const readFile = async (deps: ReadFileDeps, ctx: { args: ReadFileArgs; to
 }
 
 export const registerReadFile = (server: McpServer, deps: ReadFileDeps, getToken: () => string): void => {
+  const noFile =
+    deps.downloads === false
+      ? 'Images, scanned PDFs and other files with no text get an answer saying so. '
+      : 'Images, scanned PDFs and other files with no text get an answer saying so: give those to the user with download_files. '
   server.registerTool(
     'read_file',
     {
@@ -300,7 +313,7 @@ export const registerReadFile = (server: McpServer, deps: ReadFileDeps, getToken
         'Read the text of a file in the user\'s file storage, such as "what does my lease say about the notice period?": ' +
         'PDFs (page by page), Word documents (.docx), spreadsheets (.xlsx and .ods as CSV per sheet), and CSV, plain text or Markdown files. ' +
         `Returns up to ${MAX_CHARS.toLocaleString('en-US')} characters at a time; when more follows, the result gives the offset to read on from. ` +
-        'Images, scanned PDFs and other files with no text get an answer saying so: give those to the user with download_files. ' +
+        noFile +
         'Find the path with list_files (pass name to search). ' +
         SAFETY,
       inputSchema: z.object(readFileShape),

@@ -56,8 +56,8 @@ export type UnconfiguredWhy =
 
 export type AccountCredential = 'STALWART_PASSWORD' | 'STALWART_USERNAME'
 
-// links and sharedFolder only shape the tool descriptions, so tools/list
-// matches a configured server's.
+// links and sharedFolder only shape the tool list and descriptions, so
+// tools/list matches a configured server's.
 export type UnconfiguredConfig = UnconfiguredWhy & {
   access: AccessLevel
   authToken?: string

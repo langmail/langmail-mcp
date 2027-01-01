@@ -13,7 +13,7 @@ import { resolvePath } from '../files/resolve.ts'
 import { type FileEntry, type FilesClient } from '../files/webdav.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
 import { ACCOUNT_WRITE, READ_ONLY } from './annotations.ts'
-import { type FileDelivery, FOLDER_SAFETY, folderFailureText, LINKS, noLinksResult, savedLine } from './delivery.ts'
+import { type FileDelivery, FOLDER_SAFETY, folderFailureText, LINKS, savedLine } from './delivery.ts'
 import { formatSize, shellSafeFilename } from './format.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -34,7 +34,7 @@ export const downloadFilesInput = z.object(downloadFilesShape)
 export type DownloadFilesArgs = z.infer<typeof downloadFilesInput>
 
 export interface DownloadFilesDeps {
-  // A link (the default), the shared folder, or neither (delivery.ts).
+  // A link (the default) or the shared folder (delivery.ts).
   delivery?: FileDelivery
   files: FilesClient
   mintTicket: (input: FileTicketInput) => string
@@ -91,14 +91,7 @@ export const downloadFiles = async (
   deps: DownloadFilesDeps,
   ctx: { args: DownloadFilesArgs; token: string }
 ): Promise<ToolResult> => {
-  const delivery = deps.delivery ?? LINKS
-  const folder = delivery.saveToFolder !== undefined
-  if (!(folder || delivery.links)) {
-    return noLinksResult(
-      'saved',
-      "To send a stored file by email, pass its path in create_draft's attachments; to read a text file, use read_file."
-    )
-  }
+  const folder = (deps.delivery ?? LINKS).saveToFolder !== undefined
   const authorization = bearerAuthorization(ctx.token)
   const blocks: string[] = []
   const refused: string[] = []

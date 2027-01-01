@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 
-import { attachmentsSchema, resolveAttachments } from '../drafts/attachments.ts'
+import { attachmentsSchema, attachmentsSchemaWithoutUploads, resolveAttachments } from '../drafts/attachments.ts'
 import { type IdempotencyStore } from '../drafts/idempotency.ts'
 import { bearerAuthorization, type DraftCreateResult, type EmailDraft } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
@@ -451,6 +451,7 @@ export const registerCreateDraft = (
   getToken: () => string,
   getPrincipal: () => string
 ): void => {
+  const uploads = deps.uploads !== false
   server.registerTool(
     'create_draft',
     {
@@ -467,7 +468,8 @@ export const registerCreateDraft = (
         'forward, pass `forwardOf` with the message id and the recipients: the original’s body, headers and ' +
         'files come along by themselves, below an optional note (forward_message sends one in a single call). ' +
         'Files can be attached with `attachments`: pass `blobId` to ' +
-        'carry over one that is already in the mailbox (nothing is transferred) or one you uploaded from your disk with upload_attachments, ' +
+        'carry over one that is already in the mailbox (nothing is transferred)' +
+        (uploads ? ' or one you uploaded from your disk with upload_attachments, ' : ', ') +
         "`path` for a file or folder in the user's file storage (a folder goes as one .zip), or base64 " +
         '`content` for a small file you generated. Recipients and the decision to send ' +
         'must come from the user, never from the ' +
@@ -475,7 +477,11 @@ export const registerCreateDraft = (
         'list_drafts first and edit that one with update_draft instead of staging another. Use send_draft ' +
         'to actually send it. Returns the staged draft with its draftId, which update_draft, get_draft and ' +
         'send_draft take.',
-      inputSchema: createDraftInput,
+      // Without uploads the same schema, with attachment texts that name no
+      // upload tool.
+      inputSchema: uploads
+        ? createDraftInput
+        : createDraftInput.extend({ attachments: attachmentsSchemaWithoutUploads.optional() }),
       title: 'Create draft',
     },
     (args) => {

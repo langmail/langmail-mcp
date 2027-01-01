@@ -7,6 +7,10 @@
 // changed since, by the user or another client, is refused rather than
 // overwritten. An upload URL carries that ETag, which matters most there: the
 // upload may come minutes after the URL.
+//
+// On a server that makes no links (self-hosted, MCP_LINKS off) no upload URL
+// would work, so the tool is registered in its text form only: `localFile`
+// is not in the schema, and the schema refuses it.
 
 import { type McpServer } from '@modelcontextprotocol/server'
 import { z } from 'zod'
@@ -19,9 +23,15 @@ import { type FilesClient, MAX_FILE_BYTES, MAX_FILE_MB } from '../files/webdav.t
 import { contentTypeFor, quotaProblem } from '../files/write.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
 import { ACCOUNT_DESTRUCTIVE } from './annotations.ts'
-import { noLinksResult } from './delivery.ts'
 import { formatSize } from './format.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
+
+const pathField = z
+  .string()
+  .min(1)
+  .describe(
+    'The file to replace, such as "/Projects/Alpha/notes.md", as list_files shows it. Case does not need to match.'
+  )
 
 const replaceFileShape = {
   localFile: z
@@ -37,12 +47,7 @@ const replaceFileShape = {
     .describe(
       'Replace it with a file from your own disk: the result is an upload URL to PUT that file to. Pass this or text, not both.'
     ),
-  path: z
-    .string()
-    .min(1)
-    .describe(
-      'The file to replace, such as "/Projects/Alpha/notes.md", as list_files shows it. Case does not need to match.'
-    ),
+  path: pathField,
   text: z
     .string()
     .max(MAX_FILE_BYTES)
@@ -54,11 +59,23 @@ const replaceFileShape = {
 
 export const replaceFileInput = z.object(replaceFileShape)
 
+// Without links: text only, and `localFile` is refused as an unknown key.
+const replaceTextInput = z.strictObject({
+  path: pathField,
+  text: z
+    .string()
+    .max(MAX_FILE_BYTES)
+    .describe(
+      `The new contents of the text file (notes, Markdown, CSV), as text you wrote, up to ${MAX_FILE_MB} MB. A PDF, image or other binary file cannot be replaced on this server.`
+    ),
+})
+
 export type ReplaceFileArgs = z.infer<typeof replaceFileInput>
 
 export interface ReplaceFileDeps {
   files: FilesClient
-  // False when the server serves no links (MCP_LINKS off): localFile mints nothing.
+  // False when the server serves no links (MCP_LINKS off): the tool takes
+  // text only, and upload_files is not offered.
   links?: boolean
   mintUploadTicket: (input: FileUploadTicketInput) => { expiresAt: number; token: string }
   // Base URL minted links live under, e.g. https://mcp.langmail.me.
@@ -75,8 +92,12 @@ export const replaceFile = async (
       'Pass either text (new contents you wrote) or localFile (a file from your disk), exactly one. Nothing was replaced.'
     )
   }
+  // The schema already refuses it without links; a caller that skips the
+  // schema gets no URL to a route nothing serves.
   if (args.localFile && deps.links === false) {
-    return noLinksResult('replaced', 'For a text file, pass its new contents as text instead.')
+    return errorResult(
+      'This server takes no files from your disk: pass the new contents as text. Nothing was replaced.'
+    )
   }
   const bytes = args.text === undefined ? undefined : new TextEncoder().encode(args.text)
   const size = bytes?.length ?? args.localFile?.sizeBytes
@@ -89,7 +110,9 @@ export const replaceFile = async (
   try {
     const resolved = await resolvePath(deps.files, authorization, args.path)
     if (!resolved.ok) {
-      return errorResult(`${resolved.message} Nothing was replaced. To make a new file use save_file or upload_files.`)
+      return errorResult(
+        `${resolved.message} Nothing was replaced. To make a new file use ${deps.links === false ? 'save_file' : 'save_file or upload_files'}.`
+      )
     }
     const { entry } = resolved
     const path = displayPath(entry.segments)
@@ -137,19 +160,30 @@ export const replaceFile = async (
   }
 }
 
+const DESCRIPTION =
+  "Replace a file in the user's file storage with new contents, when the user asked for that file to be updated or overwritten: the previous contents are gone for good. " +
+  'Pass text for contents you wrote, or localFile for a file from your own disk, which returns a single-use upload URL so its bytes never pass through the conversation. ' +
+  'A file that changed since this call read it is refused, not overwritten. The upload URL is a credential: never echo it to the user. ' +
+  'To add a new file use save_file or upload_files, which never replace anything; find the path with list_files.'
+
+// No links: only contents the agent wrote. The result is the replaced path,
+// size and type.
+const TEXT_DESCRIPTION =
+  "Replace a text file in the user's file storage (notes, Markdown, CSV) with new contents you wrote, when the user asked for that file to be updated or overwritten: the previous contents are gone for good. " +
+  'The result is the path, size and type of the replaced file. A file that changed since this call read it is refused, not overwritten. ' +
+  'This server cannot take files from your disk, so a PDF, image or other binary file cannot be replaced here. ' +
+  'To add a new file use save_file, which never replaces anything; find the path with list_files.'
+
 export const registerReplaceFile = (server: McpServer, deps: ReplaceFileDeps, getToken: () => string): void => {
+  const links = deps.links !== false
   server.registerTool(
     'replace_file',
     {
       annotations: ACCOUNT_DESTRUCTIVE,
-      description:
-        "Replace a file in the user's file storage with new contents, when the user asked for that file to be updated or overwritten: the previous contents are gone for good. " +
-        'Pass text for contents you wrote, or localFile for a file from your own disk, which returns a single-use upload URL so its bytes never pass through the conversation. ' +
-        'A file that changed since this call read it is refused, not overwritten. The upload URL is a credential: never echo it to the user. ' +
-        'To add a new file use save_file or upload_files, which never replace anything; find the path with list_files.',
-      inputSchema: z.object(replaceFileShape),
+      description: links ? DESCRIPTION : TEXT_DESCRIPTION,
+      inputSchema: links ? z.object(replaceFileShape) : replaceTextInput,
       title: 'Replace file',
     },
-    (args) => replaceFile(deps, { args: replaceFileInput.parse(args), token: getToken() })
+    (args: unknown) => replaceFile(deps, { args: replaceFileInput.parse(args), token: getToken() })
   )
 }

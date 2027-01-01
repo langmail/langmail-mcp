@@ -1,7 +1,7 @@
-// The file tools with a shared folder (MCP_SHARED_DIR) and with links off
-// and no folder: the download tools save into the folder and answer with the
-// client's path; with neither, every tool that would return a link says
-// nothing was saved or uploaded and names the setting.
+// The file tools with a shared folder (MCP_SHARED_DIR) and with links off:
+// the download tools save into the folder and answer with the client's path,
+// and with links off replace_file still replaces from text. Which tools a
+// surface offers at all: mcp/tool-names.test.ts.
 
 import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -15,13 +15,11 @@ import { buildInstructions } from '../mcp/instructions.ts'
 import { makeSaveToFolder } from '../shared-folder/save.ts'
 import { fakeFiles } from '../test-support/fake-files.ts'
 import { ACCOUNT_WRITE, READ_ONLY } from './annotations.ts'
-import { type FileDelivery, folderFailureText } from './delivery.ts'
+import { type FileDelivery, folderFailureText, LINKS } from './delivery.ts'
 import { downloadAttachment, registerDownloadAttachment } from './download-attachment.ts'
 import { downloadEmail, registerDownloadEmail } from './download-email.ts'
 import { downloadFiles, registerDownloadFiles } from './download-files.ts'
 import { replaceFile } from './replace-file.ts'
-import { uploadAttachments } from './upload-attachments.ts'
-import { uploadFiles } from './upload-files.ts'
 
 const TOKEN = 'tok'
 const CLIENT_DIR = '/Users/ada/Langmail'
@@ -42,7 +40,6 @@ const EMAIL: EmailDetailRecord = {
 
 const fetched: DownloadSource[] = []
 const folderDelivery: FileDelivery = {
-  links: false,
   saveToFolder: makeSaveToFolder(
     (source) => {
       fetched.push(source)
@@ -51,7 +48,6 @@ const folderDelivery: FileDelivery = {
     { clientDir: CLIENT_DIR, dir }
   ),
 }
-const noLinks: FileDelivery = { links: false }
 
 const mailDeps = (delivery: FileDelivery) => {
   const minted: unknown[] = []
@@ -72,10 +68,6 @@ const mailDeps = (delivery: FileDelivery) => {
 
 const storage = () =>
   fakeFiles({ 'Home/Lease 2024.pdf': { bytes: 'lease', contentType: 'application/pdf' }, Home: null })
-
-const NO_LINKS_RE =
-  /^Nothing was saved: this server makes no links \(MCP_LINKS is off, or auto on a loopback address\).*MCP_SHARED_DIR to a folder/su
-const NO_UPLOAD_RE = /^Nothing was (uploaded|replaced): this server makes no links .*set MCP_LINKS to on/su
 
 describe('with a shared folder', () => {
   test('download_attachment saves the attachment and answers with the path on the user’s computer', async () => {
@@ -116,7 +108,6 @@ describe('with a shared folder', () => {
 
   test('a folder that cannot take the file says nothing was saved', async () => {
     const broken: FileDelivery = {
-      links: true,
       saveToFolder: makeSaveToFolder(() => Promise.resolve(new Response('x')), {
         clientDir: CLIENT_DIR,
         dir: join(dir, 'gone'),
@@ -160,7 +151,7 @@ describe('with a shared folder', () => {
       seen.push(config.annotations)
       return register(name, config as never, cb)
     }) as typeof server.registerTool
-    registerDownloadAttachment(server, mailDeps(noLinks).deps, () => TOKEN)
+    registerDownloadAttachment(server, mailDeps(LINKS).deps, () => TOKEN)
     expect(seen).toEqual([READ_ONLY])
   })
 })
@@ -182,48 +173,26 @@ describe('server instructions', () => {
   })
 })
 
-describe('with links off and no folder', () => {
-  test('the download tools say nothing was saved and name MCP_SHARED_DIR and the alternative', async () => {
-    const { deps, minted } = mailDeps(noLinks)
-    const attachment = await downloadAttachment(deps, { args: { blobId: 'B1', emailId: 'e1' }, token: TOKEN })
-    expect(attachment.isError).toBe(true)
-    expect(text(attachment)).toMatch(NO_LINKS_RE)
-    expect(text(attachment)).toContain('save_attachments')
-    const email = await downloadEmail(deps, { args: { emailId: 'e1' }, token: TOKEN })
-    expect(text(email)).toMatch(NO_LINKS_RE)
-    const files = await downloadFiles(
-      { delivery: noLinks, files: storage(), mintTicket: () => 'x', publicUrl: '' },
-      { args: { paths: ['/Home/Lease 2024.pdf'] }, token: TOKEN }
-    )
-    expect(text(files)).toMatch(NO_LINKS_RE)
-    expect(text(files)).toContain('create_draft')
-    expect(minted).toEqual([])
-  })
-
-  test('the upload tools say nothing was uploaded and mint nothing', async () => {
-    const minted: unknown[] = []
-    const mintUploadTicket = (input: unknown) => {
-      minted.push(input)
-      return { expiresAt: 0, token: 't' }
-    }
-    const attachments = await uploadAttachments(
-      { links: false, mintUploadTicket, publicUrl: '', resolveAccountId: () => Promise.resolve('acct') },
-      { args: { files: [{ filename: 'scan.pdf' }] }, token: TOKEN }
-    )
-    expect(text(attachments)).toMatch(NO_UPLOAD_RE)
-    expect(text(attachments)).toContain('create_draft')
-    const upload = await uploadFiles(
-      { files: storage(), links: false, mintUploadTicket, publicUrl: '' },
-      { args: { files: [{ name: 'scan.pdf' }] }, token: TOKEN }
-    )
-    expect(text(upload)).toMatch(NO_UPLOAD_RE)
-    const replace = await replaceFile(
-      { files: storage(), links: false, mintUploadTicket, publicUrl: '' },
-      { args: { localFile: {}, path: '/Home/Lease 2024.pdf' }, token: TOKEN }
-    )
-    expect(text(replace)).toMatch(NO_UPLOAD_RE)
-    expect(text(replace)).toStartWith('Nothing was replaced')
-    expect(minted).toEqual([])
+describe('with links off', () => {
+  test('the instructions name no transfer tool and say what to set', () => {
+    const opts = {
+      booking: false,
+      domains: false,
+      level: 'everything',
+      links: false,
+      mode: 'self-hosted',
+      sharing: false,
+    } as const
+    const none = buildInstructions(opts)
+    expect(none).not.toContain('download_files')
+    expect(none).not.toContain('upload_files')
+    expect(none).toContain('MCP_SHARED_DIR enables downloads to a shared folder, and MCP_LINKS=on enables links.')
+    const folder = buildInstructions({ ...opts, sharedFolder: true })
+    expect(folder).toContain('download_files gets files to the user')
+    expect(folder).not.toContain('upload_files')
+    expect(folder).toContain('MCP_LINKS=on enables uploads.')
+    // Read only offers no upload tool at any setting.
+    expect(buildInstructions({ ...opts, level: 'read-only', sharedFolder: true })).not.toContain('MCP_LINKS')
   })
 
   test('replace_file with text still replaces: it returns no link', async () => {

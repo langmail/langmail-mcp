@@ -13,6 +13,7 @@ import { type FilesClient, MAX_FILE_BYTES, MAX_FILE_MB } from '../files/webdav.t
 import { contentTypeFor, nameProblem, resolveFolder } from '../files/write.ts'
 import { bearerAuthorization } from '../jmap/index.ts'
 import { ACCOUNT_WRITE } from './annotations.ts'
+import { ALL_TRANSFERS, type FileTransfers } from './delivery.ts'
 import { formatSize } from './format.ts'
 import { errorResult, type ToolResult, textResult } from './result.ts'
 
@@ -71,7 +72,12 @@ export const saveFile = async (deps: SaveFileDeps, ctx: { args: SaveFileArgs; to
   }
 }
 
-export const registerSaveFile = (server: McpServer, deps: SaveFileDeps, getToken: () => string): void => {
+export const registerSaveFile = (
+  server: McpServer,
+  deps: SaveFileDeps,
+  getToken: () => string,
+  transfers: FileTransfers = ALL_TRANSFERS
+): void => {
   server.registerTool(
     'save_file',
     {
@@ -79,7 +85,10 @@ export const registerSaveFile = (server: McpServer, deps: SaveFileDeps, getToken
       description:
         "Save text you wrote, such as notes, a summary or a CSV, as a new file in a folder of the user's file storage. " +
         'It never replaces a file: when the name is taken, nothing is saved and the result says so; then ask the user, and use replace_file only if they want the old file replaced. ' +
-        'Make a missing folder with create_folder first. For a file on your own disk (a PDF, a scan, a photo) use upload_files instead, so its bytes never pass through the conversation. ' +
+        'Make a missing folder with create_folder first. ' +
+        (transfers.uploads
+          ? 'For a file on your own disk (a PDF, a scan, a photo) use upload_files instead, so its bytes never pass through the conversation. '
+          : '') +
         'The result is the saved path, size and type.',
       inputSchema: z.object(saveFileShape),
       title: 'Save file',

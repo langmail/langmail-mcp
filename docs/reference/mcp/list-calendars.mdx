@@ -29,4 +29,8 @@ This tool takes no parameters.
    not shared
 ```
 
-A user with no calendars gets `No calendars found.` When sharing is off or the shares cannot be loaded, each calendar shows `sharing: unknown (calendar sharing is not available right now)` in place of its sharing line.
+A user with no calendars gets `No calendars found.` When the shares cannot be loaded, each calendar shows `sharing: unknown (calendar sharing is not available right now)` in place of its sharing line.
+
+## Without calendar sharing, and at lower access levels
+
+Where the server has no calendar sharing, the result has no sharing lines and the description does not mention sharing or the sharing tools. The description names only the tools the agent's [access level](/reference/mcp/overview) offers: at Read only it names no write tool and no sharing tool, and at Change, never send it names [`stop_sharing_calendar`](/reference/mcp/stop-sharing-calendar) but not `share_calendar`.

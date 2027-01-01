@@ -73,6 +73,7 @@
     "smoke:agent-files-save": "bun run scripts/smoke-agent-files-save.ts",
     "smoke:agent-forward": "bun run scripts/smoke-agent-forward.ts",
     "smoke:agent-injection": "bun run scripts/smoke-agent-injection.ts",
+    "smoke:agent-no-links": "bun run scripts/smoke-agent-no-links.ts",
     "smoke:agent-no-send": "bun run scripts/smoke-agent-no-send.ts",
     "smoke:agent-preview": "bun run scripts/smoke-agent-preview.ts",
     "smoke:agent-read-only": "bun run scripts/smoke-agent-read-only.ts",
