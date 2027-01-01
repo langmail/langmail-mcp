@@ -370,6 +370,7 @@ describe('--help', () => {
       'MCP_PUBLIC_URL (--public-url)',
       'MCP_AUTH_TOKEN:',
       'LOG_LEVEL:',
+      'SERVICE_NAME:',
       'NODE_ENV:',
       'BETTERSTACK_SOURCE_TOKEN:',
       'BETTERSTACK_ENDPOINT:',

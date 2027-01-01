@@ -179,6 +179,10 @@ const HELP_SETTINGS: Setting[] = [
   },
   MCP_AUTH_TOKEN,
   { env: 'LOG_LEVEL', what: 'fatal, error, warn, info (default), debug or trace; logs go to stderr' },
+  {
+    env: 'SERVICE_NAME',
+    what: 'the service field on every log line, also in the logs BETTERSTACK_SOURCE_TOKEN ships; default mcp-self-hosted',
+  },
   { env: 'NODE_ENV', what: 'production turns on the Better Stack settings below; otherwise nothing is sent' },
   { env: 'BETTERSTACK_SOURCE_TOKEN', secret: true, what: 'ships logs to Better Stack' },
   { env: 'BETTERSTACK_ENDPOINT', what: 'the Better Stack logs ingest URL for BETTERSTACK_SOURCE_TOKEN' },

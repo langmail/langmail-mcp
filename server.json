@@ -137,6 +137,14 @@
           "isSecret": false
         },
         {
+          "name": "SERVICE_NAME",
+          "description": "The service field on every log line, also in the logs shipped to Better Stack",
+          "format": "string",
+          "default": "mcp-self-hosted",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "NODE_ENV",
           "description": "production turns on the Better Stack settings below; otherwise nothing is sent",
           "format": "string",

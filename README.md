@@ -159,7 +159,8 @@ STALWART_URL=https://mail.example.com STALWART_USERNAME=alice \
 ## Configuration
 
 Settings come from the environment or from flags; a flag wins over its
-variable. `langmail-mcp --help` lists all but the last two.
+variable. `langmail-mcp --help` lists all but `LOG_DIR`, which only a source
+checkout reads.
 
 | Variable | Flag | Required | Default | Meaning |
 |---|---|---|---|---|
