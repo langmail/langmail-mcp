@@ -28,6 +28,7 @@ import {
   emailQueryFilter,
   mailboxCreate,
   mailboxIdByRole,
+  mailboxList,
   makeJmapLive,
   sieveScriptList,
 } from '../jmap/index.ts'
@@ -54,6 +55,8 @@ const RULE_ID_RE = /\[(rule-[0-9a-f]{8})\]/u
 const KITCHEN_RULE_ID_RE = /\[(rule-[0-9a-f]{8})\] Kitchen sink/u
 
 const live = ADMIN_URL ? describe : describe.skip
+
+type MethodResponse = [string, Record<string, unknown>, string]
 
 // Minimal admin JMAP call (x:-prefixed management methods; see
 // services/auth/src/stalwart/admin-client.ts for the full contract).
@@ -85,6 +88,7 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
   let accountId: string
   let apiUrl: string
   let downloadUrl: string
+  let uploadUrl: string
   let inboxId: string
   let deps: MailRuleToolDeps
   let githubIds: string[] = []
@@ -101,7 +105,7 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
       `Body of ${subject}.`,
     ].join('\r\n')
 
-  const importEmail = async (uploadUrl: string, raw: string): Promise<string> => {
+  const importEmail = async (raw: string): Promise<string> => {
     const uploadRes = await fetch(uploadUrl.replace('{accountId}', accountId).replace('{type}', 'message/rfc822'), {
       body: raw,
       headers: { authorization, 'content-type': 'message/rfc822' },
@@ -134,6 +138,88 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
       throw new Error(`Email/import failed: ${JSON.stringify(json)}`)
     }
     return created.id
+  }
+
+  const jmap = async (using: string[], methodCalls: unknown[]): Promise<MethodResponse[]> => {
+    const res = await fetch(apiUrl, {
+      body: JSON.stringify({ methodCalls, using: [...USING, ...using] }),
+      headers: { authorization, 'content-type': 'application/json' },
+      method: 'POST',
+    })
+    const body = (await res.json()) as { methodResponses: MethodResponse[] }
+    for (const [name, payload] of body.methodResponses) {
+      if (name === 'error' || payload.notCreated) {
+        throw new Error(`JMAP call failed: ${JSON.stringify(body.methodResponses)}`)
+      }
+    }
+    return body.methodResponses
+  }
+
+  // Real delivery: the account sends a mail to itself, so Stalwart runs the
+  // active script on it (as in mail-rules-managed-stalwart). Returns the
+  // delivered copy's mailboxes and keywords.
+  const deliver = async (
+    subject: string
+  ): Promise<{ keywords: Record<string, boolean>; mailboxIds: Record<string, boolean> }> => {
+    const ctx = { accountId, apiUrl, authorization }
+    const submission = 'urn:ietf:params:jmap:submission'
+    const [identities] = await jmap([submission], [['Identity/get', { accountId }, 'i']])
+    const identityId = (identities?.[1].list as { id: string }[] | undefined)?.[0]?.id as string
+    const draftsId = (await mailboxIdByRole({ ...ctx, role: 'drafts' })) as string
+    const sentId = (await mailboxIdByRole({ ...ctx, role: 'sent' })) as string
+    await jmap(
+      [submission],
+      [
+        [
+          'Email/set',
+          {
+            accountId,
+            create: {
+              e: {
+                bodyValues: { b: { value: 'Delivered through the active Sieve script.' } },
+                from: [{ email: address }],
+                keywords: { $draft: true },
+                mailboxIds: { [draftsId]: true },
+                subject,
+                textBody: [{ partId: 'b', type: 'text/plain' }],
+                to: [{ email: address }],
+              },
+            },
+          },
+          '0',
+        ],
+        ['EmailSubmission/set', { accountId, create: { s: { emailId: '#e', identityId } } }, '1'],
+      ]
+    )
+    // Local delivery is asynchronous: poll for the delivered copy.
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const [, got] = await jmap(
+        [],
+        [
+          ['Email/query', { accountId, filter: { subject } }, 'q'],
+          [
+            'Email/get',
+            {
+              '#ids': { name: 'Email/query', path: '/ids', resultOf: 'q' },
+              accountId,
+              properties: ['keywords', 'mailboxIds', 'subject'],
+            },
+            'g',
+          ],
+        ]
+      )
+      const list = got?.[1].list as
+        | { keywords: Record<string, boolean>; mailboxIds: Record<string, boolean>; subject: string }[]
+        | undefined
+      // The submitted draft stays in Drafts (or Sent); the delivered copy is
+      // the one anywhere else.
+      const copy = list?.find((m) => m.subject === subject && !(m.mailboxIds[draftsId] || m.mailboxIds[sentId]))
+      if (copy) {
+        return copy
+      }
+      await Bun.sleep(100)
+    }
+    throw new Error(`no delivered copy of "${subject}"`)
   }
 
   const rulesScript = async (): Promise<{ blobId: string; id: string; isActive: boolean } | undefined> => {
@@ -183,6 +269,7 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
     const session = (await res.json()) as { apiUrl: string; downloadUrl: string; uploadUrl: string }
     apiUrl = session.apiUrl
     downloadUrl = session.downloadUrl
+    uploadUrl = session.uploadUrl
     const jmapLive = makeJmapLive(ADMIN_URL as string)
     accountId = await jmapLive.resolveAccountId(authorization)
 
@@ -192,10 +279,10 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
       (await mailboxCreate({ ...ctx, name: 'Inbox', role: 'inbox' }))
 
     githubIds = [
-      await importEmail(session.uploadUrl, message('PR #1 opened', 'notifications@github.com', 1)),
-      await importEmail(session.uploadUrl, message('PR #2 opened', 'notifications@github.com', 2)),
+      await importEmail(message('PR #1 opened', 'notifications@github.com', 1)),
+      await importEmail(message('PR #2 opened', 'notifications@github.com', 2)),
     ]
-    otherId = await importEmail(session.uploadUrl, message('Lunch on Friday?', 'friend@example.com', 3))
+    otherId = await importEmail(message('Lunch on Friday?', 'friend@example.com', 3))
     // The preview and the backfill both query the index, so the seed is awaited.
     await untilIndexed(
       () => emailQueryFilter({ ...ctx, filter: { from: 'notifications@github.com' }, limit: 10 }),
@@ -350,5 +437,62 @@ live('mail rules against live Stalwart — preview/create/list/update/delete', (
     const script = await rulesScript()
     const content = await scriptContent(script?.blobId ?? '')
     expect(content).not.toContain('# langmail-rule ')
+  })
+
+  // A stock Stalwart account names its junk-role folder "Junk Mail", so a rule
+  // that moves to "Junk" must file both the backfilled mail and newly
+  // delivered mail into that folder, and create no folder named "Junk".
+  test('a rule moving to a place name files existing and new mail into the role folder', async () => {
+    const ctx = { accountId, apiUrl, authorization }
+    const junk = (await mailboxList(ctx)).find((m) => m.role === 'junk')
+    expect(junk).toBeDefined()
+    expect(junk?.name).not.toBe('Junk')
+    const junkId = junk?.id as string
+    const marker = `place-e2e-${run}`
+
+    const existingId = await importEmail(message(`${marker} existing`, 'promo@example.com', 4))
+    await untilIndexed(
+      () => emailQueryFilter({ ...ctx, filter: { subject: marker }, limit: 10 }),
+      (found) => found.includes(existingId),
+      'the seeded promo mail'
+    )
+
+    const result = await createMailRule(deps, {
+      args: createMailRuleInput.parse({
+        actions: [{ mailbox: 'Junk', type: 'move' }],
+        conditions: { subject: marker },
+        existingMail: { mode: 'messages', scope: 'inbox' },
+        name: 'Promo to Junk',
+      }),
+      token: TOKEN,
+    })
+    expect(result.isError).toBeUndefined()
+    const content = await scriptContent((await rulesScript())?.blobId ?? '')
+    expect(content).toContain('fileinto :specialuse "\\\\Junk" :create "Junk";')
+    const [existing] = await emailGet({ ...ctx, ids: [existingId] })
+    expect(existing?.mailboxIds).toEqual({ [junkId]: true })
+
+    const delivered = await deliver(`${marker} delivered`)
+    expect(delivered.mailboxIds).toEqual({ [junkId]: true })
+    expect((await mailboxList(ctx)).filter((m) => m.name === 'Junk')).toEqual([])
+
+    // A move to Inbox files into INBOX with no :create: Stalwart must take it
+    // for the inbox-role folder, or the failed fileinto would drop the rest of
+    // the script, the tag here included.
+    const inboxRule = await createMailRule(deps, {
+      args: createMailRuleInput.parse({
+        actions: [
+          { mailbox: 'Inbox', type: 'move' },
+          { tag: 'inbox-e2e', type: 'addTag' },
+        ],
+        conditions: { subject: `inbox-e2e-${run}` },
+        name: 'Keep in Inbox',
+      }),
+      token: TOKEN,
+    })
+    expect(inboxRule.isError).toBeUndefined()
+    const kept = await deliver(`inbox-e2e-${run}`)
+    expect(kept.mailboxIds).toEqual({ [inboxId]: true })
+    expect(kept.keywords['$label:inbox-e2e']).toBe(true)
   })
 })

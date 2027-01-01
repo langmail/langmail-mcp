@@ -76,6 +76,7 @@
     "smoke:agent-no-send": "bun run scripts/smoke-agent-no-send.ts",
     "smoke:agent-preview": "bun run scripts/smoke-agent-preview.ts",
     "smoke:agent-read-only": "bun run scripts/smoke-agent-read-only.ts",
+    "smoke:agent-rule-junk": "bun run scripts/smoke-agent-rule-junk.ts",
     "smoke:agent-rule-trash": "bun run scripts/smoke-agent-rule-trash.ts",
     "smoke:agent-self-hosted": "bun run scripts/smoke-agent-self-hosted.ts",
     "smoke:agent-shared-folder": "bun run scripts/smoke-agent-shared-folder.ts",

@@ -18,7 +18,7 @@
 
 import { z } from 'zod'
 
-import { toLabelKeyword } from '../jmap/index.ts'
+import { roleForPlaceName, toLabelKeyword } from '../jmap/index.ts'
 
 // The name of our generated script in the user's Sieve script list. Scripts
 // under any other name (e.g. hand-written via ManageSieve) are never
@@ -107,6 +107,11 @@ const tagString = conditionString(50).refine((t) => tagToKeywordSuffix(t) !== nu
 
 const mailboxString = conditionString(100)
 
+// Kept to the place names an agent types; `fileintoTarget` resolves each (and
+// the synonyms Spam and Bin) by role, the same way the backfill does.
+const MAILBOX_DESCRIPTION =
+  'Inbox, Archive, Sent, Drafts and Junk (or Spam) mean that folder whatever the server calls it; any other name must match a folder exactly and is created if missing.'
+
 // Ordered action list (RFC-agnostic, provider-portable vocabulary). Each
 // entry is a discriminated object so new action types can grow fields
 // without breaking the stored shape.
@@ -117,20 +122,21 @@ const mailboxString = conditionString(100)
 const localActions = [
   z.object({ type: z.literal('archive') }).describe('Move it out of the Inbox into Archive.'),
   z.object({
-    mailbox: mailboxString.describe(
-      'Target mailbox/folder name; created if missing. For Trash, use the delete action.'
-    ),
+    mailbox: mailboxString.describe(`${MAILBOX_DESCRIPTION} For Trash, use the delete action.`),
     type: z.literal('move'),
   }),
   z.object({
-    mailbox: mailboxString.describe('Target mailbox/folder name; created if missing.'),
+    mailbox: mailboxString.describe(MAILBOX_DESCRIPTION),
     type: z.literal('copy'),
   }),
   z.object({
     tag: tagString.describe('Tag name, e.g. "GitHub"; slugified to a tag id ("Acme Corp" -> "acme-corp").'),
     type: z.literal('addTag'),
   }),
-  z.object({ tag: tagString, type: z.literal('removeTag') }),
+  z.object({
+    tag: tagString.describe('Tag name as addTag took it or list_mail_rules shows it; slugified the same way.'),
+    type: z.literal('removeTag'),
+  }),
   z.object({ type: z.literal('markRead') }),
   z.object({ type: z.literal('markUnread') }),
   z.object({ type: z.literal('flag') }).describe('Flag/star it.'),
@@ -184,6 +190,31 @@ export type MailRule = z.infer<typeof mailRuleSchema>
 // characters that need escaping (control chars are rejected at the schema).
 const sieveString = (value: string): string => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 
+// The RFC 8579 special-use flag of each role a place name resolves to. Trash
+// and Bin are left out on purpose: a rule trashes mail with the delete action.
+const SPECIAL_USE_BY_ROLE: Record<string, string> = {
+  archive: '\\Archive',
+  drafts: '\\Drafts',
+  junk: '\\Junk',
+  sent: '\\Sent',
+}
+
+// The `fileinto` target for a move or copy. A place name ("Sent", "Junk")
+// files into the folder holding that role, whatever the server named it, with
+// the typed name only as the creation name when no folder has the role — the
+// same folder the backfill of existing mail picks (apply.ts,
+// `resolveMailboxByName`), so such a rule does not split the place in two.
+// Inbox is always `INBOX` (RFC 5228 §4.1). Any other name, Trash and Bin
+// included, files by exact name.
+const fileintoTarget = (mailbox: string): string => {
+  const role = roleForPlaceName(mailbox)
+  if (role === 'inbox') {
+    return '"INBOX"'
+  }
+  const flag = role ? SPECIAL_USE_BY_ROLE[role] : undefined
+  return flag ? `:specialuse ${sieveString(flag)} :create ${sieveString(mailbox)}` : `:create ${sieveString(mailbox)}`
+}
+
 const conditionTests = (c: MailRuleConditions): string[] => {
   const tests: string[] = []
   if (c.from) {
@@ -221,7 +252,7 @@ const actionCommand = (a: MailRuleAction): string | null => {
       return 'fileinto :specialuse "\\\\Archive" :create "Archive";'
     case 'copy':
       // :copy keeps the message where it would otherwise go (RFC 3894).
-      return `fileinto :copy :create ${sieveString(a.mailbox)};`
+      return `fileinto :copy ${fileintoTarget(a.mailbox)};`
     case 'delete':
       return 'fileinto :specialuse "\\\\Trash" :create "Trash";'
     case 'flag':
@@ -235,9 +266,8 @@ const actionCommand = (a: MailRuleAction): string | null => {
     case 'markUnread':
       return 'removeflag "\\\\Seen";'
     case 'move':
-      // :create files into the mailbox even if it doesn't exist yet, and
-      // cancels the implicit keep — the message leaves the Inbox.
-      return `fileinto :create ${sieveString(a.mailbox)};`
+      // fileinto cancels the implicit keep — the message leaves the Inbox.
+      return `fileinto ${fileintoTarget(a.mailbox)};`
     case 'removeTag': {
       const suffix = tagToKeywordSuffix(a.tag)
       return suffix ? `removeflag ${sieveString(toLabelKeyword(suffix))};` : null
